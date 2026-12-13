@@ -1,0 +1,12 @@
+<!-- Read by /code-review from the default branch of origin, Claude Code 2.1.333 or later: https://code.claude.com/docs/en/code-review-customize -->
+# Review instructions
+
+When a change touches sign-in, sessions, tokens, access rules, a database policy or view, a WebSocket or GraphQL endpoint, or a call that costs money, check it against OWASP ASVS 5.0 Level 2 and name the chapter. Ask for a test where one can prove the point.
+
+- A user who signs in through a provider is identified by the provider's fixed subject, never by an email claim (V10).
+- A password reaches the hash whole and unchanged. A one-time code works once, for one user, with a limit on tries (V6).
+- The client address and host come from a configured proxy, never from a header the client can set (V4).
+- A WebSocket handshake checks the origin. A GraphQL endpoint limits aliases, depth and cost per operation (V4).
+- Names and emails are compared in one canonical form at sign-up, sign-in and reset (V1).
+- Anything that sends a paid message or calls a paid API has a cap per user and in total (V2).
+- Every table the client can reach has row level security, and every view runs with the caller's rights (V8).

@@ -7,7 +7,7 @@ Fill these in from what `detect_repo.py` found. Prefer the tools the repository 
 | Mode | Runs | Target time |
 |---|---|---|
 | `--quick` | format check, lint, type check, unit tests that do not need services | about a minute |
-| full | everything in quick, the whole test suite, import contracts | whatever CI allows |
+| full | everything in quick, the whole test suite, import contracts, the secret scan | whatever CI allows |
 
 A typical pair, using Ruff, a type checker and pytest:
 
@@ -23,10 +23,13 @@ full() {
   quick
   pytest -q
   lint-imports
+  betterleaks git . -v --redact
 }
 ```
 
 Swap `mypy .` for `pyright` if that is what the repository uses. Use the repository's runner (`uv run`, `poetry run`) in front of each command when it has one.
+
+[Security checks](git-github.md#security-checks) covers the secret scan in the last line and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
 ## Lint rules that carry the coding standards
 
@@ -39,8 +42,9 @@ Add to the Ruff `select` list in `pyproject.toml`:
 | `PGH003` | no blanket `# type: ignore`; name the error code |
 | `PGH004` | no blanket `# noqa`; name the rule |
 | `RUF100` | no suppression that suppresses nothing |
+| `S` | the security family: no weak random number for a token, no hard-coded password, no weak cipher, no unsafe loading of pickle, XML or YAML, no SQL built from strings, no unescaped template |
 
-Check each rule code against the installed Ruff version before committing the config. Ruff has no custom-rule plugins, so a project-specific mistake becomes a small test or an AST script under `scripts/checks/`, wired into `full`.
+Turn `S101` off for the test folder under `per-file-ignores`, because pytest tests are made of `assert`. Check each rule code against the installed Ruff version before committing the config. Ruff has no custom-rule plugins, so a project-specific mistake becomes a small test or an AST script under `scripts/checks/`, wired into `full`.
 
 ## Types
 

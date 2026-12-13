@@ -883,7 +883,7 @@ class HandledByPullRequestTest(unittest.TestCase):
         )
         self.write_report(text="Corrected.\n")
         self.commit()
-        self.assertEqual(self.handled()["since_last_audit"], 0)
+        self.assertEqual(self.handled()["since_last_audit"], 2, "a corrected report is not a new audit")
 
     def test_every_line_is_new_when_the_commit_of_the_last_report_had_no_findings_file(self) -> None:
         self.write_report()

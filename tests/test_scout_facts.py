@@ -83,7 +83,7 @@ CLEAN_FILES: Dict[str, Any] = {
     ".claude-plugin/plugin.json": '{"name": "tool"}\n',
     "LICENSE": "MIT License\n",
     "README.md": "# Tool\n",
-    "docs/guide.md": "Install with curl.\n",
+    "docs/guide.md": "Read me.\n\n",
     "hooks/hooks.json": '{"hooks": {}}\n',
     "hooks/session-start": ("100755", "#!/bin/sh\necho ok\n"),
     "logo.png": 4096,
@@ -194,6 +194,10 @@ def added(name: str, **facts: Any) -> Dict[str, Any]:
     entry = {"name": name, "description": None, "hosted_here": False, "repo": None, "sha": None, "path": None}
     entry.update(facts)
     return entry
+
+
+def hosted(name: str, **facts: Any) -> Dict[str, Any]:
+    return added(name, hosted_here=True, repo="anthropics/claude-plugins-official", sha=NEW, **facts)
 
 
 def listing(folders: List[str], files: List[str]) -> List[Dict[str, Any]]:
@@ -307,8 +311,10 @@ class ScoutCase(unittest.TestCase):
         ref: str = "HEAD",
         sha: str = HEAD,
         against_default: str = "identical",
+        licence_now: str = "LICENSE",
     ) -> None:
         self.answer("repos/acme/tool", info if info is not None else repository())
+        self.answer("repos/acme/tool/license", {"sha": blob_sha(licence_now), "path": licence_now})
         self.answer("repos/acme/tool/commits/%s" % ref, {"sha": sha, "commit": {"message": "Change"}})
         self.answer("repos/acme/tool/compare/HEAD...%s" % sha, {"status": against_default})
         owner = {"login": "acme", "created_at": "2015-05-05T00:00:00Z", "followers": 987654325}
@@ -486,7 +492,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.changed_marketplace(self.old, self.new)
         self.assertEqual(self.feed()["added"], [
             added("added-by-command"),
-            added("added-hosted", description="h" * 200, hosted_here=True, path="plugins/added-hosted"),
+            hosted("added-hosted", description="h" * 200, path="plugins/added-hosted"),
             added(
                 "added-pinned",
                 description="Pinned elsewhere.",
@@ -534,7 +540,7 @@ class MarketplaceFeedTest(ScoutCase):
     def test_a_folder_with_other_characters_is_not_printed(self) -> None:
         self.new["plugins"].append(plugin("odd-folder", "./plugins/$(touch X)"))
         self.changed_marketplace(self.old, self.new)
-        self.assertIn(added("odd-folder", hosted_here=True), self.feed()["added"])
+        self.assertIn(hosted("odd-folder"), self.feed()["added"])
 
     def test_the_same_commit_then_and_now_needs_no_file(self) -> None:
         self.answer(market_commits(WINDOW_START), [{"sha": OLD}])
@@ -855,14 +861,15 @@ class CandidateTest(ScoutCase):
         self.assertFalse(data["truncated"])
         self.assertEqual(data["licence_file"], described("LICENSE", 12))
         self.assertEqual(data["opaque"], {"count": 0, "files": []})
-        self.assertEqual(data["to_read"], {"count": 5, "files": [
+        self.assertEqual(data["to_read"], {"count": 6, "files": [
             described(".claude-plugin/plugin.json", 17),
             described("README.md", 7),
+            described("docs/guide.md", 10),
             described("hooks/hooks.json", 14),
             described("hooks/session-start", 18, "executable"),
             described("skills/review/SKILL.md", 15),
         ]})
-        self.assertEqual(data["leads"], {"files_searched": 5, "count": 0, "found": []})
+        self.assertEqual(data["leads"], {"files_searched": 6, "count": 0, "found": []})
         self.assertEqual(data["checks"], CLEAN_CHECKS)
         self.assertEqual(data["errors"], [])
 
@@ -939,9 +946,18 @@ class CandidateTest(ScoutCase):
     def test_a_licence_file_nearer_than_the_root_has_to_be_read(self) -> None:
         shared = ("LICENSE", "plugins/a/run.sh")
         self.assertEqual(self.licence_facts("MIT", *shared, path="plugins/a"), ("LICENSE", "pass"))
-        self.assertEqual(self.licence_facts("MIT", shared[1], path="plugins/a"), (None, "pass"))
+        self.assertEqual(self.licence_facts("MIT", shared[1], path="plugins/a"), (None, "unknown"))
         own = self.licence_facts("MIT", *shared, "plugins/a/LICENSE.txt", path="plugins/a")
         self.assertEqual(own, ("plugins/a/LICENSE.txt", "unknown"))
+
+    def test_a_licence_that_differs_from_the_one_github_names_has_to_be_read(self) -> None:
+        self.candidate(licence_now="the text on the default branch today")
+        self.assertEqual(self.look_at()["checks"]["licence"], "unknown")
+        self.candidate()
+        self.no_answer("repos/acme/tool/license")
+        data = self.look_at()
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, licence="unknown"))
+        self.assertEqual(labels(data), ["licence"])
 
     def test_without_a_licence_from_github_the_nearest_licence_file_has_to_be_read(self) -> None:
         files = ["plugins/a/run.sh", "plugins/a/lib/LICENSE", "plugins/b/LICENSE", "plugins/ab/LICENSE"]
@@ -969,11 +985,11 @@ class CandidateTest(ScoutCase):
         self.assertEqual(data["checks"]["maintained"], "pass")
 
     def test_every_file_that_is_not_known_to_be_inert_has_to_be_read(self) -> None:
-        inert = ["COPYING", "LICENSE.txt", "docs/a.md", "docs/more/a.md", "fonts/a.WOFF2", "lib/licence.md", "a.gif"]
+        inert = ["COPYING", "LICENSE.txt", "fonts/a.WOFF2", "lib/licence.md", "a.gif"]
         to_read = [
             ".claude-plugin/plugin.json", ".mcp.json", "LICENSE.py", "README.md", "agents/a.md", "autoplan/SKILL.md",
-            "commands/c.md", "docs/run.sh", "hooks/session-start", "notes/n.md", "output-styles/o.md", "package.json",
-            "skills/s/docs/forms.md", "skills/s/icon.svg", "some.unknown-kind",
+            "commands/c.md", "docs/a.md", "docs/skills/tidy/SKILL.md", "hooks/session-start", "notes/n.md",
+            "output-styles/o.md", "package.json", "skills/s/docs/forms.md", "skills/s/icon.svg", "some.unknown-kind",
         ]
         self.candidate(files={name: "Text.\n" for name in inert + to_read})
         data = self.look_at()
@@ -982,15 +998,15 @@ class CandidateTest(ScoutCase):
 
     def test_an_executable_a_link_and_a_submodule_are_never_inert(self) -> None:
         self.candidate(files={
-            "docs/run.md": ("100755", "echo ok\n"),
-            "hooks/hooks.json": ("120000", "../docs/run.md"),
+            "fonts/a.woff2": ("100755", "echo ok\n"),
+            "hooks/hooks.json": ("120000", "../fonts/a.woff2"),
             "logo.png": ("120000", "bin/tool"),
             "vendor/tool": ("160000", None),
         })
         data = self.look_at()
         self.assertEqual(data["to_read"]["files"], [
-            described("docs/run.md", 8, "executable"),
-            described("hooks/hooks.json", 14, "link"),
+            described("fonts/a.woff2", 8, "executable"),
+            described("hooks/hooks.json", 16, "link"),
             described("logo.png", 8, "link"),
             described("vendor/tool", None, "submodule"),
         ])
@@ -1017,6 +1033,13 @@ class CandidateTest(ScoutCase):
         self.assertEqual(paths_in(data["opaque"]), opaque)
         self.assertEqual(data["checks"]["no_opaque_code"], "fail")
         self.assertEqual(data["errors"], [])
+
+    def test_a_document_that_is_not_text_has_to_be_looked_at_and_is_not_opaque_code(self) -> None:
+        self.candidate(files={"LICENSE": "Text.\n", "themes.pdf": b"%PDF-1.7\x00\x01"})
+        data = self.look_at()
+        self.assertEqual(paths_in(data["to_read"]), ["themes.pdf"])
+        self.assertEqual(data["opaque"], {"count": 0, "files": []})
+        self.assertEqual(data["checks"]["no_opaque_code"], "read")
 
     def test_a_lead_names_the_blob_the_line_and_the_pattern(self) -> None:
         self.candidate(files={
@@ -1059,7 +1082,7 @@ class CandidateTest(ScoutCase):
         self.no_answer("repos/acme/tool/git/blobs/%s" % blob_sha("hooks/session-start"))
         data = self.look_at()
         self.assertIsNone(data["leads"])
-        self.assertEqual(data["to_read"]["count"], 5)
+        self.assertEqual(data["to_read"]["count"], 6)
         self.assertEqual(data["checks"]["no_opaque_code"], "unknown")
         self.assertEqual(labels(data), ["leads"])
 
@@ -1206,7 +1229,7 @@ class FixtureNamesTest(ScoutCase):
         data = self.scout()
         self.assertEqual(data["errors"], [])
         feeds = data["feeds"]
-        self.assertEqual(feeds["official_marketplace"]["added"], [added("fresh", hosted_here=True, path="fresh")])
+        self.assertEqual(feeds["official_marketplace"]["added"], [hosted("fresh", path="fresh")])
         self.assertEqual(feeds["anthropic_skills"]["added"], [{"name": "fresh-skill", "description": "New."}])
         self.assertEqual(data["owners"][0]["doubts"], [])
 

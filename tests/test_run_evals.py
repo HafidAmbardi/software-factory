@@ -49,6 +49,10 @@ def eval_case(name: str, score: float = 1.0, delta: float = 0.5) -> Dict[str, An
     return {"name": name, "aggregates": {"score": score, "delta": delta}}
 
 
+def without_scores(name: str) -> Dict[str, Any]:
+    return {"name": name, "aggregates": {"score": None, "delta": None}}
+
+
 def recorded(case: Dict[str, Any], **skills: str) -> Dict[str, Any]:
     return dict(case, skills=skills)
 
@@ -415,9 +419,26 @@ class RecordTest(RunEvalsTestCase):
             "partialReason": WITHHELD,
             "costUsd": 0.42,
             "aggregates": {"overallScore": 0.9, "casesPassed": 2, "casesTotal": 3, "meanDelta": 0.25},
-            "cases": [{"name": "intake-bug", "aggregates": {"score": 0.75, "delta": -0.25}, "skills": {}}],
+            "cases": [{"name": "intake-bug", "aggregates": {"score": None, "delta": None}, "skills": {}}],
         }
         self.assertEqual(self.record_path().read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
+
+    def test_a_case_whose_judges_were_skipped_has_no_score(self) -> None:
+        for arm in ("with", "without"):
+            with self.subTest(arm=arm):
+                skipped = dict(eval_case("intake-bug"), arms={"with": [{}], "without": [{}]})
+                skipped["arms"][arm] = [{"skippedPaidGraders": False}, {"skippedPaidGraders": True}]
+                whole = dict(eval_case("setup"), arms={"with": [{"skippedPaidGraders": False}], "without": [{}]})
+                self.record_result(eval_result(skipped, whole))
+                self.assertEqual(
+                    self.record()["cases"], [recorded(without_scores("intake-bug")), recorded(eval_case("setup"))]
+                )
+
+    def test_no_case_of_a_run_that_was_cut_short_has_a_score(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug"), eval_case("setup"), partial=True))
+        self.assertEqual(
+            self.record()["cases"], [recorded(without_scores("intake-bug")), recorded(without_scores("setup"))]
+        )
 
     def test_a_partial_reason_is_cut_to_200_characters(self) -> None:
         self.record_result(eval_result(partial=True, partialReason="cost limit " * 30))
@@ -527,7 +548,7 @@ class MergeTest(RunEvalsTestCase):
         ))
         second = eval_result(
             eval_case("intake-fast", score=0.9), eval_case("intake-bug", score=0.8), eval_case("audit", score=0.7),
-            claudeVersion="2.1.350", partial=True, partialReason="cost limit reached", costUsd=5,
+            claudeVersion="2.1.350", costUsd=5,
         )
         completed = self.record_result(second)
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -535,8 +556,8 @@ class MergeTest(RunEvalsTestCase):
         self.assertEqual(self.record(), {
             "schemaVersion": 1,
             "claudeVersion": "2.1.350",
-            "partial": True,
-            "partialReason": "cost limit reached",
+            "partial": False,
+            "partialReason": None,
             "costUsd": 5,
             "aggregates": None,
             "cases": [

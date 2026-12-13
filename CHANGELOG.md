@@ -4,6 +4,9 @@ What changed in the `factory` plugin and this repository, newest first. The reas
 
 ## Unreleased
 
+- **Attribution.** This repository and the settings template set `"attribution": false`, so Claude adds no line to commits or pull requests. An agent pull request is told apart by its `agent` label.
+- **Verify.** `scripts/verify` no longer skips the manifest validation when no `claude` command is on `PATH`. It finds Claude Code through the running session, CI installs a pinned version, and the step fails when no command is found. `scripts/verify --manifests` runs the step alone.
+- **GitHub playbook.** Says what to do when GitHub refuses rulesets on a private repository, and why stacked pull requests need merge commits.
 - **Records.** A capability the owner asks for is recorded as a release: a decision record and eval cases on entry, then the audit and the loop judge it like any other part. See decision 0014.
 
 ## 0.1.0 (2026-12-14)

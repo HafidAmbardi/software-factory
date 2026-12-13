@@ -8,8 +8,13 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Open
 
+- 2026-12-14 | github setup | GitHub refused the branch ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one; nothing on the server stops a direct push to main | docs/factory/setup-report.md
+
 ## Handled
 
+- 2026-12-14 | verify | the manifest validation was skipped in CI and in sessions started by the desktop app, because no claude command is on PATH there, and the only sign was one log line in a green run | scripts/verify, .github/workflows/verify.yml -> pull request #2
+- 2026-12-14 | github setup | the playbook told every repository to squash, but a stack of dependent pull requests conflicts after the first squash | plugins/factory/skills/setup/playbooks/git-github.md -> pull request #2
+- 2026-12-14 | setup | running setup on this repository showed it had no pull request template, although the playbook says every pull request carries one | .github/pull_request_template.md -> pull request #2
 - 2026-12-13 | hook design | the first design of the Stop hook never verified committed work, and it read an input flag that would have limited it to one block; the worker that implemented it found both, no check did | docs/reference.md section 4 -> experiment 0001
 - 2026-12-13 | script contracts | the first contracts for the four scripts left output shapes and error cases undefined, so each implementer had to choose and report back (44 deviations in all) | docs/reference.md section 5 -> experiment 0001
 - 2026-12-14 | hook design | the Stop hook would have blocked an agent that was only asked a question in a repository with failing work in progress, and pushed it to edit work that was not its own; found by reading the code, no test covered it | plugins/factory/hooks/verify_on_stop.py -> experiment 0001

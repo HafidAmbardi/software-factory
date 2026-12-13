@@ -1,4 +1,5 @@
 {
+  "attribution": false,
   "permissions": {
     "deny": [
       "Read(./.env)",

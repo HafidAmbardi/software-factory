@@ -899,7 +899,9 @@ def git_output(repo: Path, *args: str, stdin: str = "") -> Optional[str]:
 def findings_at_last_audit(repo: Path, report: str) -> Optional[str]:
     if git_output(repo, "rev-parse", "--is-shallow-repository") != "false":
         return None
-    commit = git_output(repo, "rev-list", "-1", "HEAD", "--", report)
+    # A later commit to the same report corrects it. The audit took place where the file was added.
+    adding = ("log", "-1", "--no-show-signature", "--diff-filter=A", "--format=%H", "HEAD")
+    commit = git_output(repo, *adding, "--", report)
     if not commit:
         return None
     # For a file that the commit does not have, `git show` fails as it does for an error.

@@ -746,7 +746,7 @@ class FromJsonTest(RunEvalsTestCase):
                 completed = self.run_script("--from-json", self.given, **extra)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertEqual(self.counts(completed), "cases: %s, 0 kept" % counts)
-                self.assertEqual(self.record()["cases"], [recorded(eval_case("intake-bug"))])
+                self.assertEqual(self.record()["cases"], [recorded(without_scores("intake-bug"))])
         self.assertFalse(self.was_run(self.claude))
 
     def test_a_result_that_cannot_be_recorded_is_one_line(self) -> None:

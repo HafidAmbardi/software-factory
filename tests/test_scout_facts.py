@@ -1060,7 +1060,7 @@ class CandidateTest(ScoutCase):
                 ("commands/setup.md", 1, "http_address"),
             )
         ]})
-        self.assertEqual(data["checks"], CLEAN_CHECKS)
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, licence="unknown"))
 
     def test_the_list_of_leads_is_cut_to_fifty(self) -> None:
         self.candidate(files={"setup": "git clone x\n" * 60})
@@ -1088,7 +1088,7 @@ class CandidateTest(ScoutCase):
 
     def test_path_limits_the_files_and_the_activity(self) -> None:
         files = {"plugins/a/run.sh": "echo ok\n", "plugins/ab/run.sh": "curl x\n", "plugins/b/tool.exe": 4096}
-        self.candidate(files=files, path="plugins/a", commits=[commit("2026-12-15")])
+        self.candidate(files=dict(files, LICENSE="Text.\n"), path="plugins/a", commits=[commit("2026-12-15")])
         data = self.look_at("--path", "plugins/a/")
         self.assertEqual(data["path"], "plugins/a")
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 1})
@@ -1239,8 +1239,10 @@ class FixtureNamesTest(ScoutCase):
         self.put("repos_acme_tool_compare_HEAD...%s.json" % HEAD, {"status": "identical"})
         self.put("users_acme.json", {"created_at": "2015-05-05T00:00:00Z"})
         self.put("repos_acme_tool_commits_path_plugins_my_20plugin_per_page_100.json", [commit("2026-12-15")])
+        self.put("repos_acme_tool_license.json", {"sha": OLD})
+        licence = {"path": "LICENSE", "type": "blob", "sha": OLD, "size": 10}
         script = {"path": "plugins/my plugin/run.sh", "type": "blob", "sha": PIN_ONE, "size": 10}
-        self.put("repos_acme_tool_git_trees_%s_recursive_1.json" % HEAD, {"tree": [script], "truncated": False})
+        self.put("repos_acme_tool_git_trees_%s_recursive_1.json" % HEAD, {"tree": [licence, script]})
         self.put("repos_acme_tool_git_blobs_%s.json" % PIN_ONE, blob("echo ok\n"))
         data = self.look_at("--path", "plugins/my plugin")
         self.assertEqual(data["errors"], [])
@@ -1299,6 +1301,7 @@ class GhTest(ScoutCase):
         data = self.run_with_gh(argv, self.gh_from_fixtures(calls))
         self.assertEqual([args for args, _ in calls], [
             ["gh", "api", "repos/acme/tool"],
+            ["gh", "api", "repos/acme/tool/license"],
             ["gh", "api", "repos/acme/tool/commits/%s" % pin],
             ["gh", "api", "repos/acme/tool/compare/HEAD...%s" % pin],
             ["gh", "api", "users/acme"],

@@ -56,7 +56,8 @@ to_look_at, skipped, errors.
   description (cut to 200 characters), hosted_here (true when its source is a
   folder of that repository), repo (OWNER/REPO when its source names a GitHub
   repository), sha (the commit that source pins) and path (its folder). repo,
-  sha and path are null when the source does not give them in that form.
+  sha and path are null when the source does not give them in that form. For a
+  plugin hosted here repo is that repository and sha is new_sha.
 - feeds.anthropic_skills: added and removed, the folders under skills/ of
   anthropics/skills that came or went between the same two moments. An added
   one has name and the description in its SKILL.md, cut to 200 characters, or
@@ -104,11 +105,10 @@ leads, checks, errors. Of the settings only min_age_days counts here.
   folder above it (at the root when no --path is given), or null.
 - to_read: {count, files}, every file under --path that is not known to be
   inert, in the order of their paths, cut to 100. Inert is a plain file that
-  is an image, a font, a licence text, or Markdown under docs/ at the root of
-  the repository (INERT_PATH).
+  is an image, a font or a licence text (INERT_PATH).
 - opaque: in the same form, the files of to_read with the suffix of an
-  archive, a bundle or a binary (OPAQUE_SUFFIXES), and the searched files that
-  hold a NUL byte.
+  archive, a bundle or a binary (OPAQUE_SUFFIXES), and the searched
+  executables that hold a NUL byte.
 - leads: {files_searched, count, found}: places to start reading, each
   {sha, line, pattern}, cut to 50. A lead is no verdict, and neither is the
   lack of one. Searched are the first 40 files of to_read that are not a link,
@@ -121,16 +121,17 @@ leads, checks, errors. Of the settings only min_age_days counts here.
   branch; otherwise read.
   age: fail when the repository is younger than min_age_days or its owner's
   account younger than 365 days.
-  licence: pass when GitHub names one of PERMISSIVE_LICENCES and no licence
-  file is nearer than the root; fail when GitHub names none and there is no
-  licence_file; otherwise unknown.
+  licence: pass when GitHub names one of PERMISSIVE_LICENCES and licence_file
+  has the content GitHub read for it, which is that of the default branch;
+  fail when GitHub names none and there is no licence_file; otherwise unknown.
   maintained: fail when archived or without a commit on the path in 90 days.
   no_opaque_code: fail when opaque is not empty; otherwise read.
   nothing_fetched_at_run_time: always read.
   After a truncated tree, licence and a no_opaque_code that does not fail
   are unknown.
-Calls: repos/<slug>, repos/<slug>/commits/<SHA or HEAD>,
-repos/<slug>/compare/HEAD...<sha>, users/<owner>,
+Calls: repos/<slug>, repos/<slug>/license when GitHub names a licence,
+repos/<slug>/commits/<SHA or HEAD>, repos/<slug>/compare/HEAD...<sha>,
+users/<owner>,
 repos/<slug>/commits?path=<SUBDIR>&per_page=100 (without `path=<SUBDIR>&`
 when no --path is given), repos/<slug>/git/trees/<sha>?recursive=1, and
 repos/<slug>/git/blobs/<sha> for each file searched.
@@ -192,7 +193,7 @@ LICENCE_NAMES = ("LICENSE", "LICENCE", "COPYING")
 FILE_FACTS = ("file_count", "truncated", "licence_file", "opaque", "to_read", "leads")
 KIND_BY_MODE = {"100755": "executable", "120000": "link", "160000": "submodule"}
 INERT_PATH = re.compile(
-    r"docs/.*\.md|(?:.*/)?(?:[^/]*\.(?:png|jpe?g|gif|webp|ico|ttf|otf|woff2?)|(?:licen[sc]e|copying)(?:\.(?:md|txt))?)",
+    r"(?:.*/)?(?:[^/]*\.(?:png|jpe?g|gif|webp|ico|ttf|otf|woff2?)|(?:licen[sc]e|copying)(?:\.(?:md|txt))?)",
     re.IGNORECASE,
 )
 OPAQUE_SUFFIXES = (
@@ -385,16 +386,17 @@ def github_slug(source: Any) -> Optional[str]:
     return name if REPO_SLUG.match(name) else None
 
 
-def added_plugin(entry: Dict[str, Any]) -> Dict[str, Any]:
+def added_plugin(entry: Dict[str, Any], marketplace_sha: Optional[str]) -> Dict[str, Any]:
     source = entry.get("source")
+    hosted_here = isinstance(source, str)
     folder = clean_subdir(source if isinstance(source, str) else field(source, str, "path"))
     description = field(entry, str, "description")
-    sha = audit_facts.plugin_sha(entry) if isinstance(source, dict) else None
+    sha = marketplace_sha if hosted_here else audit_facts.plugin_sha(entry)
     return {
         "name": entry["name"],
         "description": description[:DESCRIPTION_LIMIT] if description is not None else None,
-        "hosted_here": isinstance(source, str),
-        "repo": github_slug(source),
+        "hosted_here": hosted_here,
+        "repo": MARKETPLACE_REPO if hosted_here else github_slug(source),
         "sha": sha if sha is not None and GIVEN_SHA.match(sha) else None,
         "path": plain_path(folder),
     }
@@ -424,7 +426,7 @@ def marketplace_feed(ask: Ask, until: str) -> Dict[str, Any]:
     }
     carried_over = {target for source, target in renames.items() if source in old_plugins}
     feed["added"] = [
-        added_plugin(new_plugins[name]) for name in sorted(new_plugins)
+        added_plugin(new_plugins[name], new_sha) for name in sorted(new_plugins)
         if name not in old_plugins and name not in carried_over
     ]
     feed["removed"] = sorted(name for name in old_plugins if name not in new_plugins and renames.get(name) is None)
@@ -694,7 +696,10 @@ def file_facts(ask: Ask, slug: str, sha: str, subdir: Optional[str], errors: Lis
         "file_count": len(used),
         "truncated": truncated,
         "licence_file": described(licence_file) if licence_file else None,
-        "opaque": cut_list([entry for entry in to_read if has_opaque_suffix(entry) or entry in with_nul]),
+        "opaque": cut_list([
+            entry for entry in to_read
+            if has_opaque_suffix(entry) or (entry in with_nul and kind_of(entry) == "executable")
+        ]),
         "to_read": cut_list(to_read),
         "leads": leads,
     }
@@ -739,14 +744,16 @@ def below(value: Optional[int], limit: int) -> Optional[bool]:
     return None if value is None else value < limit
 
 
-def licence_fails(info: Optional[Dict[str, Any]], files: Dict[str, Any]) -> Optional[bool]:
+def licence_fails(
+    info: Optional[Dict[str, Any]], files: Dict[str, Any], named_file: Optional[Dict[str, Any]]
+) -> Optional[bool]:
     if info is None or files["truncated"] is not False:
         return None
     nearest = files["licence_file"]
     if info.get("license") is None:
         return True if nearest is None else None
-    at_the_root = nearest is None or "/" not in (nearest["path"] or "/")
-    return False if at_the_root and field(info, str, "license", "spdx_id") in PERMISSIVE_LICENCES else None
+    same_text = nearest is not None and nearest["sha"] == field(named_file, str, "sha")
+    return False if same_text and field(info, str, "license", "spdx_id") in PERMISSIVE_LICENCES else None
 
 
 def has_opaque_code(files: Dict[str, Any]) -> Optional[bool]:
@@ -765,6 +772,7 @@ def candidate_facts(
 ) -> Dict[str, Any]:
     errors: List[str] = []
     info: Optional[Dict[str, Any]] = None
+    named_file: Optional[Dict[str, Any]] = None
     sha: Optional[str] = None
     off_branch: Optional[bool] = None
     account: Optional[Dict[str, Any]] = None
@@ -774,6 +782,8 @@ def candidate_facts(
         errors.append(OFFLINE_NOTE)
     else:
         info = attempt(errors, "repository", answer_of, ask, "repos/%s" % slug, dict)
+        if field(info, dict, "license") is not None:
+            named_file = attempt(errors, "licence", answer_of, ask, "repos/%s/license" % slug, dict)
         sha = attempt(errors, "sha", commit_sha, ask, slug, given_sha or "HEAD")
         if sha is not None:
             off_branch = attempt(errors, "default branch", off_default_branch, ask, slug, sha)
@@ -801,7 +811,7 @@ def candidate_facts(
         "checks": {
             "original": verdict(any_fails(repository["fork"], off_branch), "read"),
             "age": verdict(too_young),
-            "licence": verdict(licence_fails(info, files)),
+            "licence": verdict(licence_fails(info, files, named_file)),
             "maintained": verdict(unmaintained),
             "no_opaque_code": verdict(has_opaque_code(files), "read"),
             "nothing_fetched_at_run_time": "read",

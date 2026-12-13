@@ -10,10 +10,11 @@ quick() {
 
 runnable() {
   case "$1" in
-    # dash accepts any path that exists here, a directory or a file that cannot be executed included.
-    */*) [ -x "$1" ] && [ ! -d "$1" ] ;;
-    *) command -v "$1" >/dev/null 2>&1 ;;
+    */*) resolved="$1" ;;
+    *) resolved="$(command -v "$1" 2>/dev/null)" || return 1 ;;
   esac
+  # command -v alone is not enough: dash accepts a directory or a file that cannot be executed.
+  [ -x "$resolved" ] && [ ! -d "$resolved" ]
 }
 
 claude_command() {

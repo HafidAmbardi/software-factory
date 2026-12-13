@@ -923,7 +923,7 @@ class TrustTest(unittest.TestCase):
         world.settings(writes="judged")
         world.issue(1, author="dave", association="MEMBER")
         world.pull(2, author="dave", association="MEMBER", labels=["ready-for-agent"])
-        for status in (403, 429, 502):
+        for status in (500, 502):
             with self.subTest(status=status):
                 world.permission("dave", status=status)
                 world.log.unlink(missing_ok=True)
@@ -2635,6 +2635,24 @@ class LabelAllCommandTest(unittest.TestCase):
                 })
                 self.assertEqual(world.requested()[-1], "POST repos/octo/widgets/issues/2/labels")
 
+    def test_the_run_stops_when_github_limits_the_second_look_at_an_item(self) -> None:
+        for status in (403, 429):
+            with self.subTest(status=status):
+                world = self.world()
+                for number in (1, 2, 3):
+                    world.files(world.pull(number), "CLAUDE.md")
+
+                def limit_the_calls() -> None:
+                    world.route("QUERY", "2", {"message": "Too many requests"}, status=status)
+
+                with world.after_each_write(limit_the_calls):
+                    self.assertEqual(self.label_all(world), {
+                        "added": {"risk:high": 1},
+                        "refused": [{"item": 2, "reason": "POST graphql failed (HTTP %d)" % status}],
+                        "left": 1,
+                    })
+                self.assertEqual(world.requested()[-1], "QUERY 2")
+
     def test_the_run_stops_when_the_switch_goes_off(self) -> None:
         world = self.world(5)
         with world.after_each_write(lambda: world.switch("off")):
@@ -3110,6 +3128,21 @@ class ExitStatusTest(unittest.TestCase):
         self.assertEqual(report_sections(world.report())["Needs you"], [
             "- 2 issues, trusted: %s: #2, #3" % unread, "- 2 pull requests, trusted: %s: #4, #5" % unread,
         ])
+
+    def test_plan_asks_nothing_more_once_github_limits_the_calls(self) -> None:
+        for status in (403, 429):
+            for call, reason in (
+                ("QUERY 1", "POST graphql"),
+                ("GET repos/octo/widgets/collaborators/dave/permission", "GET repos/octo/widgets/collaborators/dave/permission"),
+            ):
+                with self.subTest(status=status, call=call):
+                    world = GitHubWorld(self)
+                    world.permission("dave")
+                    for number in (1, 2):
+                        world.issue(number, author="dave", association="MEMBER")
+                    world.route(*call.split(" "), {"message": "Too many requests"}, status=status)
+                    self.assertEqual(world.run("plan"), (2, "", "sweep: %s failed (HTTP %d)\n" % (reason, status)))
+                    self.assertEqual(world.requested()[-1], call)
 
     def test_item_that_does_not_exist_is_2(self) -> None:
         world = GitHubWorld(self)

@@ -4,7 +4,7 @@ What changed in the `factory` plugin and this repository, newest first. The reas
 
 ## Unreleased
 
-- **Records.** An owner request, a change the owner asks for in their own words, skips the improvement loop. It is built in its lane, with a decision record for a new job and an eval case for each skill it adds or changes, and the audit judges it afterwards. See decision 0014.
+- **Records.** An owner request, a change the owner asks for in their own words, skips the improvement loop. It is built in its lane, with a decision record for a new job and an eval case for each skill it adds or changes, and the audit judges it afterwards. The owner did not ask for this rule in words. The factory chose it to carry a request with several parts, under the owner's "use your best judgement". See decision 0014.
 
 ## 0.1.0 (2026-12-14)
 

@@ -87,7 +87,7 @@ The file an **Improvement cycle** leaves behind, whatever its verdict.
 _Avoid_: test log, trial
 
 **Owner request**:
-A change to the **Factory** that the owner asked for in their own words. It is the one change to the setup that needs no **Experiment record**. The pull request quotes the words, and the **Audit** judges the result afterwards.
+A change to the **Factory** that the owner asked for in their own words. It is the one change to the setup that needs no **Experiment record**. The pull request and the changelog entry quote the words, and the **Audit** judges the result afterwards.
 _Avoid_: capability, feature request
 
 **Release**:

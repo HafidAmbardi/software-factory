@@ -14,7 +14,7 @@ If `docs/design/DESIGN.md` exists, set `direction: inherited`, write "The job of
 2. In `6-surface.md`, write the one job of each screen in a sentence, and pick the key screen: the one whose states cite the most `must` requirements.
 3. Describe two or three directions in the Directions table. Any two must differ in layout idea, in typeface and in dominant colour. One layout in three palettes is one direction. Each names one bold element and keeps everything else quiet. In `Wrong for another product because`, finish the sentence for a named rival or a product in another field. If nothing would be wrong, discard the direction.
 4. Render each direction on the key screen in its `default` state, at the widths in the frame's limits, with the words from `5-skeleton.md` and real data. Use the `frontend-design` skill for the craft, with the point of view as its brief; it holds the current list of looks to avoid, so do not write one here. Use `mattpocock-skills:prototype` to build the variants side by side. Look at each with the built-in `run` skill and save a screenshot under `shots/`.
-5. Run the critic: [../critic.md](../critic.md). Write its findings as ISSUE rows. Revise each direction once for its findings of severity 3 or 4, and save the revised screenshot beside the first under a new name. Keep both.
+5. Run the critic: [../critic.md](../critic.md). Write its findings as ISSUE rows. Revise a direction once for its findings of severity 3 or 4, and save the revised screenshot beside the first under a new name. Keep both, because the later one is not always the better one. When the finding is the layout idea itself, do not revise: mark it `accepted` and say the direction falls with it.
 6. Ask the owner to pick, showing every screenshot in both versions and the findings. Recommend one and give the reason as requirement ids. The owner may pick the earlier version, mix two, or reject all; a rejection returns to step 3 once. Record the pick as a DECISION of type `direction`, `By` owner, and write the chosen direction into `DESIGN.md`.
 7. Write `docs/design/design.tokens.json` in the Design Tokens format. For a new direction, take every value from the chosen render. There is no starter file and no default value: a token exists because a specification uses it. For an inherited direction, add a token only when a specification needs one that is missing, and record it as a DECISION.
 8. Write one SPEC row per element a state needs: the component, the rule, and the states it serves. Name the component as the product's component library lists it through its command line, or write `new` with the reason. Refer to colour, type, space and radius by token name only.
@@ -28,7 +28,7 @@ If `docs/design/DESIGN.md` exists, set `direction: inherited`, write "The job of
 
 ## Done when
 
-- With `direction: new`: `DESIGN.md` has no empty heading, the Directions table has at least two rows that differ in all three columns, both versions of each screenshot exist, and the pick is recorded.
+- With `direction: new`: `DESIGN.md` has no empty heading, the Directions table has at least two rows that differ in all three columns, both screenshots of each revised direction exist, and the pick is recorded.
 - Every token is used by a SPEC or a contrast pair, and no SPEC holds a hex colour.
 - `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 6` exits 0, which also means every state is cited by a SPEC and every pair meets its contrast ratio.
 

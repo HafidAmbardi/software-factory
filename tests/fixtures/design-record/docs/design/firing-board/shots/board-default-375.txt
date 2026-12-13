@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built board, default, 375 px. One stack per view; halves 58 px high.

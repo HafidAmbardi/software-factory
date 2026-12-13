@@ -1,0 +1,26 @@
+{
+  "color": {
+    "$type": "color",
+    "slip": { "$value": "#E6EAE8", "$description": "The ground of the board" },
+    "wash": { "$value": "#FFFFFF", "$description": "The ground of a sheet, and words on a dark fill" },
+    "ink": { "$value": "#14211E", "$description": "Words, shelf lines, and the fill that means yours" },
+    "cobalt": { "$value": "#1B3A9B", "$description": "A tap here does something" },
+    "celadon": { "$value": "#588A76", "$description": "Taken by someone else" },
+    "glow": { "$value": "#A8390A", "$description": "No room here" }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "count": { "$value": ["Archivo Expanded Black", "sans-serif"] },
+    "text": { "$value": ["Atkinson Hyperlegible", "sans-serif"] }
+  },
+  "size": {
+    "$type": "dimension",
+    "count": { "$value": { "value": 72, "unit": "px" } },
+    "text": { "$value": { "value": 20, "unit": "px" } },
+    "half": { "$value": { "value": 64, "unit": "px" } }
+  },
+  "space": {
+    "$type": "dimension",
+    "gap": { "$value": { "value": 8, "unit": "px" } }
+  }
+}

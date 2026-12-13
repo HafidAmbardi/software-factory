@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Direction C, Firing curve, the board at 1280 px. One timeline with three temperature curves and a band of room under each.

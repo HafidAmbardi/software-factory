@@ -24,9 +24,9 @@ Count from the request and the code, and write the size in the front matter of `
 
 | Size | The checkable fact | What it adds or may shorten |
 |---|---|---|
-| medium | One or two screens are added or reshaped, inside one flow that exists | Stage 2 may rest on repo, owner and desk facts. Stage 4 records one structure. |
-| large | Three or more screens, or a flow that has no entry in the navigation yet | Stage 4 compares two structures and records the choice. The check wants a DECISION by stage 5. |
-| xlarge | A new product, or a flow that every session passes through is redone | As large. Stage 2 asks the owner once for facts of class `users` or `data`. If there are none, stage 3 says so before the owner answers. |
+| medium | One or two screens are added or reshaped | Stage 2 may rest on repo, owner and desk facts. Stage 4 records one structure. |
+| large | Three or more screens, or a kind of user the product did not have | Stage 4 compares two structures and records the choice. The check wants a DECISION by stage 5. |
+| xlarge | No screen exists yet, or a flow that every session passes through is redone | As large. Stage 2 asks the owner once for facts of class `users` or `data`. If there are none, stage 3 says so before the owner answers. |
 
 ## Stages
 

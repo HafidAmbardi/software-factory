@@ -12,9 +12,11 @@ candidate. The script never writes. Its only network program is `gh`, run as
 With --offline and no fixtures it makes no call and `errors` says so. Text
 from a candidate's repository is untrusted: the output holds facts, file
 paths and matching lines cut to 160 characters, never a whole file, and no
-star, download or install count. Exit status is 0 whenever the script ran,
-and 2 for a usage error or a --repo or --fixtures that is not a folder.
---today replaces the local date; it exists for tests.
+star, download or install count. A folder in feeds is printed only when its
+name is made of letters, digits and `._/-`, and is null otherwise. Exit
+status is 0 whenever the script ran, and 2 for a usage error or a --repo or
+--fixtures that is not a folder. --today replaces the local date; it exists
+for tests.
 
 --fixtures DIR answers every call from a file instead of `gh`, with or
 without --offline. The file for a call is DIR/<name>.json, where <name> is
@@ -47,18 +49,20 @@ to_look_at, skipped, errors.
   with line, section, date, candidate, job, verdict, look_again, condition
   and why.
 - feeds.official_marketplace: .claude-plugin/marketplace.json of
-  anthropics/claude-plugins-official now, against the last commit to it on or
-  before the last audit date, or 30 days before today when there is no
-  audit. Keys: old_sha, new_sha, added, removed (names), renamed ({from, to}
-  for each new entry of the top-level `renames` map) and pins_moved (a
-  count). A renamed plugin is neither added nor removed. An added plugin has
-  name, description (cut to 200 characters), hosted_here (true when its
-  source is a folder of that repository), repo (OWNER/REPO when its source
-  names a GitHub repository), sha (the commit that source pins) and path
-  (its folder). repo, sha and path are null when the source does not give
-  them in that form.
+  anthropics/claude-plugins-official now, against the last commit to it up to
+  <start>: 00:00 UTC on the day before the last audit's date, so that nothing
+  from that date is lost, or 30 days before today when there is no audit.
+  Keys: old_sha, new_sha, added, removed (names), renamed ({from, to} for
+  each new entry of the top-level `renames` map) and pins_moved (a count). A
+  renamed plugin is neither added nor removed. An added plugin has name,
+  description (cut to 200 characters), hosted_here (true when its source is a
+  folder of that repository), repo (OWNER/REPO when its source names a GitHub
+  repository), sha (the commit that source pins) and path (its folder). repo,
+  sha and path are null when the source does not give them in that form.
 - feeds.anthropic_skills: added and removed, the folders under skills/ of
-  anthropics/skills that came or went between the same two moments.
+  anthropics/skills that came or went between the same two moments. An added
+  one has name and the description in its SKILL.md, cut to 200 characters, or
+  null when there is none or the call for it fails.
 - owners: {job, owner, repo, doubts} for each job of each upstream in
   toolbox.json that names a GitHub repository. doubts holds any of
   `archived`, `no push in 90 days` and `no licence detected`. A licence file
@@ -67,18 +71,17 @@ to_look_at, skipped, errors.
   listed once at its `pinned_sha`, and a licence file in one of them removes
   `no licence detected`. That doubt stays when a listing fails, and when the
   entry has no `paths` or no `pinned_sha`.
-- to_look_at: {source, candidate, job} for the due watchlist entries, then
-  the plugins added to the marketplace (`<name>@claude-plugins-official`),
-  then the folders added to anthropics/skills (`anthropics/skills
-  skills/<name>`), cut to max_looked_at. skipped counts what the cut dropped.
+- to_look_at: the first max_looked_at entries of watchlist.due. skipped counts
+  the others, which stay due. What feeds lists as added is never cut.
 - With scout.enabled false no call is made, to_look_at is empty and errors
   says the scout is switched off.
 Calls. For each feed, with <path> .claude-plugin/marketplace.json or skills:
-repos/<slug>/commits?path=<path>&until=<date>T23:59:59Z&per_page=1, the same
-without `&until=<date>T23:59:59Z`, and when the two commits differ
+repos/<slug>/commits?path=<path>&until=<start>&per_page=1, the same without
+`&until=<start>`, and when the two commits differ
 repos/<slug>/contents/<path>?ref=<sha> for each of them (the marketplace
-file with the raw media type). Then repos/<slug> once for each upstream
-repository, followed, when GitHub detects no licence there, by
+file with the raw media type), then the SKILL.md of each added folder in the
+same way. Then repos/<slug> once for each upstream repository, followed, when
+GitHub detects no licence there, by
 repos/<slug>/contents/<path>?ref=<pinned_sha> for each of the entry's paths.
 
 One candidate. Keys: candidate, repo, sha, path, today, repository, account,
@@ -155,7 +158,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "recheck_days": 180,
 }
 MARKETPLACE_REPO = "anthropics/claude-plugins-official"
-MARKETPLACE_NAME = "claude-plugins-official"
 MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
 SKILLS_REPO = "anthropics/skills"
 SKILLS_FOLDER = "skills"
@@ -178,6 +180,7 @@ OWNER_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 GIVEN_SHA = re.compile(r"[0-9A-Fa-f]{7,40}\Z")
 FULL_SHA = re.compile(r"[0-9a-f]{40}\Z")
 GITHUB_PREFIXES = ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
+PLAIN_PATH = re.compile(r"[A-Za-z0-9._/-]+\Z")
 LOOK_AGAIN = re.compile(r"(\d{4}-\d{2}-\d{2})(?:\s*,\s*or when\s+(\S.*))?\Z")
 
 INVENTORY_KINDS = ("manifests", "hooks", "mcp", "bin", "scripts", "binaries", "packages", "skills")
@@ -278,6 +281,10 @@ def clean_subdir(value: Optional[str]) -> Optional[str]:
     return "/".join(part for part in value.split("/") if part not in ("", ".")) or None
 
 
+def plain_path(value: Optional[str]) -> Optional[str]:
+    return value if value is not None and PLAIN_PATH.match(value) else None
+
+
 def cut_list(paths: List[str]) -> Dict[str, Any]:
     return {"count": len(paths), "paths": paths[:PATH_LIST_LIMIT]}
 
@@ -342,9 +349,10 @@ def read_watchlist(repo: Path, today: dt.date) -> Dict[str, Any]:
     return {"path": WATCHLIST_FILE, "entries": len(entries), "due": due, "errors": errors}
 
 
-def old_moment(last_audit: Optional[str], today: dt.date) -> str:
-    day = last_audit or (today - dt.timedelta(days=NO_AUDIT_LOOKBACK_DAYS)).isoformat()
-    return day + "T23:59:59Z"
+def window_start(last_audit: Optional[str], today: dt.date) -> str:
+    audited = audit_facts.parse_date(last_audit)
+    day = audited - dt.timedelta(days=1) if audited else today - dt.timedelta(days=NO_AUDIT_LOOKBACK_DAYS)
+    return day.isoformat() + "T00:00:00Z"
 
 
 def last_commit(ask: Ask, slug: str, path: str, until: Optional[str]) -> Optional[str]:
@@ -388,6 +396,7 @@ def github_slug(source: Any) -> Optional[str]:
 
 def added_plugin(entry: Dict[str, Any]) -> Dict[str, Any]:
     source = entry.get("source")
+    folder = clean_subdir(source if isinstance(source, str) else field(source, str, "path"))
     description = field(entry, str, "description")
     sha = audit_facts.plugin_sha(entry) if isinstance(source, dict) else None
     return {
@@ -396,7 +405,7 @@ def added_plugin(entry: Dict[str, Any]) -> Dict[str, Any]:
         "hosted_here": isinstance(source, str),
         "repo": github_slug(source),
         "sha": sha if sha is not None and GIVEN_SHA.match(sha) else None,
-        "path": clean_subdir(source if isinstance(source, str) else field(source, str, "path")),
+        "path": plain_path(folder),
     }
 
 
@@ -449,14 +458,38 @@ def folders_at(ask: Ask, sha: Optional[str]) -> Set[str]:
     }
 
 
-def skills_feed(ask: Ask, until: str) -> Dict[str, Any]:
+def file_content(ask: Ask, endpoint: str) -> bytes:
+    answer = answer_of(ask, endpoint, dict)
+    try:
+        if answer.get("encoding") == "base64":
+            return base64.b64decode(answer.get("content"))
+    except (TypeError, ValueError):
+        pass
+    raise CallFailed("unexpected answer from %s" % endpoint)
+
+
+def skill_description(ask: Ask, folder: str, sha: str) -> Optional[str]:
+    skill = "%s/%s/SKILL.md" % (SKILLS_FOLDER, quote(folder, errors="surrogatepass"))
+    content = file_content(ask, "repos/%s/contents/%s?ref=%s" % (SKILLS_REPO, skill, sha))
+    front_matter = audit_facts.split_front_matter(content.decode("utf-8", errors="replace"))[0]
+    return front_matter.get("description", "")[:DESCRIPTION_LIMIT] or None
+
+
+def skills_feed(ask: Ask, until: str, errors: List[str]) -> Dict[str, Any]:
     old_sha = last_commit(ask, SKILLS_REPO, SKILLS_FOLDER, until)
     new_sha = last_commit(ask, SKILLS_REPO, SKILLS_FOLDER, None)
     if old_sha == new_sha:
         return {"added": [], "removed": []}
     old = folders_at(ask, old_sha)
     new = folders_at(ask, new_sha)
-    return {"added": sorted(new - old), "removed": sorted(old - new)}
+    added = [
+        {
+            "name": plain_path(name),
+            "description": attempt(errors, "anthropic_skills", skill_description, ask, name, new_sha),
+        }
+        for name in sorted(new - old)
+    ]
+    return {"added": added, "removed": [plain_path(name) for name in sorted(old - new)]}
 
 
 def job_ids(tool: Dict[str, Any]) -> List[str]:
@@ -530,17 +563,6 @@ def owner_rows(tools: List[Dict[str, Any]], doubts: List[Optional[List[str]]]) -
     ]
 
 
-def look_list(due: List[Dict[str, Any]], feeds: Dict[str, Any]) -> List[Dict[str, Any]]:
-    items = [{"source": "watchlist", "candidate": entry["candidate"], "job": entry["job"]} for entry in due]
-    for plugin in field(feeds, list, "official_marketplace", "added") or []:
-        candidate = "%s@%s" % (plugin["name"], MARKETPLACE_NAME)
-        items.append({"source": "official_marketplace", "candidate": candidate, "job": None})
-    for name in field(feeds, list, "anthropic_skills", "added") or []:
-        candidate = "%s %s/%s" % (SKILLS_REPO, SKILLS_FOLDER, name)
-        items.append({"source": "anthropic_skills", "candidate": candidate, "job": None})
-    return items
-
-
 def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str, Any]:
     errors: List[str] = []
     settings = scout_settings(repo)
@@ -550,19 +572,17 @@ def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str,
     tools = upstreams_on_github(repo, errors)
     doubts: List[Optional[List[str]]] = [None for _ in tools]
     feeds: Dict[str, Any] = {"official_marketplace": None, "anthropic_skills": None}
-    items: List[Dict[str, Any]] = []
     if not settings["enabled"]:
         errors.append(SWITCHED_OFF_NOTE)
+    elif ask is None:
+        errors.append(OFFLINE_NOTE)
     else:
-        if ask is None:
-            errors.append(OFFLINE_NOTE)
-        else:
-            until = old_moment(last, today)
-            feeds["official_marketplace"] = attempt(errors, "official_marketplace", marketplace_feed, ask, until)
-            feeds["anthropic_skills"] = attempt(errors, "anthropic_skills", skills_feed, ask, until)
-            doubts = owner_doubts(tools, ask, today, errors)
-        items = look_list(watchlist["due"], feeds)
-    shown = items[:settings["max_looked_at"]]
+        start = window_start(last, today)
+        feeds["official_marketplace"] = attempt(errors, "official_marketplace", marketplace_feed, ask, start)
+        feeds["anthropic_skills"] = attempt(errors, "anthropic_skills", skills_feed, ask, start, errors)
+        doubts = owner_doubts(tools, ask, today, errors)
+    due = watchlist["due"] if settings["enabled"] else []
+    shown = due[:settings["max_looked_at"]]
     return {
         "today": today.isoformat(),
         "last_audit": last,
@@ -571,7 +591,7 @@ def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str,
         "feeds": feeds,
         "owners": owner_rows(tools, doubts),
         "to_look_at": shown,
-        "skipped": len(items) - len(shown),
+        "skipped": len(due) - len(shown),
         "errors": errors,
     }
 

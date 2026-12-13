@@ -4,14 +4,13 @@ The audit's scouting step reads this file only when it runs. Scouting looks for 
 
 ## What the scout looks at
 
-Scouting starts from records and from jobs, not from what is new. `scripts/scout_facts.py` gathers four things, and an audit looks at nothing else:
+Scouting starts from records and from jobs, not from what is new. `scripts/scout_facts.py` gathers three things, and an audit looks at nothing else:
 
-1. watchlist lines whose look-again date has come;
-2. entries added to Anthropic's official marketplace since the last audit;
-3. folders added to `anthropics/skills` since the last audit;
-4. toolbox owners with a doubt: archived, no push in 90 days, or no licence.
+1. `feeds`: additions to Anthropic's official marketplace and to `anthropics/skills` since the last audit;
+2. `to_look_at`: watchlist lines whose look-again date has come;
+3. `owners`: toolbox owners with a doubt: archived, no push in 90 days, or no licence.
 
-The script never writes. It returns facts, never a candidate's text.
+Compare the name and description of every addition with the jobs in `toolbox.json`. One that could own or take over a job is a candidate. The others need no watchlist line, and the report says how many there were. Candidates among the additions come before due lines, because an addition shows in one audit only and a line stays due. Both together stay within `scout.max_looked_at`. A candidate that no longer fits gets a `watch` line that is due at once.
 
 A search of GitHub or the web happens only when the owner names a job and is present in the session. A scheduled audit never searches. Topic pages, trending lists, awesome lists and star counts are never a source.
 

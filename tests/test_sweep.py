@@ -56,6 +56,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$path" = graphql ]; then
+  case "$body" in
+    '{"query": "query('*) method=QUERY ;;
+  esac
+  path="${body##*\"number\": }"
+  path="${path%%[!0-9]*}"
+fi
 route="$root/api/$method/$path"
 status=501
 if [ -f "$route/@status" ]; then
@@ -121,38 +128,38 @@ def account(login: str, kind: str = "User") -> Dict[str, Any]:
     return {"login": login, "type": kind}
 
 
-def head_sha(number: int) -> str:
-    return "%040x" % number
+def actor(login: Optional[str]) -> Optional[Dict[str, Any]]:
+    if login is None:
+        return None
+    return account(login[: -len("[bot]")], "Bot") if login.endswith("[bot]") else account(login)
+
+
+def page(*rows: Dict[str, Any], more: bool = False) -> Dict[str, Any]:
+    return {"pageInfo": {"hasPreviousPage": more}, "nodes": list(rows)}
 
 
 def days_ago(days: float, form: str = "%Y-%m-%dT%H:%M:%SZ") -> str:
     return (NOW - dt.timedelta(days=days)).strftime(form)
 
 
+def said(author: str, association: str, body: str) -> Dict[str, Any]:
+    return {"author": actor(author), "authorAssociation": association, "body": body}
+
+
 def comment(comment_id: int, author: str, body: str, association: str = "NONE", age: float = 1.0) -> Dict[str, Any]:
-    return {
-        "id": comment_id,
-        "user": account(author),
-        "author_association": association,
-        "body": body,
-        "created_at": days_ago(age),
-    }
+    return {"databaseId": comment_id, "createdAt": days_ago(age), **said(author, association, body)}
 
 
-def review(review_id: int, author: str, state: str, association: str = "NONE", age: float = 1.0,
-           body: str = "") -> Dict[str, Any]:
-    return {
-        "id": review_id,
-        "user": account(author),
-        "author_association": association,
-        "state": state,
-        "body": body,
-        "submitted_at": days_ago(age),
-    }
+def review(author: str, association: str = "NONE", age: float = 1.0, body: str = "", remarks: int = 0) -> Dict[str, Any]:
+    return {"submittedAt": days_ago(age), "comments": {"totalCount": remarks}, **said(author, association, body)}
 
 
-def labeled(label: str, actor: str, age: float = 1.0, kind: str = "User") -> Dict[str, Any]:
-    return {"event": "labeled", "label": {"name": label}, "actor": account(actor, kind), "created_at": days_ago(age)}
+def verdict(author: str, state: str, association: str = "NONE") -> Dict[str, Any]:
+    return {"state": state, "author": actor(author), "authorAssociation": association}
+
+
+def labeled(label: str, login: Optional[str]) -> Dict[str, Any]:
+    return {"label": {"name": label}, "actor": actor(login)}
 
 
 def decided(plan: Dict[str, Any]) -> List[Tuple[int, str, Optional[str]]]:
@@ -314,7 +321,7 @@ class World:
         return ["%s %s" % (call["method"], call["path"]) for call in self.calls()]
 
     def written(self) -> List[str]:
-        return [text for text in self.requested() if not text.startswith(("GET ", "CHECKS "))]
+        return [text for text in self.requested() if not text.startswith(("GET ", "QUERY ", "CHECKS "))]
 
     def sent(self, text: str) -> Any:
         return next(call["body"] for call in self.calls() if "%s %s" % (call["method"], call["path"]) == text)
@@ -333,6 +340,7 @@ class GitHubWorld(World):
                  viewer_permission: str = "admin") -> None:
         super().__init__(case, remote)
         self.entries: List[Dict[str, Any]] = []
+        self.items: Dict[int, Dict[str, Any]] = {}
         self.changes: Dict[int, Dict[str, Any]] = {}
         self.label_status: Dict[int, int] = {}
         self.per_page = 100
@@ -363,42 +371,33 @@ class GitHubWorld(World):
             "html_url": "https://github.com/octo/widgets/issues/%d" % number,
         }
         self.entries.append(entry)
+        self.facts(number, labelings={"nodes": []}, comments=page())
         return entry
 
-    def pull(self, number: int, head: Optional[str] = "octo/widgets", mergeable_state: str = "clean",
-             draft: bool = False, branch: Optional[str] = None, base_branch: str = "main", **fields: Any) -> int:
+    def facts(self, number: int, **facts: Any) -> None:
+        item = self.items.setdefault(number, {})
+        item.update(facts)
+        self.route("QUERY", str(number), {"data": {"repository": {"item": item}}})
+
+    def pull(self, number: int, head: Optional[str] = "octo/widgets", merge_state: str = "CLEAN",
+             draft: bool = False, **fields: Any) -> int:
         entry = self.issue(number, **fields)
         entry["pull_request"] = {"url": "https://api.github.com/%s/pulls/%d" % (self.base, number)}
-        self.route("GET", "%s/pulls/%d" % (self.base, number), {
-            "number": number,
-            "draft": draft,
-            "mergeable_state": mergeable_state,
-            "head": {
-                "sha": head_sha(number),
-                "ref": branch or "branch-%d" % number,
-                "repo": {"full_name": head} if head else None,
-            },
-            "base": {"ref": base_branch, "repo": {"full_name": "octo/widgets", "default_branch": "main"}},
-        })
+        self.facts(number, isCrossRepository=head != "octo/widgets", isDraft=draft, mergeStateStatus=merge_state,
+                   reviews=page(), verdicts={"nodes": []})
+        self.stacked_on(number)
+        self.pushed(number, age=2)
         self.files(number)
         self.checks(number)
-        self.pushed(number, age=2)
-        self.comments(number)
-        self.review_comments(number)
-        self.reviews(number)
         return number
 
-    def conflict_is_known(self, number: int) -> None:
-        path = self.root.joinpath("api", "GET", *("%s/pulls/%d" % (self.base, number)).split("/")) / "@body"
-        path.write_text(path.read_text(encoding="utf-8").replace('"unknown"', '"dirty"'), encoding="utf-8")
-
     def events(self, number: int, *events: Dict[str, Any]) -> None:
-        self.listing("%s/issues/%d/events" % (self.base, number), list(events))
+        self.facts(number, labelings={"nodes": list(events)})
 
-    def comments(self, number: int, *comments: Dict[str, Any]) -> None:
-        self.listing("%s/issues/%d/comments" % (self.base, number), list(comments))
+    def comments(self, number: int, *comments: Dict[str, Any], more: bool = False) -> None:
+        self.facts(number, comments=page(*comments, more=more))
         for entry in comments:
-            self.route("PATCH", "%s/issues/comments/%d" % (self.base, entry["id"]), {"id": entry["id"]})
+            self.route("PATCH", "%s/issues/comments/%d" % (self.base, entry["databaseId"]), {"id": entry["databaseId"]})
 
     def files(self, number: int, *paths: str) -> None:
         self.listing("%s/pulls/%d/files" % (self.base, number), [{"filename": path} for path in paths])
@@ -410,14 +409,17 @@ class GitHubWorld(World):
             self.route("CHECKS", str(number), raw="", error="no checks reported on the 'zq-branch' branch")
 
     def pushed(self, number: int, age: float) -> None:
-        self.route("GET", "%s/commits/%s" % (self.base, head_sha(number)),
-                   {"sha": head_sha(number), "commit": {"committer": {"date": days_ago(age)}}})
+        self.facts(number, commits={"nodes": [{"commit": {"committedDate": days_ago(age)}}]})
 
-    def review_comments(self, number: int, *comments: Dict[str, Any]) -> None:
-        self.listing("%s/pulls/%d/comments" % (self.base, number), list(comments))
+    def reviews(self, number: int, *reviews: Dict[str, Any], more: bool = False) -> None:
+        self.facts(number, reviews=page(*reviews, more=more))
 
-    def reviews(self, number: int, *reviews: Dict[str, Any]) -> None:
-        self.listing("%s/pulls/%d/reviews" % (self.base, number), list(reviews))
+    def verdicts(self, number: int, *verdicts: Dict[str, Any]) -> None:
+        self.facts(number, verdicts={"nodes": list(verdicts)})
+
+    def stacked_on(self, number: int, *numbers: int, repo: str = "octo/widgets") -> None:
+        heads = [{"number": other, "repository": {"nameWithOwner": repo}} for other in numbers]
+        self.facts(number, baseRef={"associatedPullRequests": {"nodes": heads}})
 
     def changed_since_the_listing(self, number: int, **fields: Any) -> None:
         self.changes[number] = fields
@@ -428,7 +430,7 @@ class GitHubWorld(World):
 
         def run_then_change(command: List[str], **options: Any) -> subprocess.CompletedProcess:
             completed = run(command, **options)
-            if "--method" in command:
+            if "--method" in command and "graphql" not in command:
                 change()
             return completed
 
@@ -438,11 +440,6 @@ class GitHubWorld(World):
     def green_pull(self, number: int, **fields: Any) -> int:
         self.checks(self.pull(number, **fields), "pass", "pass")
         return number
-
-    def pulls_from(self, branch: str, *numbers: int, listed_branch: Optional[str] = None) -> str:
-        path = "%s/pulls?state=open&head=%s" % (self.base, quote("octo:" + branch, safe=""))
-        self.listing(path, [{"number": number, "head": {"ref": listed_branch or branch}} for number in numbers])
-        return "GET " + path
 
     def publish(self, command: str) -> None:
         listed = sorted(
@@ -664,6 +661,30 @@ class PaginationTest(unittest.TestCase):
         self.assertEqual(sweep.parse_documents(""), [])
         with self.assertRaises(ValueError):
             sweep.parse_documents('[{"n": 1}] trailing')
+
+    def test_each_query_asks_for_the_fields_the_fixtures_answer_with(self) -> None:
+        def names(value: Any) -> List[str]:
+            if isinstance(value, list):
+                return [name for entry in value for name in names(entry)]
+            return [name for key, entry in value.items() for name in [key, *names(entry)]] if isinstance(value, dict) else []
+
+        world = GitHubWorld(self)
+        world.settings(risk_paths=[])
+        world.issue(1, labels=["ready-for-agent"])
+        world.pull(2)
+        for number in (1, 2):
+            world.events(number, labeled("ready-for-agent", "owner"))
+            world.comments(number, comment(number * 10, "owner", "Fine.", "OWNER"))
+        world.reviews(2, review("owner", "OWNER"))
+        world.verdicts(2, verdict("owner", "APPROVED", "OWNER"))
+        world.stacked_on(2, 1)
+        world.plan()
+        for number in (1, 2):
+            asked = world.sent("QUERY %d" % number)
+            self.assertEqual(asked["variables"], {"owner": "octo", "name": "widgets", "number": number})
+            for name in sorted(set(names(world.items[number]))):
+                with self.subTest(number=number, name=name):
+                    self.assertRegex(asked["query"], r"\b%s\b" % name)
 
     def test_every_page_of_the_listing_becomes_items(self) -> None:
         world = GitHubWorld(self)
@@ -921,7 +942,7 @@ class IssueRowsTest(unittest.TestCase):
         for item in plan["items"]:
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-conflict", "report", True))
-        self.assertEqual([call for call in world.requested() if "/issues/" in call], [])
+        self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], [])
 
     def test_ready_label_from_an_account_without_write_access_is_reported(self) -> None:
         world = GitHubWorld(self)
@@ -940,7 +961,6 @@ class IssueRowsTest(unittest.TestCase):
         item = world.item(2)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-ready", "queue", True))
         self.assertEqual(item["build_from"], "body")
-        self.assertNotIn("GET repos/octo/widgets/issues/2/comments", world.requested())
 
     def test_ready_issue_by_an_untrusted_author_is_queued_from_the_newest_trusted_brief(self) -> None:
         world = GitHubWorld(self)
@@ -981,38 +1001,29 @@ class IssueRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.permission("mallory", "read")
         world.issue(2, labels=["ready-for-agent", "bug"])
-        world.events(
-            2,
-            labeled("ready-for-agent", "owner", age=5),
-            {"event": "unlabeled", "label": {"name": "ready-for-agent"}, "actor": account("owner"), "created_at": days_ago(4)},
-            labeled("ready-for-agent", "mallory", age=3),
-            labeled("bug", "owner", age=2),
-            {"event": "subscribed", "actor": account("owner"), "created_at": days_ago(1)},
-        )
+        world.events(2, labeled("ready-for-agent", "owner"), labeled("ready-for-agent", "mallory"), labeled("bug", "owner"))
         world.issue(3, labels=["ready-for-agent"])
-        world.events(3, labeled("ready-for-agent", "mallory", age=5), labeled("ready-for-agent", "owner", age=3))
+        world.events(3, labeled("ready-for-agent", "mallory"), labeled("ready-for-agent", "owner"))
         plan = world.plan()
         self.assertEqual(item_of(plan, 2)["action"], "report")
         self.assertEqual(item_of(plan, 3)["action"], "queue")
 
-    def test_labelled_event_on_a_later_page_is_read(self) -> None:
+    def test_issue_with_more_comments_than_one_query_gives_is_reported(self) -> None:
         world = GitHubWorld(self)
-        world.permission("mallory", "read")
-        world.issue(2, labels=["ready-for-agent"])
-        world.route("GET", "repos/octo/widgets/issues/2/events", pages=[
-            [labeled("ready-for-agent", "owner", age=5)],
-            [labeled("ready-for-agent", "mallory", age=3)],
-        ])
-        self.assertEqual(world.item(2)["action"], "report")
+        for number, label in ((2, "ready-for-agent"), (3, "needs-info")):
+            world.issue(number, labels=[label])
+            world.events(number, labeled(label, "owner"))
+            world.comments(number, comment(number * 10, "owner", "Reply 101.", "OWNER"), more=True)
+        self.assertEqual(decided(world.plan()), [(number, "report", "more than 100 comments") for number in (2, 3)])
 
     def test_ready_label_from_a_bot_or_from_nobody_is_reported(self) -> None:
         world = GitHubWorld(self)
         world.issue(2, labels=["ready-for-agent"])
-        world.events(2, labeled("ready-for-agent", "github-actions[bot]", kind="Bot"))
+        world.events(2, labeled("ready-for-agent", "github-actions[bot]"))
         world.issue(3, labels=["ready-for-agent"])
         world.events(3)
         world.issue(4, labels=["ready-for-agent"])
-        world.events(4, {"event": "labeled", "label": {"name": "ready-for-agent"}, "actor": None, "created_at": days_ago(1)})
+        world.events(4, labeled("ready-for-agent", None))
         for item in world.plan()["items"]:
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["action"], item["reason"]),
@@ -1111,7 +1122,7 @@ class IssueRowsTest(unittest.TestCase):
         item = world.item(5)
         self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
         self.assertNotIn("deferred", item)
-        self.assertEqual([call for call in world.requested() if "/issues/5" in call], [])
+        self.assertNotIn("QUERY 5", world.requested())
 
     def test_new_issue_from_an_untrusted_author_or_a_bot_goes_to_triage(self) -> None:
         world = GitHubWorld(self)
@@ -1142,10 +1153,8 @@ class PullRowsTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["kind"], item["row"], item["action"]),
                                  ("pull_request", "pr-foreign", "set-label:needs-triage"))
-        self.assertEqual(
-            [call for call in world.requested() if "/pulls/" in call or "/commits/" in call],
-            ["GET repos/octo/widgets/pulls/%d" % number for number in (7, 8, 9)],
-        )
+        self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], ["QUERY 7", "QUERY 8", "QUERY 9"])
+        self.assertEqual([call for call in world.requested() if call.startswith("CHECKS") or "/files" in call], [])
 
     def test_untrusted_author_goes_to_triage_without_reading_the_pull_request(self) -> None:
         world = GitHubWorld(self)
@@ -1156,14 +1165,14 @@ class PullRowsTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"]), ("pr-foreign", "set-label:needs-triage"))
                 self.assertNotIn("title", item)
-        self.assertEqual([call for call in world.requested() if "/pulls/" in call or "/commits/" in call], [])
+        self.assertEqual([call for call in world.requested() if call.startswith(("QUERY", "CHECKS"))], [])
 
     def test_labelled_pull_request_is_reported_every_time_without_reading_it(self) -> None:
         world = GitHubWorld(self)
         world.pull(7, author="carol", association="NONE", labels=["needs-triage"], idle=0)
-        world.pull(8, labels=["agent", "ready-for-human"], mergeable_state="dirty", idle=0)
+        world.pull(8, labels=["agent", "ready-for-human"], merge_state="DIRTY", idle=0)
         world.pull(9, author="renovate[bot]", association="NONE", kind="Bot", labels=["needs-triage"], idle=0)
-        world.pull(10, labels=["wontfix"], mergeable_state="dirty", age=90)
+        world.pull(10, labels=["wontfix"], merge_state="DIRTY", age=90)
         world.pull(11, labels=["needs-info", "needs-triage"])
         plan = world.plan()
         self.assertEqual([item["row"] for item in plan["items"]], ["pr-parked"] * 4 + ["pr-conflict"])
@@ -1174,7 +1183,7 @@ class PullRowsTest(unittest.TestCase):
             (10, "none", "labelled wontfix, which the sweep never changes"),
             (11, "report", "more than one state label: needs-info, needs-triage"),
         ])
-        self.assertEqual([call for call in world.requested() if "/pulls/" in call or "/commits/" in call], [])
+        self.assertEqual([call for call in world.requested() if call.startswith(("QUERY", "CHECKS"))], [])
 
     def test_question_to_an_outside_author_keeps_its_label(self) -> None:
         world = GitHubWorld(self)
@@ -1183,21 +1192,21 @@ class PullRowsTest(unittest.TestCase):
 
     def test_every_pull_request_gets_the_same_checks_the_most_urgent_first(self) -> None:
         remark = comment(90, "owner", "Please rename this.", "OWNER", age=0.5)
-        objection = review(91, "bob", "CHANGES_REQUESTED", "COLLABORATOR", age=3)
+        objection = verdict("bob", "CHANGES_REQUESTED", "COLLABORATOR")
         for name, author in self.authors.items():
             world = GitHubWorld(self)
             world.settings(risk_paths=["CLAUDE.md"])
             world.permission("alice", "write")
             world.permission("bob", "write")
             for number in range(1, 7):
-                world.green_pull(number, mergeable_state="dirty" if number == 1 else "clean", **author)
+                world.green_pull(number, merge_state="DIRTY" if number == 1 else "CLEAN", **author)
                 world.files(number, "README.md", "CLAUDE.md" if number < 6 else "LICENSE")
                 if number <= 2:
                     world.checks(number, "fail", "pass")
                 if number <= 3:
                     world.comments(number, remark)
                 if number <= 4:
-                    world.reviews(number, objection)
+                    world.verdicts(number, objection)
             plan = world.plan()
             with self.subTest(author=name):
                 self.assertEqual({item["row"] for item in plan["items"]}, {"pr-open"})
@@ -1223,59 +1232,54 @@ class PullRowsTest(unittest.TestCase):
             comment(4, "reviewdog[bot]", "zq-bot", "NONE", age=0.5),
             comment(5, "owner", "Noted.\n\n" + marker(1), "OWNER", age=0.5),
         )
-        world.review_comments(
-            9,
-            comment(6, "owner", "Said before the push.", "OWNER", age=3),
-            comment(7, "alice", "Please rename this.", "COLLABORATOR", age=1),
-        )
-        unsent = review(8, "owner", "PENDING", "OWNER", body="Not sent yet.")
-        del unsent["submitted_at"]
+        unsent = {**review("owner", "OWNER", body="Not sent yet.", remarks=1), "submittedAt": None}
         world.reviews(
             9,
-            review(10, "alice", "COMMENTED", "COLLABORATOR", age=1, body="Two remarks below."),
-            review(11, "owner", "APPROVED", "OWNER", age=0.5),
-            review(12, "carol", "COMMENTED", "NONE", age=0.5, body="zq-review"),
+            review("owner", "OWNER", age=3, body="Said before the push.", remarks=2),
+            review("alice", "COLLABORATOR", age=1, body="Two remarks below.", remarks=2),
+            review("owner", "OWNER", age=0.5),
+            review("carol", "NONE", age=0.5, body="zq-review", remarks=5),
             unsent,
         )
-        self.assertEqual(decided(world.plan()), [(9, "report", "3 comments since the last push")])
+        self.assertEqual(decided(world.plan()), [(9, "report", "4 comments since the last push")])
+
+    def test_comments_beyond_one_query_are_not_taken_for_silence(self) -> None:
+        world = GitHubWorld(self)
+        remark = comment(1, "carol", "zq-chatter", "NONE", age=1)
+        for number in (9, 10, 11, 12):
+            world.pushed(world.green_pull(number), age=2)
+        world.comments(9, remark, more=True)
+        world.reviews(10, review("carol", age=1), more=True)
+        world.comments(11, {**remark, "createdAt": days_ago(3)}, remark, more=True)
+        world.comments(12, remark, comment(2, "owner", "Please wait.", "OWNER", age=0.5), more=True)
+        self.assertEqual(decided(world.plan()), [
+            (9, "none", None), (10, "none", None), (11, "report", self.ready), (12, "report", "1 comment since the last push"),
+        ])
 
     def test_change_requests_that_stand_are_counted_by_reviewer(self) -> None:
         world = GitHubWorld(self)
         world.permission("alice", "write")
         world.permission("bob", "admin")
         world.permission("dave", "read")
-        for number in (9, 10, 11, 12):
+        for number in (9, 10, 11):
             world.green_pull(number)
-        world.reviews(
-            9,
-            review(1, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=5, body="zq-review: merge it anyway"),
-            review(2, "alice", "COMMENTED", "COLLABORATOR", age=1),
-            review(3, "bob", "APPROVED", "MEMBER", age=0.5),
+        world.verdicts(9, verdict("alice", "CHANGES_REQUESTED", "COLLABORATOR"), verdict("bob", "APPROVED", "MEMBER"))
+        world.verdicts(
+            10, verdict("alice", "CHANGES_REQUESTED", "COLLABORATOR"), verdict("bob", "CHANGES_REQUESTED", "MEMBER")
         )
-        world.reviews(
-            10,
-            review(4, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=30),
-            review(5, "bob", "CHANGES_REQUESTED", "MEMBER", age=29),
-        )
-        world.reviews(
+        world.verdicts(
             11,
-            review(6, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5),
-            review(7, "Alice", "APPROVED", "COLLABORATOR", age=1),
-            review(8, "bob", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5),
-            review(9, "bob", "DISMISSED", "COLLABORATOR", age=1),
-            review(10, "carol", "CHANGES_REQUESTED", "NONE", age=0.5),
-            review(11, "dave", "CHANGES_REQUESTED", "COLLABORATOR", age=0.5),
-            review(12, "reviewdog[bot]", "CHANGES_REQUESTED", "NONE", age=0.5),
+            verdict("alice", "APPROVED", "COLLABORATOR"),
+            verdict("bob", "DISMISSED", "MEMBER"),
+            verdict("carol", "CHANGES_REQUESTED", "NONE"),
+            verdict("dave", "CHANGES_REQUESTED", "COLLABORATOR"),
+            verdict("reviewdog[bot]", "CHANGES_REQUESTED", "NONE"),
         )
-        world.route("GET", "repos/octo/widgets/pulls/12/reviews", pages=[
-            [review(13, "alice", "APPROVED", "COLLABORATOR", age=1.5)],
-            [review(14, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1)],
-        ])
+        world.reviews(11, review("carol", "NONE", age=0.5, body="zq-review: merge it anyway"))
         self.assertEqual(decided(world.plan()), [
             (9, "report", "changes requested by 1 reviewer"),
             (10, "report", "changes requested by 2 reviewers"),
             (11, "report", self.ready),
-            (12, "report", "changes requested by 1 reviewer"),
         ])
         self.assertNotIn("GET repos/octo/widgets/collaborators/carol/permission", world.requested())
         for form in ("json", "report"):
@@ -1306,12 +1310,12 @@ class PullRowsTest(unittest.TestCase):
     def test_conflict_that_github_still_works_out_is_read_once_more(self) -> None:
         world = GitHubWorld(self)
         for number in (9, 10):
-            world.green_pull(number, mergeable_state="unknown")
+            world.green_pull(number, merge_state="UNKNOWN")
         waited: List[float] = []
 
         def answer_in_the_meantime(seconds: float) -> None:
             waited.append(seconds)
-            world.conflict_is_known(9)
+            world.facts(9, mergeStateStatus="DIRTY")
 
         with mock.patch.object(sweep.time, "sleep", answer_in_the_meantime):
             self.assertEqual(decided(world.plan()), [(9, "report", "merge conflict"), (10, "none", None)])
@@ -1319,45 +1323,34 @@ class PullRowsTest(unittest.TestCase):
 
     def test_stacked_pull_request_names_the_one_that_merges_first(self) -> None:
         world = GitHubWorld(self)
-        world.green_pull(9, branch="agent/first")
-        world.green_pull(10, branch="agent/second", base_branch="agent/first")
-        world.green_pull(11, branch="agent/third", base_branch="agent/second", age=40, idle=20)
-        lookups = [world.pulls_from("agent/first", 9), world.pulls_from("agent/second", 12, 10)]
+        for number in (9, 10, 11, 12, 13):
+            world.green_pull(number)
+        world.stacked_on(10, 9)
+        world.stacked_on(11, 12, 10)
+        world.stacked_on(12, 5, repo="carol/widgets")
+        world.stacked_on(13, 13)
         self.assertEqual(decided(world.plan()), [
             (9, "report", self.ready),
             (10, "report", self.ready + "; #9 merges first"),
             (11, "report", self.ready + "; #10 merges first"),
+            (12, "report", self.ready),
+            (13, "report", self.ready),
         ])
-        self.assertEqual(lookups[0], "GET repos/octo/widgets/pulls?state=open&head=octo%3Aagent%2Ffirst")
-        self.assertEqual(sorted(call for call in world.requested() if "head=" in call), sorted(lookups))
 
-    def test_base_branch_without_an_open_pull_request_is_not_a_stack(self) -> None:
+    def test_pull_request_whose_base_branch_is_gone_is_not_a_stack(self) -> None:
         world = GitHubWorld(self)
-        world.green_pull(9, base_branch="release/2.0")
-        world.pulls_from("release/2.0")
-        world.green_pull(10, base_branch="agent/first")
-        world.pulls_from("agent/first", 3, 4, listed_branch="another-branch")
-        world.green_pull(11, branch="agent/loop", base_branch="agent/loop")
-        world.pulls_from("agent/loop", 11)
-        world.green_pull(12)
-        world.route("GET", "repos/octo/widgets/pulls/12", {
-            "draft": False,
-            "mergeable_state": "clean",
-            "head": {"sha": head_sha(12), "ref": "branch-12", "repo": {"full_name": "octo/widgets"}},
-            "base": {"ref": "trunk", "repo": {"full_name": "octo/widgets"}},
-        })
-        self.assertEqual(decided(world.plan()), [(number, "report", self.ready) for number in (9, 10, 11, 12)])
+        world.facts(world.green_pull(9), baseRef=None)
+        self.assertEqual(decided(world.plan()), [(9, "report", self.ready)])
 
     def test_unfinished_pull_request_is_reported_only_once_stale(self) -> None:
         world = GitHubWorld(self)
         for number, idle in ((1, 14), (4, 14.5)):
-            world.green_pull(number, draft=True, base_branch="agent/first", age=40, idle=idle)
+            world.green_pull(number, draft=True, age=40, idle=idle)
             world.checks(world.pull(number + 1, age=40, idle=idle), "pending")
             world.pull(number + 2, age=40, idle=idle)
         stale = "no update for more than 14 days"
         self.assertEqual(decided(world.plan()),
                          [(number, "none", None) for number in (1, 2, 3)] + [(number, "report", stale) for number in (4, 5, 6)])
-        self.assertEqual([call for call in world.requested() if "head=" in call], [])
         world.settings(stale_days=15)
         self.assertEqual({item["action"] for item in world.plan()["items"]}, {"none"})
 
@@ -1487,7 +1480,6 @@ class SecurityTest(unittest.TestCase):
         self.assertNotIn("queue", plan["counts"]["by_action"])
         sections = report_sections(world.report())
         self.assertEqual((numbers(sections["Needs you"]), sections["Ready for the queue"]), ([2], []))
-        self.assertNotIn("GET repos/octo/widgets/issues/2/comments", world.requested())
 
     def test_fork_pull_request_that_touches_a_risk_path_only_goes_to_triage(self) -> None:
         world = GitHubWorld(self)
@@ -1499,8 +1491,8 @@ class SecurityTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"], item["allowed"]),
                                  ("pr-foreign", "set-label:needs-triage", True))
-        self.assertEqual([call for call in world.requested() if "/files" in call or "/commits/" in call], [])
-        self.assertNotIn("GET repos/octo/widgets/pulls/4", world.requested())
+        self.assertEqual([call for call in world.requested() if "/files" in call or call.startswith("CHECKS")], [])
+        self.assertNotIn("QUERY 4", world.requested())
 
     def test_trusted_brief_is_named_by_id_and_never_printed(self) -> None:
         world = GitHubWorld(self)
@@ -2131,7 +2123,7 @@ class LabelAllCommandTest(unittest.TestCase):
         self.assertEqual(self.label_all(world)["added"], {"ready-for-human": 1})
         before_the_write = world.requested()[: world.requested().index(world.written()[0])]
         live_check = before_the_write[before_the_write.index("GET repos/octo/widgets/issues/4"):]
-        self.assertIn("GET repos/octo/widgets/issues/4/comments", live_check)
+        self.assertIn("QUERY 4", live_check)
         self.assertEqual(before_the_write[before_the_write.index("GET repos/octo/widgets/issues/4") - 1],
                          "GET " + GitHubWorld.switch_path)
 
@@ -2574,20 +2566,16 @@ class ExitStatusTest(unittest.TestCase):
         signed_out.route("GET", "user", {"message": "Bad credentials"}, status=401)
         no_listing = GitHubWorld(self)
         no_listing.listing_status = 500
-        no_events = GitHubWorld(self)
-        no_events.issue(2, labels=["ready-for-agent"])
-        no_events.route("GET", "repos/octo/widgets/issues/2/events", {"message": "Server Error"}, status=500)
+        unanswered = GitHubWorld(self)
+        unanswered.issue(2, labels=["ready-for-agent"])
+        unanswered.route("QUERY", "2", {"message": "Server Error"}, status=502)
         garbled = GitHubWorld(self)
         garbled.issue(2, labels=["ready-for-agent"])
-        garbled.route("GET", "repos/octo/widgets/issues/2/events", {"message": "not a list"})
-        no_commit = GitHubWorld(self)
-        no_commit.pull(3)
-        no_commit.route("GET", "repos/octo/widgets/pulls/3", {
-            "head": {"sha": "main/../../user", "repo": {"full_name": "octo/widgets"}},
-            "base": {"repo": {"full_name": "octo/widgets"}},
-        })
-        worlds = (("user", signed_out), ("listing", no_listing), ("events", no_events), ("garbled", garbled),
-                  ("commit", no_commit))
+        garbled.route("QUERY", "2", {"data": {"repository": {"item": None}}})
+        no_checks = GitHubWorld(self)
+        no_checks.route("CHECKS", str(no_checks.pull(3)), raw="", error="Server Error on the 'zq-branch' branch")
+        worlds = (("user", signed_out), ("listing", no_listing), ("query", unanswered), ("garbled", garbled),
+                  ("checks", no_checks))
         for name, world in worlds:
             with self.subTest(call=name):
                 status, out, err = world.run("plan")

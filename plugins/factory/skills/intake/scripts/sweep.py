@@ -162,9 +162,9 @@ WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
 RATE_LIMIT_STATUSES = (403, 429)
 FAILED_BUCKETS = ("fail", "cancel")
-REVIEW_VERDICTS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
-GITLAB_PIPELINE_STATES = {"failed": "failing", "success": "passing"}
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
+LONG_THREAD = "more than 100 comments"
+BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
 BRIEF_HEADING = "## Agent Brief"
@@ -173,9 +173,27 @@ HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
 HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?")
 PATH_SEGMENT = re.compile(r"(?!\.+\Z)[A-Za-z0-9_.-]+")
-COMMIT_SHA = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
+WHO = "{ login type: __typename }"
+SAID = "body authorAssociation author %s" % WHO
+ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { item: %s(number: $number) {
+    labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
+      nodes { ... on LabeledEvent { label { name } actor %s } }
+    }
+    comments(last: 100) { pageInfo { hasPreviousPage } nodes { databaseId createdAt %s } }
+    %s
+  } }
+}"""
+ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, SAID, "")
+PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, SAID, """
+    isCrossRepository isDraft mergeStateStatus
+    baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
+    commits(last: 1) { nodes { commit { committedDate } } }
+    reviews(last: 100) { pageInfo { hasPreviousPage } nodes { submittedAt %s comments { totalCount } } }
+    verdicts: latestOpinionatedReviews(first: 100) { nodes { state authorAssociation author %s } }
+""" % (SAID, WHO))
 
 
 class SweepError(Exception):
@@ -234,8 +252,7 @@ class Comment:
     id: int
     author: Account
     body: str
-    created: Optional[dt.datetime]
-    state: str = ""
+    created: dt.datetime
 
     @property
     def marked(self) -> bool:
@@ -245,11 +262,12 @@ class Comment:
 @dataclass
 class Pull:
     fork: bool
-    head_sha: str = ""
     draft: bool = False
-    mergeable: Optional[bool] = None
-    base_branch: str = ""
-    default_branch: str = ""
+    merge_state: str = ""
+    checks: List[str] = field(default_factory=list)
+    comments: Optional[int] = None
+    objections: int = 0
+    merges_after: Optional[int] = None
 
 
 @dataclass
@@ -357,6 +375,11 @@ def dig(value: Any, *keys: str) -> Any:
             return None
         value = value.get(key)
     return value
+
+
+def nodes(value: Any, key: str) -> List[Dict[str, Any]]:
+    listed = dig(value, key, "nodes")
+    return [row for row in listed if isinstance(row, dict)] if isinstance(listed, list) else []
 
 
 def unexpected(call: str) -> SweepError:
@@ -600,15 +623,6 @@ class Tracker:
     def changed_paths(self, entry: Entry) -> List[str]:
         raise NotImplementedError
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
-        raise NotImplementedError
-
-    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
-        raise NotImplementedError
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
-        raise NotImplementedError
-
 
 class GitHub(Tracker):
     kind = "github"
@@ -624,9 +638,10 @@ class GitHub(Tracker):
         return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
 
     def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
+        # A bot is "name[bot]" in the REST API and "name" in GraphQL.
         login = text_of(dig(user, "login"))
-        bot = dig(user, "type") == "Bot" or login.endswith("[bot]")
-        return Account(login, bot, lookup or association in LOOKUP_ASSOCIATIONS)
+        name = login[: -len(BOT_SUFFIX)] if login.endswith(BOT_SUFFIX) else login
+        return Account(name, dig(user, "type") == "Bot" or name != login, lookup or association in LOOKUP_ASSOCIATIONS)
 
     def has_write_access(self, account: Account) -> bool:
         try:
@@ -667,53 +682,49 @@ class GitHub(Tracker):
         return [entry for entry in map(self.entry_of, rows) if entry is not None]
 
     def entry(self, number: int) -> Entry:
-        self.threads.pop(number, None)
         path = "%s/issues/%d" % (self.base, number)
         entry = self.entry_of(self.api.get(path))
         if entry is None or entry.number != number:
             raise unexpected("GET %s" % path)
         return entry
 
-    def comments_at(self, path: str) -> List[Comment]:
-        comments = [
-            Comment(
-                row["id"],
-                self.account(row.get("user"), row.get("author_association")),
-                text_of(row.get("body")),
-                parse_time(row.get("created_at") or row.get("submitted_at")),
-                text_of(row.get("state")),
-            )
-            for row in self.api.rows(path)
-            if is_count(row.get("id"))
-        ]
-        return sorted(comments, key=lambda comment: (comment.created or EPOCH, comment.id))
+    def ask(self, entry: Entry) -> Dict[str, Any]:
+        owner, name = self.repo.split("/")
+        payload = {
+            "query": ISSUE_QUERY if entry.kind == "issue" else PULL_QUERY,
+            "variables": {"owner": owner, "name": name, "number": entry.number},
+        }
+        item = dig(self.api.send("POST", "graphql", payload), "data", "repository", "item")
+        if not isinstance(item, dict):
+            raise unexpected("POST graphql")
+        return item
 
-    def comments(self, number: int) -> List[Comment]:
-        if number not in self.threads:
-            self.threads[number] = self.comments_at("%s/issues/%d/comments" % (self.base, number))
-        return self.threads[number]
+    def writer(self, row: Dict[str, Any]) -> Account:
+        return self.account(row.get("author"), row.get("authorAssociation"))
+
+    def thread(self, entry: Entry) -> Dict[str, Any]:
+        item = self.ask(entry)
+        self.threads[entry.number] = [
+            Comment(row["databaseId"], self.writer(row), text_of(row.get("body")), parse_time(row.get("createdAt")) or EPOCH)
+            for row in nodes(item, "comments") if is_count(row.get("databaseId"))
+        ]
+        return item
 
     def own_comment(self, comments: List[Comment]) -> Optional[Comment]:
         own = [comment for comment in comments if comment.marked and self.is_viewer(comment.author)]
         return own[-1] if own else None
 
-    def label_actor(self, number: int, label: str) -> Optional[Account]:
-        newest: Optional[Dict[str, Any]] = None
-        for event in self.api.rows("%s/issues/%d/events" % (self.base, number)):
-            if event.get("event") != "labeled" or text_of(dig(event, "label", "name")).lower() != label:
-                continue
-            if newest is None or text_of(event.get("created_at")) >= text_of(newest.get("created_at")):
-                newest = event
-        return None if newest is None else self.account(newest.get("actor"), lookup=True)
-
     def ready_issue(self, entry: Entry, author_class: str) -> Decision:
         row = "issue-ready"
-        actor = self.label_actor(entry.number, "ready-for-agent")
-        if actor is None or self.classify(actor) != "trusted":
+        item = self.thread(entry)
+        if is_cut(item, "comments"):
+            return Decision(row, "report", LONG_THREAD)
+        labelings = [event for event in nodes(item, "labelings") if label_name(event) == "ready-for-agent"]
+        if not labelings or self.classify(self.account(labelings[-1].get("actor"), lookup=True)) != "trusted":
             return Decision(row, "report", "the label was applied by an account without write access")
         if author_class == "trusted":
             return Decision(row, "queue", "labelled ready by a person with write access", extras={"build_from": "body"})
-        for comment in reversed(self.comments(entry.number)):
+        for comment in reversed(self.threads[entry.number]):
             if not comment.marked and has_brief(comment.body) and self.classify(comment.author) == "trusted":
                 return Decision(
                     row, "queue", "an agent brief from a person with write access",
@@ -723,7 +734,9 @@ class GitHub(Tracker):
 
     def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
         row = "issue-needs-info"
-        comments = self.comments(entry.number)
+        if is_cut(self.thread(entry), "comments"):
+            return Decision(row, "report", LONG_THREAD)
+        comments = self.threads[entry.number]
         own = self.own_comment(comments)
         looks, seen = read_marker(own.body) if own else (0, None)
         reply = newest_unmarked(comments)
@@ -738,26 +751,29 @@ class GitHub(Tracker):
         return Decision(row, JUDGE, "the reporter replied", extras=extras)
 
     def pull(self, entry: Entry) -> Pull:
-        path = "%s/pulls/%d" % (self.base, entry.number)
-        answer = self.api.get(path)
-        if dig(answer, "mergeable_state") == "unknown":
-            # GitHub works the conflict out only when somebody asks, and answers "unknown" meanwhile.
-            time.sleep(MERGE_CHECK_SECONDS)
-            answer = self.api.get(path)
-        head, base = dig(answer, "head", "repo", "full_name"), dig(answer, "base", "repo", "full_name")
-        if not (isinstance(head, str) and isinstance(base, str) and head.lower() == base.lower()):
+        item = self.ask(entry)
+        if item.get("isCrossRepository") is not False:
             return Pull(fork=True)
-        sha = dig(answer, "head", "sha")
-        if not isinstance(sha, str) or not COMMIT_SHA.fullmatch(sha):
-            raise unexpected("GET %s" % path)
-        return Pull(
-            fork=False,
-            head_sha=sha,
-            draft=dig(answer, "draft") is True,
-            mergeable={"dirty": False, "unknown": None}.get(text_of(dig(answer, "mergeable_state")), True),
-            base_branch=text_of(dig(answer, "base", "ref")),
-            default_branch=text_of(dig(answer, "base", "repo", "default_branch")),
+        if item.get("mergeStateStatus") == "UNKNOWN":
+            # GitHub works out whether a pull request can merge only after somebody asked.
+            time.sleep(MERGE_CHECK_SECONDS)
+            item = self.ask(entry)
+        pull = Pull(False, item.get("isDraft") is True, text_of(item.get("mergeStateStatus")))
+        if pull.merge_state == "DIRTY":
+            return pull
+        pull.checks = self.checks(entry)
+        pull.comments = self.comments_since_the_push(item)
+        pull.objections = sum(
+            1 for verdict in nodes(item, "verdicts")
+            if verdict.get("state") == "CHANGES_REQUESTED" and self.classify(self.writer(verdict)) == "trusted"
         )
+        stacked_on = [
+            row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
+            if is_count(row.get("number")) and row["number"] != entry.number
+            and text_of(dig(row, "repository", "nameWithOwner")).lower() == self.repo.lower()
+        ]
+        pull.merges_after = min(stacked_on, default=None)
+        return pull
 
     def changed_paths(self, entry: Entry) -> List[str]:
         paths: List[str] = []
@@ -765,50 +781,32 @@ class GitHub(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("filename", "previous_filename") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
+    def checks(self, entry: Entry) -> List[str]:
         call = "gh pr checks %d" % entry.number
         arguments = ["pr", "checks", str(entry.number), "--repo", "%s/%s" % (self.host, self.repo), "--json", "bucket"]
         completed = self.api.run(arguments, call)
         # Versions of gh differ in the exit status for failed checks. Without any check they print only this message.
         if not completed.stdout.strip() and "no checks reported" in completed.stderr:
-            return "none", 0
+            return []
         try:
-            buckets = [dig(row, "bucket") for row in json.loads(completed.stdout)]
+            return [text_of(dig(row, "bucket")) for row in json.loads(completed.stdout)]
         except (TypeError, ValueError) as exc:
             raise ApiFailure(call) from exc
-        failed = sum(buckets.count(bucket) for bucket in FAILED_BUCKETS)
-        if failed:
-            return "failing", failed
-        return ("passing" if buckets and set(buckets) <= {"pass", "skipping"} else "pending"), 0
 
-    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
-        path = "%s/commits/%s" % (self.base, pull.head_sha)
-        pushed = parse_time(dig(self.api.get(path), "commit", "committer", "date"))
-        if pushed is None:
-            raise unexpected("GET %s" % path)
-        reviews = self.comments_at("%s/pulls/%d/reviews" % (self.base, entry.number))
-        said = self.comments(entry.number) + self.comments_at("%s/pulls/%d/comments" % (self.base, entry.number)) + reviews
-        waiting = [
-            comment for comment in said
-            if comment.body.strip() and not comment.marked and comment.created is not None and comment.created > pushed
-            and self.classify(comment.author) == "trusted"
-        ]
-        verdicts = {
-            review.author.login.lower(): review.state
-            for review in reviews if review.state in REVIEW_VERDICTS and self.classify(review.author) == "trusted"
-        }
-        return len(waiting), list(verdicts.values()).count("CHANGES_REQUESTED")
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
-        if not (pull.base_branch and pull.default_branch) or pull.base_branch == pull.default_branch:
+    def comments_since_the_push(self, item: Dict[str, Any]) -> Optional[int]:
+        pushes = [parse_time(dig(row, "commit", "committedDate")) for row in nodes(item, "commits")]
+        if not pushes or pushes[-1] is None:
             return None
-        head = quote("%s:%s" % (self.repo.split("/")[0], pull.base_branch), safe="")
-        numbers = [
-            row["number"]
-            for row in self.api.rows("%s/pulls?state=open&head=%s" % (self.base, head))
-            if is_count(row.get("number")) and row["number"] != entry.number and dig(row, "head", "ref") == pull.base_branch
-        ]
-        return min(numbers) if numbers else None
+        waiting, unread = 0, False
+        for key, moment in (("comments", "createdAt"), ("reviews", "submittedAt")):
+            rows = nodes(item, key)
+            newer = [row for row in rows if (parse_time(row.get(moment)) or EPOCH) > pushes[-1]]
+            unread = unread or (is_cut(item, key) and len(newer) == len(rows))
+            for row in newer:
+                body = text_of(row.get("body"))
+                if MARKER_TEXT not in body and self.classify(self.writer(row)) == "trusted":
+                    waiting += bool(body.strip()) + (dig(row, "comments", "totalCount") or 0)
+        return waiting if waiting or not unread else None
 
     def set_label(self, entry: Entry, label: str) -> List[str]:
         path = "%s/issues/%d/labels" % (self.base, entry.number)
@@ -823,7 +821,9 @@ class GitHub(Tracker):
         return removed
 
     def record_look(self, entry: Entry, body: Optional[str]) -> Optional[int]:
-        comments = self.comments(entry.number)
+        if entry.number not in self.threads:
+            self.thread(entry)
+        comments = self.threads[entry.number]
         own = self.own_comment(comments)
         if own is None and body is None:
             return None
@@ -846,7 +846,6 @@ class GitLab(Tracker):
     def __init__(self, host: str, repo: str) -> None:
         super().__init__(host, repo)
         self.base = "projects/%s" % quote(repo, safe="")
-        self.details: Dict[int, Any] = {}
         self.authors_looked_up = 0
 
     def config_file(self) -> Any:
@@ -913,15 +912,16 @@ class GitLab(Tracker):
     def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
         return Decision("issue-needs-info", "none", "replies are not read on GitLab")
 
-    def detail(self, number: int) -> Any:
-        if number not in self.details:
-            self.details[number] = self.api.get("%s/merge_requests/%d" % (self.base, number))
-        return self.details[number]
-
     def pull(self, entry: Entry) -> Pull:
         if entry.fork:
             return Pull(fork=True)
-        return Pull(False, draft=entry.draft, mergeable=dig(self.detail(entry.number), "has_conflicts") is not True)
+        detail = self.api.get("%s/merge_requests/%d" % (self.base, entry.number))
+        return Pull(
+            fork=False,
+            draft=entry.draft,
+            merge_state="DIRTY" if dig(detail, "has_conflicts") is True else "",
+            checks=["fail"] if dig(detail, "head_pipeline", "status") == "failed" else [],
+        )
 
     def changed_paths(self, entry: Entry) -> List[str]:
         paths: List[str] = []
@@ -929,15 +929,12 @@ class GitLab(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("new_path", "old_path") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
-        status = dig(self.detail(entry.number), "head_pipeline", "status")
-        if not isinstance(status, str):
-            return "none", 0
-        state = GITLAB_PIPELINE_STATES.get(status, "pending")
-        return state, int(state == "failing")
+def label_name(event: Dict[str, Any]) -> str:
+    return text_of(dig(event, "label", "name")).lower()
 
-    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
-        return None
+
+def is_cut(item: Dict[str, Any], key: str) -> bool:
+    return dig(item, key, "pageInfo", "hasPreviousPage") is not False
 
 
 def has_brief(body: str) -> bool:
@@ -945,7 +942,7 @@ def has_brief(body: str) -> bool:
 
 
 def same_login(one: Account, other: Account) -> bool:
-    return bool(one.login) and one.login.lower() == other.login.lower()
+    return bool(one.login) and (one.login.lower(), one.bot) == (other.login.lower(), other.bot)
 
 
 def newest_unmarked(comments: List[Comment]) -> Optional[Comment]:
@@ -997,24 +994,23 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
             return Decision("pr-foreign", "report", "from outside, labelled needs-info")
         return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
     row = "pr-open"
-    if pull.mergeable is False:
+    if pull.merge_state == "DIRTY":
         return Decision(row, "report", "merge conflict")
-    state, failed = tracker.checks(entry, pull)
+    failed = sum(pull.checks.count(bucket) for bucket in FAILED_BUCKETS)
     if failed:
         return Decision(row, "report", "%s failed" % counted(failed, "check"))
-    feedback = tracker.feedback(entry, pull)
-    comments, objections = feedback or (0, 0)
-    if comments:
-        return Decision(row, "report", "%s since the last push" % counted(comments, "comment"))
-    if objections:
-        return Decision(row, "report", "changes requested by %s" % counted(objections, "reviewer"))
+    if pull.comments:
+        return Decision(row, "report", "%s since the last push" % counted(pull.comments, "comment"))
+    if pull.objections:
+        return Decision(row, "report", "changes requested by %s" % counted(pull.objections, "reviewer"))
     reasons: List[str] = []
     if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
         reasons.append("changes a risk path")
     action = SET_LABEL + "risk:high" if reasons else "report"
-    if feedback is not None and pull.mergeable and state == "passing" and not pull.draft:
-        first = tracker.merges_after(entry, pull)
-        reasons.append("checks passed; only your merge is missing" + ("; #%d merges first" % first if first else ""))
+    passed = bool(pull.checks) and set(pull.checks) <= {"pass", "skipping"}
+    if passed and pull.comments is not None and pull.merge_state != "UNKNOWN" and not pull.draft:
+        first = "; #%d merges first" % pull.merges_after if pull.merges_after else ""
+        reasons.append("checks passed; only your merge is missing" + first)
     elif is_stale(entry, now, tracker.settings):
         reasons.append("no update for more than %s" % counted(tracker.settings.stale_days, "day"))
     return Decision(row, action if reasons else "none", "; ".join(reasons))

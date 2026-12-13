@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -172,13 +173,16 @@ def report_sections(text: str) -> Dict[str, List[str]]:
         if line.startswith("## "):
             current = line[3:]
             sections[current] = []
-        elif current is not None and line.startswith("- #"):
+        elif current is not None and line.startswith("- "):
             sections[current].append(line)
     return sections
 
 
 def numbers(lines: List[str]) -> List[int]:
-    return [int(line.split()[1].lstrip("#")) for line in lines]
+    found: List[str] = []
+    for line in lines:
+        found += line.split()[1:2] if line.startswith("- #") else re.findall(r"#\d+", line.rsplit(": ", 1)[1])
+    return [int(number.lstrip("#")) for number in found]
 
 
 class World:
@@ -1098,7 +1102,7 @@ class PullRowsTest(unittest.TestCase):
         world.checks(world.pull(8, author="renovate", association="NONE", kind="Bot", age=40, idle=20), check("build"))
         item = world.item(8)
         self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-bot", "report", "passing"))
-        self.assertIn("20 days", item["reason"])
+        self.assertEqual(item["reason"], "no update for more than 14 days")
 
     def test_quiet_bot_pull_request_is_left_alone(self) -> None:
         world = GitHubWorld(self)
@@ -1831,16 +1835,116 @@ class PlanOutputTest(unittest.TestCase):
                 with self.subTest(number=number, word=word):
                     self.assertIn(word, line)
 
-    def test_report_says_why_a_write_is_not_allowed(self) -> None:
+    def test_report_names_items_without_a_title_together(self) -> None:
         world = GitHubWorld(self)
-        world.issue(1, author="carol", association="NONE")
-        line = report_sections(world.report())["Needs you"][0]
-        self.assertIn("needs-triage", line)
-        self.assertIn("sweep.writes", line)
         world.settings(writes="labels")
-        world.switch("off")
-        line = report_sections(world.report())["Needs you"][0]
-        self.assertIn("AGENTS_ENABLED", line)
+        for number in range(1, 24):
+            world.issue(number, author="carol", association="NONE", title="zq-title", age=100 - number)
+        world.issue(24, title="Add dark mode", age=3)
+        world.issue(25, title="Add light mode", age=2)
+        world.issue(26, author="renovate[bot]", association="NONE", kind="Bot", age=2)
+        for number in range(27, 47):
+            world.pull(number, author="carol", association="NONE", title="zq-title")
+        report = world.report()
+        self.assertIn("; 2 need you, 44 will be done, 0 ready for the queue, 0 deferred.", report.splitlines()[0])
+        self.assertNotIn("zq-", report)
+        judged = "would judge readiness (new issue from a person with write access), but sweep.writes is labels"
+        foreign = "set needs-triage (from a fork or from an account without write access)"
+        self.assertEqual(report_sections(report), {
+            "Needs you": [
+                '- #24 issue, trusted, 3 days old: %s ("Add dark mode")' % judged,
+                '- #25 issue, trusted, 2 days old: %s ("Add light mode")' % judged,
+            ],
+            "Will do": [
+                "- 23 issues, untrusted: set needs-triage (new issue from an account without write access): %s and 3 more"
+                % ", ".join("#%d" % number for number in range(1, 21)),
+                "- #26 issue, bot, 2 days old: set needs-triage (new issue from a bot)",
+                "- 20 pull requests, untrusted: %s: %s" % (foreign, ", ".join("#%d" % number for number in range(27, 47))),
+            ],
+            "Ready for the queue": [],
+            "Deferred": [],
+        })
+
+    def test_items_that_differ_in_kind_class_or_reason_do_not_share_a_line(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="labels")
+        replied = {"labels": ["needs-info"], "association": "NONE"}
+        for number in (1, 2):
+            world.issue(number, author="carol", **replied)
+            world.comments(number, comment(number * 10, "carol", "Here.", "NONE"))
+        for number in (3, 4):
+            world.issue(number, author="renovate[bot]", kind="Bot", **replied)
+            world.comments(number, comment(number * 10, "renovate[bot]", "Rebased.", "NONE"))
+        for number in (5, 6):
+            world.issue(number, author="carol", association="NONE", labels=["needs-info", "needs-triage"])
+        for number in (7, 8):
+            world.checks(world.pull(number, author="renovate[bot]", association="NONE", kind="Bot"), check("build", "failure"))
+        self.assertEqual(report_sections(world.report())["Needs you"], [
+            "- 2 issues, untrusted: the reporter replied: #1, #2",
+            "- 2 issues, bot: the reporter replied: #3, #4",
+            "- 2 issues, untrusted: more than one state label: needs-info, needs-triage: #5, #6",
+            "- 2 pull requests, bot: checks failing: build: #7, #8",
+        ])
+
+    def test_stale_items_without_a_title_share_a_line(self) -> None:
+        world = GitHubWorld(self)
+        for number, idle in ((1, 20), (2, 35), (3, 90)):
+            world.issue(number, author="carol", association="NONE", labels=["needs-triage"], age=100, idle=idle)
+        world.issue(4, labels=["ready-for-human"], title="Pick a licence", age=100, idle=20)
+        for number, idle in ((5, 16), (6, 40)):
+            world.checks(world.pull(number, author="renovate[bot]", association="NONE", kind="Bot", age=100, idle=idle))
+        world.checks(world.pull(7, title="Tidy up", age=100, idle=30))
+        self.assertEqual(report_sections(world.report())["Needs you"], [
+            "- 3 issues, untrusted: waiting for the owner for more than 14 days: #1, #2, #3",
+            '- #4 issue, trusted, 100 days old: waiting for the owner for 20 days ("Pick a licence")',
+            "- 2 pull requests, bot: no update for more than 14 days: #5, #6",
+            '- #7 pull request, trusted, 100 days old: no update for 30 days ("Tidy up")',
+        ])
+
+    def test_each_issue_in_the_queue_says_what_to_build_from(self) -> None:
+        world = GitHubWorld(self)
+        for number in (2, 3):
+            world.issue(number, author="carol", association="NONE", labels=["ready-for-agent"])
+            world.events(number, labeled("ready-for-agent", "owner"))
+            world.comments(number, comment(number * 10, "owner", "## Agent Brief\nDo this.", "OWNER"))
+        world.issue(4, labels=["ready-for-agent"], title="Fix the footer")
+        world.events(4, labeled("ready-for-agent", "owner"))
+        self.assertEqual(report_sections(world.report())["Ready for the queue"], [
+            "- #2 issue, untrusted, 1 day old: build from comment 20",
+            "- #3 issue, untrusted, 1 day old: build from comment 30",
+            '- #4 issue, trusted, 1 day old: build from the issue body ("Fix the footer")',
+        ])
+
+    def test_report_says_once_why_no_write_is_allowed(self) -> None:
+        settings_off, switch_off, no_access = (
+            "sweep.writes is none", "the AGENTS_ENABLED switch is off", "the viewer has no write access",
+        )
+        for writes, switch, permission, reasons in (
+            ("none", "on", "admin", [settings_off]),
+            ("judged", "off", "admin", [switch_off]),
+            ("judged", "on", "read", [no_access]),
+            ("none", "off", "read", [switch_off, no_access, settings_off]),
+        ):
+            with self.subTest(writes=writes, switch=switch, permission=permission):
+                world = GitHubWorld(self, viewer_permission=permission)
+                world.settings(writes=writes)
+                world.switch(switch)
+                world.issue(1, author="carol", association="NONE")
+                world.issue(2, author="renovate[bot]", association="NONE", kind="Bot")
+                report = world.report()
+                self.assertEqual(report.splitlines()[1], "No write is allowed: %s." % "; ".join(reasons))
+                self.assertEqual(report_sections(report)["Needs you"], [
+                    "- #1 issue, untrusted, 1 day old: would set needs-triage (new issue from an account without write access)",
+                    "- #2 issue, bot, 1 day old: would set needs-triage (new issue from a bot)",
+                ])
+
+    def test_report_names_the_setting_when_writes_are_allowed(self) -> None:
+        for writes in ("labels", "judged"):
+            with self.subTest(writes=writes):
+                world = GitHubWorld(self)
+                world.settings(writes=writes)
+                self.assertEqual(world.report().splitlines()[1],
+                                 "sweep.writes is %s and the AGENTS_ENABLED switch is on." % writes)
 
     def test_report_carries_the_notes(self) -> None:
         world = GitHubWorld(self)
@@ -2167,7 +2271,9 @@ class GitLabTest(unittest.TestCase):
         plan = world.plan()
         self.assertEqual([(item["action"], item["allowed"]) for item in plan["items"]],
                          [("judge-readiness", False), ("set-label:needs-triage", False)])
-        self.assertIn("GitLab", report_sections(world.report())["Needs you"][0])
+        report = world.report()
+        self.assertEqual(report.splitlines()[1], "No write is allowed: %s." % GITLAB_REFUSAL)
+        self.assertNotIn("GitLab", "".join(report_sections(report)["Needs you"]))
 
     def test_label_and_judge_refuse(self) -> None:
         world = GitLabWorld(self)

@@ -317,7 +317,7 @@ GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and rep
 Gathers facts for an audit. It never writes. With `--offline` it makes no network call. Network calls use the `gh` command only, with a 20-second limit each; when `gh` is missing or fails, the affected entry carries an `error` string and the script continues. Error strings never contain `gh` output. Paths in the output are relative to the repository. Output keys:
 
 - `generated_at` (UTC ISO 8601), `repo` (directory name).
-- `claude_code`: `installed_version` (from `--claude-bin`, else `claude` on PATH, else null).
+- `claude_code`: `installed_version`, or null. Claude Code is looked up as `scripts/verify` does it, with `--claude-bin` in place of `CLAUDE_BIN`.
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.

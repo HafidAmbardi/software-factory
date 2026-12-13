@@ -231,7 +231,8 @@ def is_truthy(value: Optional[str]) -> bool:
 
 
 def claude_version(claude_bin: Optional[str]) -> Optional[str]:
-    binary = claude_bin if claude_bin else shutil.which("claude")
+    running = os.environ.get("CLAUDE_CODE_EXECPATH") or "claude"
+    binary = claude_bin or shutil.which(running) or shutil.which("claude")
     if not binary:
         return None
     try:

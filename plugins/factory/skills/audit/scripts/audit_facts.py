@@ -722,16 +722,59 @@ def case_covers(case: str, tags: List[str], skill: str) -> bool:
     return case == skill or case.startswith(skill + "-") or skill in tags
 
 
-def newest_results(repo: Path, today: dt.date) -> Optional[Dict[str, Any]]:
+def newest_results(repo: Path, today: dt.date) -> Tuple[Optional[Dict[str, Any]], bool]:
     candidates = [
         (parse_date(p.name), p.name, p)
         for p in dated_files(repo / "docs" / "factory" / "evals", "*")
         if parse_date(p.name) is not None
     ]
     if not candidates:
-        return None
+        return None, False
     date, _, path = max(candidates, key=lambda item: (item[0], item[1]))
-    return {"file": path.relative_to(repo).as_posix(), "date": date.isoformat(), "age_days": (today - date).days}
+    results: Dict[str, Any] = {
+        "file": path.relative_to(repo).as_posix(),
+        "date": date.isoformat(),
+        "age_days": (today - date).days,
+    }
+    document, is_document = eval_document_facts(path)
+    results.update(document)
+    return results, is_document
+
+
+def field(data: Any, *keys: str) -> Any:
+    for key in keys:
+        if not isinstance(data, dict):
+            return None
+        data = data.get(key)
+    return data
+
+
+def eval_document_facts(path: Path) -> Tuple[Dict[str, Any], bool]:
+    facts: Dict[str, Any] = {
+        "cases_passed": None,
+        "cases_total": None,
+        "mean_delta": None,
+        "claude_version": None,
+        "partial": None,
+        "cases": [],
+    }
+    if path.suffix != ".json":
+        return facts, False
+    data, problem = read_json(path)
+    if problem or not isinstance(data, dict) or not is_number(data.get("schemaVersion")) or data["schemaVersion"] != 1:
+        return facts, False
+    facts["cases_passed"] = field(data, "aggregates", "casesPassed")
+    facts["cases_total"] = field(data, "aggregates", "casesTotal")
+    facts["mean_delta"] = field(data, "aggregates", "meanDelta")
+    facts["claude_version"] = data.get("claudeVersion")
+    facts["partial"] = data["partial"] if isinstance(data.get("partial"), bool) else None
+    cases = data.get("cases") if isinstance(data.get("cases"), list) else []
+    facts["cases"] = [
+        {"name": case.get("name"), "score": field(case, "aggregates", "score"), "delta": field(case, "aggregates", "delta")}
+        for case in cases
+        if isinstance(case, dict)
+    ]
+    return facts, True
 
 
 def last_commit_date(repo: Path, folder: Path) -> Optional[dt.date]:
@@ -753,7 +796,7 @@ def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dic
     count = 0
     by_skill: Dict[str, List[str]] = {}
     without_case: List[str] = []
-    covered: List[Tuple[Dict[str, Any], bool]] = []
+    covered: List[Tuple[Dict[str, Any], List[str]]] = []
     for folder, _ in manifest_plugins(repo):
         cases = eval_cases(folder)
         count += len(cases)
@@ -763,16 +806,22 @@ def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dic
                 by_skill.setdefault(record["name"], []).extend(names)
             else:
                 without_case.append(record["name"])
-            covered.append((record, bool(names)))
-    results = newest_results(repo, today)
+            covered.append((record, sorted(set(names))))
+    results, is_document = newest_results(repo, today)
     results_date = parse_date(results["date"]) if results else None
+    deltas = {case["name"]: case["delta"] for case in results["cases"]} if results else {}
     unmeasured: List[Dict[str, str]] = []
-    for record, has_case in covered:
+    no_gain: List[Dict[str, Any]] = []
+    for record, names in covered:
+        if is_document and names and all(is_number(deltas.get(name)) and deltas[name] <= 0 for name in names):
+            no_gain.append({"skill": record["name"], "cases": names})
         reason = None
-        if not has_case:
+        if not names:
             reason = "no eval case"
         elif results_date is None:
             reason = "no recorded result"
+        elif is_document and not any(name in deltas for name in names):
+            reason = "not in the last recorded result"
         else:
             changed = last_commit_date(repo, record["file"].parent)
             if changed is not None and changed > results_date:
@@ -785,7 +834,12 @@ def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dic
         "skills_without_case": without_case,
         "results": results,
         "unmeasured": unmeasured,
+        "no_gain": no_gain,
     }
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def handled_by_pull_request(repo: Path, audit_date: Optional[dt.date]) -> Dict[str, Any]:

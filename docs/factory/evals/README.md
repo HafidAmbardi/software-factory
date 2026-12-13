@@ -1,6 +1,6 @@
 # Eval results
 
-One file per day on which the eval cases were run, `YYYY-MM-DD.json`, with each case's score, the difference the plugin made, and a hash of each skill the case covers. The audit reads the newest one to say which skills were never measured, which changed since, and which showed no gain.
+One file per day on which the eval cases were run, `YYYY-MM-DD.json`, with each case's score, the difference the plugin made, and a hash of each skill the case covers. For each case the audit reads the newest file that holds it. It says which skills were never measured, which changed since, and which showed no gain.
 
 Run the cases with:
 

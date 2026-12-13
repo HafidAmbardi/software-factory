@@ -24,6 +24,7 @@ import ast
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -746,25 +747,6 @@ def case_covers(case: str, tags: List[str], skill: str) -> bool:
     return case == skill or case.startswith(skill + "-") or skill in tags
 
 
-def newest_results(repo: Path, today: dt.date) -> Tuple[Optional[Dict[str, Any]], bool]:
-    candidates = [
-        (parse_date(p.name), p.name, p)
-        for p in dated_files(repo / "docs" / "factory" / "evals", "*")
-        if parse_date(p.name) is not None
-    ]
-    if not candidates:
-        return None, False
-    date, _, path = max(candidates, key=lambda item: (item[0], item[1]))
-    results: Dict[str, Any] = {
-        "file": path.relative_to(repo).as_posix(),
-        "date": date.isoformat(),
-        "age_days": (today - date).days,
-    }
-    document, is_document = eval_document_facts(path)
-    results.update(document)
-    return results, is_document
-
-
 def field(data: Any, *keys: str) -> Any:
     for key in keys:
         if not isinstance(data, dict):
@@ -773,97 +755,65 @@ def field(data: Any, *keys: str) -> Any:
     return data
 
 
-def eval_document_facts(path: Path) -> Tuple[Dict[str, Any], bool]:
-    facts: Dict[str, Any] = {
-        "cases_passed": None,
-        "cases_total": None,
-        "mean_delta": None,
-        "claude_version": None,
-        "partial": None,
-        "cases": [],
-    }
-    if path.suffix != ".json":
-        return facts, False
-    data, problem = read_json(path)
-    if problem or not isinstance(data, dict) or not is_number(data.get("schemaVersion")) or data["schemaVersion"] != 1:
-        return facts, False
-    facts["cases_passed"] = field(data, "aggregates", "casesPassed")
-    facts["cases_total"] = field(data, "aggregates", "casesTotal")
-    facts["mean_delta"] = field(data, "aggregates", "meanDelta")
-    facts["claude_version"] = data.get("claudeVersion")
-    facts["partial"] = data["partial"] if isinstance(data.get("partial"), bool) else None
-    cases = data.get("cases") if isinstance(data.get("cases"), list) else []
-    facts["cases"] = [
-        {"name": case.get("name"), "score": field(case, "aggregates", "score"), "delta": field(case, "aggregates", "delta")}
-        for case in cases
-        if isinstance(case, dict)
-    ]
-    return facts, True
+def newest_results(repo: Path) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+    results: Dict[str, Dict[str, Any]] = {}
+    problems: List[str] = []
+    for path in dated_files(repo / "docs" / "factory" / "evals", "????-??-??*.json"):
+        name = path.relative_to(repo).as_posix()
+        data, problem = read_json(path)
+        if problem or field(data, "schemaVersion") != 1:
+            problems.append("%s %s" % (name, problem or "is not a record with schemaVersion 1"))
+            continue
+        cases = data.get("cases")
+        for case in cases if isinstance(cases, list) else []:
+            if not isinstance(field(case, "name"), str):
+                problems.append("%s holds a case whose name is not text" % name)
+                continue
+            delta = field(case, "aggregates", "delta")
+            finite = type_matches(delta, "number") and abs(delta) < math.inf
+            results[case["name"]] = {"file": name, "delta": delta if finite else None, "skills": case.get("skills")}
+    return results, problems
 
 
-def last_commit_date(repo: Path, folder: Path) -> Optional[dt.date]:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo), "log", "-1", "--format=%cs", "--", folder.relative_to(repo).as_posix()],
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
-    return parse_date(completed.stdout)
+def why_unmeasured(skill: Dict[str, Any], result: Optional[Dict[str, Any]]) -> Optional[str]:
+    recorded = field(result, "skills", skill["name"])
+    if recorded is None:
+        return "no recorded result"
+    if field(result, "delta") is None:
+        return "no difference recorded: the run was cut short or had no baseline"
+    return None if recorded == skill["hash"] else "changed since it was measured"
 
 
-def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dict[str, Any]:
+def eval_facts(repo: Path, records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    results, problems = newest_results(repo)
     count = 0
     by_skill: Dict[str, List[str]] = {}
     without_case: List[str] = []
-    covered: List[Tuple[Dict[str, Any], List[str]]] = []
+    unmeasured: List[Dict[str, str]] = []
+    no_gain: List[Dict[str, Any]] = []
     for folder, _ in manifest_plugins(repo):
         cases = eval_cases(folder)
         count += len(cases)
-        for record in records_of(records, folder):
-            names = [case for case, tags in cases if case_covers(case, tags, record["name"])]
-            if names:
-                by_skill.setdefault(record["name"], []).extend(names)
-            else:
-                without_case.append(record["name"])
-            covered.append((record, sorted(set(names))))
-    results, is_document = newest_results(repo, today)
-    results_date = parse_date(results["date"]) if results else None
-    deltas = {case["name"]: case["delta"] for case in results["cases"]} if results else {}
-    unmeasured: List[Dict[str, str]] = []
-    no_gain: List[Dict[str, Any]] = []
-    for record, names in covered:
-        if is_document and names and all(is_number(deltas.get(name)) and deltas[name] <= 0 for name in names):
-            no_gain.append({"skill": record["name"], "cases": names})
-        reason = None
-        if not names:
-            reason = "no eval case"
-        elif results_date is None:
-            reason = "no recorded result"
-        elif is_document and not any(name in deltas for name in names):
-            reason = "not in the last recorded result"
-        else:
-            changed = last_commit_date(repo, record["file"].parent)
-            if changed is not None and changed > results_date:
-                reason = "changed after the last recorded result"
-        if reason:
-            unmeasured.append({"skill": record["name"], "reason": reason})
+        for skill in records_of(records, folder):
+            names = [case for case, tags in cases if case_covers(case, tags, skill["name"])]
+            reasons = [why_unmeasured(skill, results.get(name)) for name in names]
+            if not names:
+                without_case.append(skill["name"])
+                unmeasured.append({"skill": skill["name"], "reason": "no eval case"})
+                continue
+            by_skill.setdefault(skill["name"], []).extend(names)
+            if all(reasons):
+                unmeasured.append({"skill": skill["name"], "reason": "; ".join(dict.fromkeys(reasons + problems))})
+            elif not any(reasons) and all(results[name]["delta"] <= 0 for name in names):
+                no_gain.append({"skill": skill["name"], "cases": names})
     return {
         "cases": count,
         "by_skill": {name: sorted(set(cases)) for name, cases in sorted(by_skill.items())},
         "skills_without_case": without_case,
-        "results": results,
+        "results": {name: {"file": result["file"], "delta": result["delta"]} for name, result in results.items()},
         "unmeasured": unmeasured,
         "no_gain": no_gain,
     }
-
-
-def is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def handled_by_pull_request(repo: Path, audit_date: Optional[dt.date]) -> Dict[str, Any]:
@@ -1042,7 +992,7 @@ def build_report(
         "improve": is_overdue(newest_experiment_date(repo), today, cadence_days(config, "improve_days")),
     }
     report["prompt_budget"] = prompt_budget(repo, config, records)
-    report["evals"] = eval_facts(repo, records, today)
+    report["evals"] = eval_facts(repo, records)
     report["handled_by_pull_request"] = handled_by_pull_request(repo, audit_date)
     return report
 

@@ -4,6 +4,7 @@
 Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
        sweep.py label --repo-dir PATH --item N --set LABEL [--now ISO8601]
+       sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
 
@@ -41,14 +42,14 @@ Switch: the Actions variable AGENTS_ENABLED. Missing means on; false, 0, off
 or no means off; any other failure means off, with a note.
 
 plan never writes. It prints one object: host, repo, viewer, can_write,
-enabled, writes, generated_at, limits, counts, notes and items, which are
-sorted by number and stand on one line each. An item has number, kind, author,
+enabled, writes, generated_at, limits, counts, notes and items. Items are
+sorted by number, one on each line. An item has number, kind, author,
 author_class, age_days, labels, row, action, allowed, reason and flags; where
 they apply deferred, build_from, checks, failing_checks,
 review_comments_waiting and looks; and either title (trusted author) or
-text_chars. A trusted author's item has a body too when its action is
-judge-readiness or queue, because no other step reads one. An item leaves out
-every key but allowed whose value is empty, null or false, and keeps a 0.
+text_chars. It has a body only when its author is trusted and its action is
+judge-readiness or queue, because no other step reads one. A key whose value
+is empty, null or false is left out of an item, except allowed. A 0 stays.
 
 Rows, first match: issue-conflict, issue-ready, issue-parked,
 issue-needs-info, issue-new-trusted, issue-new-untrusted, pr-foreign, pr-bot,
@@ -57,14 +58,15 @@ set-label:<label>, judge-readiness. A set-label action is allowed from
 sweep.writes labels on, judge-readiness only with judged and within
 sweep.max_items; no write is allowed when the switch is off or the viewer
 cannot write. --action NAME prints the same object with only the items that
-have this action and are allowed.
+have this action and are allowed; counts still covers the whole plan.
 
---format report prints Markdown: the counts, what is written now or why
-nothing is, then the items under Needs you, Will do, Ready for the queue and
-Deferred, then the notes. An item with a title has a line of its own. Items
-without one that are alike in kind, author class and text share a line, which
-gives their count and the first 20 numbers. For the same end their reason
-names the limit of days that they passed, not the days of each.
+--format report prints Markdown: the counts; the setting in force, or every
+reason why no write is allowed; the items under Needs you, Will do, Ready for
+the queue and Deferred; and the notes. An item with a title has a line of its
+own. Items without one that are alike in kind, author class and text share a
+line, which gives their count and the first 20 numbers. So that stale ones are
+alike, the reason of an item without a title gives the limit it passed and not
+its own number of days.
 
 An agent pull request (row pr-agent) that is not a draft, whose checks passed
 and that has no conflict, no review comment since the last push and no standing
@@ -74,18 +76,29 @@ the reason names the number that merges first. The script never merges or
 approves.
 
 label and judge rebuild the entry of one open item from live data and refuse
-unless it carries exactly that action and allows it. label adds the label
-after removing the other state labels. judge first creates or edits the
-sweep's one comment on the item (the body, then the marker
-<!-- factory-sweep v1 {"looks":N,"last_comment":ID_OR_NULL} -->), then sets
-ready-for-agent, needs-info or ready-for-human. The body is 1 to 2,000
-characters and holds no mention and no "<!--"; needs-info and handback need
-one and ready takes none. An item labelled wontfix is never changed. A comment
-that holds the marker is never read as input.
+unless it carries exactly that action and allows it. An item labelled wontfix
+is never changed. label adds the label after removing the other state labels,
+and prints item, added and removed.
+
+label --all does this for every set-label action of a fresh plan that is
+allowed, at most 50 in one run, because GitHub limits writes per minute. It
+prints added (a count for each label), refused (a list of item and reason) and
+left (how many wait for another run). A failed call is listed like a refusal,
+and the exit status stays 0. The run ends early when no write is allowed any
+more, or at HTTP 403 or 429, GitHub's answers to too many requests.
+
+judge first creates or edits the sweep's one comment on the item (the body,
+then the marker <!-- factory-sweep v1 {"looks":N,"last_comment":ID_OR_NULL} -->),
+then sets ready-for-agent, needs-info or ready-for-human. It prints item,
+verdict, label and comment_id. The body is 1 to 2,000 characters and holds no
+mention and no "<!--"; needs-info and handback need one and ready takes none. A
+comment that holds the marker is never read as input.
 
 On GitLab the label history, the replies, the review comments, the reviews
 and the switch are not read, so a merge request is never said to wait only for
-its merge; no write is allowed, and label and judge refuse.
+its merge; no write is allowed, and label and judge refuse. None of this has
+ever run against a live GitLab server. It was written from GitLab's
+documentation and tested with made-up answers.
 
 Pure functions for tests:
   parse_remote(url) -> (host, path), or None
@@ -109,6 +122,7 @@ API_TIMEOUT_SECONDS = 30
 PAGED_TIMEOUT_SECONDS = 180
 GIT_TIMEOUT_SECONDS = 10
 SCAN_LIMIT = 300
+LABEL_LIMIT = 50
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
 NAMED_CHECKS = 5
@@ -133,6 +147,7 @@ ACTIONS = READ_ACTIONS + (JUDGE,) + tuple(SET_LABEL + label for label in SETTABL
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
+RATE_LIMIT_STATUSES = (403, 429)
 FAILING_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 REVIEW_VERDICTS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 GITLAB_PIPELINE_STATES = {"failed": "failing", "success": "passing"}
@@ -155,6 +170,10 @@ class SweepError(Exception):
 
 
 class Refused(Exception):
+    pass
+
+
+class GateClosed(Refused):
     pass
 
 
@@ -627,6 +646,7 @@ class GitHub(Tracker):
         return [entry for entry in map(self.entry_of, rows) if entry is not None]
 
     def entry(self, number: int) -> Entry:
+        self.threads.pop(number, None)
         path = "%s/issues/%d" % (self.base, number)
         entry = self.entry_of(self.api.get(path))
         if entry is None or entry.number != number:
@@ -1207,28 +1227,59 @@ def render_report(plan: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> Entry:
+def require_open_gate(tracker: GitHub, action: str) -> None:
     gate = Gate(tracker.settings.writes, tracker.can_write(), tracker.switch()[0], tracker.writes_supported)
     blocker = gate.blocker(action)
     if blocker:
-        raise Refused("item %d: %s" % (number, blocker))
+        raise GateClosed(blocker)
+
+
+def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> Entry:
+    require_open_gate(tracker, action)
     entry = tracker.entry(number)
     if not entry.is_open:
-        raise Refused("item %d is closed" % number)
+        raise Refused("the item is closed")
     if has_label(entry, "wontfix"):
-        raise Refused("item %d is labelled wontfix, which the sweep never changes" % number)
+        raise Refused("the item is labelled wontfix, which the sweep never changes")
     planned = build_item(tracker, entry, now)["action"]
     if planned != action:
-        raise Refused("item %d: the plan says %s, not %s" % (number, planned, action))
+        raise Refused("the plan says %s, not %s" % (planned, action))
     return entry
+
+
+def apply_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> List[str]:
+    return tracker.set_label(live_entry(tracker, number, SET_LABEL + label, now), label)
 
 
 def run_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> Dict[str, Any]:
     if label not in SETTABLE_LABELS:
         raise Refused("the sweep may not set that label")
     tracker.sign_in()
-    entry = live_entry(tracker, number, SET_LABEL + label, now)
-    return {"item": number, "added": label, "removed": tracker.set_label(entry, label)}
+    return {"item": number, "added": label, "removed": apply_label(tracker, number, label, now)}
+
+
+def ends_the_run(problem: Exception) -> bool:
+    return isinstance(problem, GateClosed) or (isinstance(problem, ApiFailure) and problem.status in RATE_LIMIT_STATUSES)
+
+
+def run_label_all(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:
+    tracker.sign_in()
+    require_open_gate(tracker, SET_LABEL)
+    items = build_plan(tracker, now)["items"]
+    waiting = [item for item in items if item["allowed"] and item["action"].startswith(SET_LABEL)]
+    added: Dict[str, int] = {}
+    refused: List[Dict[str, Any]] = []
+    for item in waiting[:LABEL_LIMIT]:
+        label = item["action"][len(SET_LABEL):]
+        try:
+            apply_label(tracker, item["number"], label, now)
+        except (Refused, SweepError) as problem:
+            refused.append({"item": item["number"], "reason": str(problem)})
+            if ends_the_run(problem):
+                break
+        else:
+            added[label] = added.get(label, 0) + 1
+    return {"added": added, "refused": refused, "left": len(waiting) - sum(added.values()) - len(refused)}
 
 
 def read_body(verdict: str, body_file: Optional[str]) -> Optional[str]:
@@ -1298,9 +1349,11 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     plan = commands.add_parser("plan", help="print what the sweep would do; never writes")
     plan.add_argument("--format", choices=("json", "report"), default="json", help="output form (default: json)")
     plan.add_argument("--action", choices=ACTIONS, default=None, help="print only the allowed items with this action")
-    label = commands.add_parser("label", help="set the label the plan proposes for one item")
-    label.add_argument("--item", type=item_number, required=True, help="issue or pull request number")
-    label.add_argument("--set", dest="label", required=True, help="the label to set")
+    label = commands.add_parser("label", help="set the label the plan proposes, for one item or for all")
+    target = label.add_mutually_exclusive_group(required=True)
+    target.add_argument("--item", type=item_number, help="issue or pull request number; needs --set")
+    target.add_argument("--all", action="store_true", help="every label the plan allows, at most %d in one run" % LABEL_LIMIT)
+    label.add_argument("--set", dest="label", help="the label to set")
     judge = commands.add_parser("judge", help="record a readiness verdict for one issue")
     judge.add_argument("--item", type=item_number, required=True, help="issue number")
     judge.add_argument("--verdict", choices=tuple(VERDICT_LABELS), required=True)
@@ -1311,6 +1364,8 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.command == "plan" and args.action and args.format == "report":
         plan.error("--action prints JSON, so it does not go with --format report")
+    if args.command == "label" and args.all == bool(args.label):
+        label.error("--item needs --set, and --all does not take it")
     return args
 
 
@@ -1325,9 +1380,13 @@ def run(args: argparse.Namespace) -> str:
         return render_report(plan) if args.format == "report" else render_json(plan)
     if not isinstance(tracker, GitHub):
         raise Refused(GITLAB_REFUSAL)
-    if args.command == "label":
-        return json.dumps(run_label(tracker, args.item, args.label, now)) + "\n"
-    return json.dumps(run_judge(tracker, args.item, args.verdict, args.body_file, now)) + "\n"
+    if args.command == "judge":
+        done = run_judge(tracker, args.item, args.verdict, args.body_file, now)
+    elif args.all:
+        done = run_label_all(tracker, now)
+    else:
+        done = run_label(tracker, args.item, args.label, now)
+    return json.dumps(done) + "\n"
 
 
 def main(argv: Optional[List[str]] = None) -> int:

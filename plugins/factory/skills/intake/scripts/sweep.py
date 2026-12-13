@@ -47,18 +47,19 @@ or no means off; any other failure means off, with a note.
 plan never writes. It prints one object: host, repo, viewer, can_write,
 enabled, writes, generated_at, limits, counts, notes and items. Items are
 sorted by number, one on each line. An item has number, kind, author_class,
-age_days, labels, row, action, allowed, reason and flags; where they apply
-deferred, build_from, checks, review_comments_waiting and looks; and either
-author and title (trusted author) or text_chars. Names that other people choose
+age_days, labels, row, action, allowed and reason; where they apply deferred,
+build_from and looks; and either author and title (trusted author) or
+text_chars. Names that other people choose
 stay out as well: labels holds only the labels the factory knows, and failed
 checks are counted. It has a body only when its author is trusted and its action is
 judge-readiness or queue, because no other step reads one. A key whose value
 is empty, null or false is left out of an item, except allowed. A 0 stays.
 
-Rows, first match: issue-conflict, issue-ready, issue-parked,
-issue-needs-info, issue-new-trusted, issue-new-untrusted, pr-foreign, pr-bot,
-pr-risk-unlabelled, pr-agent, pr-owner. Actions: none, report, queue,
-set-label:<label>, judge-readiness. A set-label action is allowed from
+Rows, first match: issue-conflict and pr-conflict (more than one state label),
+issue-parked and pr-parked (wontfix, needs-triage or ready-for-human),
+issue-ready, issue-needs-info, issue-new-trusted, issue-new-untrusted,
+pr-foreign and pr-open. Actions: none, report, queue, set-label:<label>,
+judge-readiness. A set-label action is allowed from
 sweep.writes labels on, judge-readiness only with judged and within
 sweep.max_items; no write is allowed when the switch is off or the viewer
 cannot write. --action NAME prints the same object with only the items that
@@ -68,16 +69,22 @@ have this action and are allowed; counts still covers the whole plan.
 reason why no write is allowed; the items under Needs you, Will do, Ready for
 the queue and Deferred; and the notes. An item with a title has a line of its
 own. Items without one that are alike in kind, author class and text share a
-line, which gives their count and the first 20 numbers. So that stale ones are
-alike, the reason of an item without a title gives the limit it passed and not
-its own number of days.
+line, which gives their count and the first 20 numbers.
 
-An agent pull request (row pr-agent) that is not a draft, whose checks passed
-and that has no conflict, no review comment since the last push and no standing
-change request from a reviewer with write access is reported as waiting for
-the owner's merge. When its base is the branch of another open pull request,
-the reason names the number that merges first. The script never merges or
-approves.
+An item labelled needs-triage or ready-for-human waits for the owner, so every
+plan reports it, on one line with all others of its kind.
+
+A pull request from a fork or from an account without write access (pr-foreign)
+gets needs-triage. Every other one (pr-open) goes through the same checks, and
+the first that applies is its reason: a merge conflict; checks that failed;
+comments since the last push; changes requested by a reviewer with write
+access. A comment counts when a trusted account wrote it, the sweep's own left
+out: in the conversation, on a line of the diff, or as the text of a review.
+When none applies, a change to a risk path gets the risk:high label, and a pull
+request that is not a draft and whose checks passed waits for the owner's
+merge. If its base is the branch of another open pull request, the reason names
+the number that merges first. What is left is reported after sweep.stale_days
+without an update. The script never merges or approves.
 
 label and judge rebuild the entry of one open item from live data and refuse
 unless it carries exactly that action and allows it. An item labelled wontfix
@@ -98,9 +105,9 @@ verdict, label and comment_id. The body is 1 to 2,000 characters and holds no
 mention and no "<!--"; needs-info and handback need one and ready takes none. A
 comment that holds the marker is never read as input.
 
-On GitLab the label history, the replies, the review comments, the reviews
-and the switch are not read, so a merge request is never said to wait only for
-its merge; no write is allowed, and label and judge refuse. None of this has
+On GitLab the label history, the comments, the reviews and the switch are not
+read, so a merge request is never said to wait only for its merge; no write is
+allowed, and label and judge refuse. None of this has
 ever run against a live GitLab server. It was written from GitLab's
 documentation and tested with made-up answers.
 
@@ -117,6 +124,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -125,6 +133,7 @@ from urllib.parse import quote, urlsplit
 API_TIMEOUT_SECONDS = 30
 PAGED_TIMEOUT_SECONDS = 180
 GIT_TIMEOUT_SECONDS = 10
+MERGE_CHECK_SECONDS = 2
 SCAN_LIMIT = 300
 LABEL_LIMIT = 50
 BODY_LIMIT = 2000
@@ -133,6 +142,7 @@ NAMED_ITEMS = 20
 GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
 STATE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
+OWNER_LABELS = ("needs-triage", "ready-for-human")
 SETTABLE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "risk:high")
 KNOWN_LABELS = STATE_LABELS + ("agent", "risk:high")
 VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handback": "ready-for-human"}
@@ -151,7 +161,7 @@ LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
 RATE_LIMIT_STATUSES = (403, 429)
-FAILING_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
+FAILING_RESULTS = ("failure", "timed_out", "startup_failure", "error")
 REVIEW_VERDICTS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 GITLAB_PIPELINE_STATES = {"failed": "failing", "success": "passing"}
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
@@ -225,6 +235,7 @@ class Comment:
     author: Account
     body: str
     created: Optional[dt.datetime]
+    state: str = ""
 
     @property
     def marked(self) -> bool:
@@ -236,7 +247,7 @@ class Pull:
     fork: bool
     head_sha: str = ""
     draft: bool = False
-    conflict: bool = False
+    mergeable: Optional[bool] = None
     base_branch: str = ""
     default_branch: str = ""
 
@@ -246,7 +257,6 @@ class Decision:
     row: str
     action: str
     reason: str = ""
-    flags: List[str] = field(default_factory=list)
     extras: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -498,16 +508,14 @@ class Api:
         documents = self.call("GET", path, accept=accept)
         return documents[0] if documents else None
 
-    def pages(self, path: str) -> List[Any]:
-        # With --paginate, gh and glab write one JSON document per page, back to back.
-        return self.call("GET", path, paginate=True)
-
-    def rows(self, path: str) -> List[Dict[str, Any]]:
+    def rows(self, path: str, key: Optional[str] = None) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
-        for page in self.pages(path):
-            if not isinstance(page, list):
+        # With --paginate, gh and glab write one JSON document per page, back to back.
+        for page in self.call("GET", path, paginate=True):
+            listed = dig(page, key) if key else page
+            if not isinstance(listed, list):
                 raise unexpected("GET %s" % path)
-            rows.extend(row for row in page if isinstance(row, dict))
+            rows.extend(row for row in listed if isinstance(row, dict))
         return rows
 
     def send(self, method: str, path: str, payload: Optional[Dict[str, Any]] = None) -> Any:
@@ -591,10 +599,7 @@ class Tracker:
     def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
         raise NotImplementedError
 
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
-        raise NotImplementedError
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
+    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
         raise NotImplementedError
 
     def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
@@ -671,7 +676,8 @@ class GitHub(Tracker):
                 row["id"],
                 self.account(row.get("user"), row.get("author_association")),
                 text_of(row.get("body")),
-                parse_time(row.get("created_at")),
+                parse_time(row.get("created_at") or row.get("submitted_at")),
+                text_of(row.get("state")),
             )
             for row in self.api.rows(path)
             if is_count(row.get("id"))
@@ -730,6 +736,10 @@ class GitHub(Tracker):
     def pull(self, entry: Entry) -> Pull:
         path = "%s/pulls/%d" % (self.base, entry.number)
         answer = self.api.get(path)
+        if dig(answer, "mergeable_state") == "unknown":
+            # GitHub works the conflict out only when somebody asks, and answers "unknown" meanwhile.
+            time.sleep(MERGE_CHECK_SECONDS)
+            answer = self.api.get(path)
         head, base = dig(answer, "head", "repo", "full_name"), dig(answer, "base", "repo", "full_name")
         if not (isinstance(head, str) and isinstance(base, str) and head.lower() == base.lower()):
             return Pull(fork=True)
@@ -740,7 +750,7 @@ class GitHub(Tracker):
             fork=False,
             head_sha=sha,
             draft=dig(answer, "draft") is True,
-            conflict=dig(answer, "mergeable_state") == "dirty",
+            mergeable={"dirty": False, "unknown": None}.get(text_of(dig(answer, "mergeable_state")), True),
             base_branch=text_of(dig(answer, "base", "ref")),
             default_branch=text_of(dig(answer, "base", "repo", "default_branch")),
         )
@@ -752,42 +762,36 @@ class GitHub(Tracker):
         return paths
 
     def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
-        path = "%s/commits/%s/check-runs" % (self.base, pull.head_sha)
-        runs: List[Dict[str, Any]] = []
-        for page in self.api.pages(path):
-            listed = dig(page, "check_runs")
-            if not isinstance(listed, list):
-                raise unexpected("GET %s" % path)
-            runs.extend(run for run in listed if isinstance(run, dict))
-        failed = {text_of(run.get("name")) for run in runs if run.get("conclusion") in FAILING_CONCLUSIONS}
+        commit = "%s/commits/%s" % (self.base, pull.head_sha)
+        results = [
+            (text_of(run.get("name")), run.get("conclusion") if run.get("status") == "completed" else "pending")
+            for run in self.api.rows(commit + "/check-runs", "check_runs")
+        ]
+        results += [(text_of(row.get("context")), row.get("state")) for row in self.api.rows(commit + "/status", "statuses")]
+        failed = {name for name, result in results if result in FAILING_RESULTS}
         if failed:
             return "failing", len(failed)
-        if not runs:
-            return "none", 0
-        if any(run.get("status") != "completed" for run in runs):
+        if any(result == "pending" for _, result in results):
             return "pending", 0
-        return "passing", 0
+        return ("passing" if results else "none"), 0
 
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
+    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
         path = "%s/commits/%s" % (self.base, pull.head_sha)
         pushed = parse_time(dig(self.api.get(path), "commit", "committer", "date"))
         if pushed is None:
             raise unexpected("GET %s" % path)
-        waiting = 0
-        for comment in self.comments_at("%s/pulls/%d/comments" % (self.base, entry.number)):
-            after_push = comment.created is not None and comment.created > pushed
-            if after_push and not comment.marked and self.classify(comment.author) == "trusted":
-                waiting += 1
-        return waiting
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
-        reviews = self.api.rows("%s/pulls/%d/reviews" % (self.base, entry.number))
-        verdicts: Dict[str, str] = {}
-        for review in sorted(reviews, key=lambda review: text_of(review.get("submitted_at"))):
-            reviewer = self.account(review.get("user"), review.get("author_association"))
-            if review.get("state") in REVIEW_VERDICTS and self.classify(reviewer) == "trusted":
-                verdicts[reviewer.login.lower()] = review["state"]
-        return sum(1 for verdict in verdicts.values() if verdict == "CHANGES_REQUESTED")
+        reviews = self.comments_at("%s/pulls/%d/reviews" % (self.base, entry.number))
+        said = self.comments(entry.number) + self.comments_at("%s/pulls/%d/comments" % (self.base, entry.number)) + reviews
+        waiting = [
+            comment for comment in said
+            if comment.body.strip() and not comment.marked and comment.created is not None and comment.created > pushed
+            and self.classify(comment.author) == "trusted"
+        ]
+        verdicts = {
+            review.author.login.lower(): review.state
+            for review in reviews if review.state in REVIEW_VERDICTS and self.classify(review.author) == "trusted"
+        }
+        return len(waiting), list(verdicts.values()).count("CHANGES_REQUESTED")
 
     def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
         if not (pull.base_branch and pull.default_branch) or pull.base_branch == pull.default_branch:
@@ -911,7 +915,7 @@ class GitLab(Tracker):
     def pull(self, entry: Entry) -> Pull:
         if entry.fork:
             return Pull(fork=True)
-        return Pull(False, draft=entry.draft, conflict=dig(self.detail(entry.number), "has_conflicts") is True)
+        return Pull(False, draft=entry.draft, mergeable=dig(self.detail(entry.number), "has_conflicts") is not True)
 
     def changed_paths(self, entry: Entry) -> List[str]:
         paths: List[str] = []
@@ -926,13 +930,7 @@ class GitLab(Tracker):
         state = GITLAB_PIPELINE_STATES.get(status, "pending")
         return state, int(state == "failing")
 
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
-        return None
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
-        return None
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
+    def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
         return None
 
 
@@ -981,101 +979,61 @@ def is_stale(entry: Entry, now: dt.datetime, settings: Settings) -> bool:
     return entry.updated is not None and now - entry.updated > dt.timedelta(days=settings.stale_days)
 
 
-def idle_text(entry: Entry, author_class: str, settings: Settings, now: dt.datetime) -> str:
-    if author_class == "trusted":
-        return days_text(whole_days(entry.updated, now))
-    return "more than %s" % counted(settings.stale_days, "day")
+def touches_risk_path(tracker: Tracker, entry: Entry) -> bool:
+    globs = tracker.settings.risk_paths
+    return bool(globs) and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in globs)
 
 
-def decide_issue(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    states = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
-    if len(states) > 1:
-        return Decision("issue-conflict", "report", "more than one state label: %s" % ", ".join(states))
-    if states == ["ready-for-agent"]:
+def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, now: dt.datetime) -> Decision:
+    pull = Pull(fork=True) if author_class == "untrusted" else tracker.pull(entry)
+    if pull.fork:
+        if label == "needs-info":
+            return Decision("pr-foreign", "report", "from outside, labelled needs-info")
+        return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
+    row = "pr-open"
+    if pull.mergeable is False:
+        return Decision(row, "report", "merge conflict")
+    state, failed = tracker.checks(entry, pull)
+    if failed:
+        return Decision(row, "report", "%s failed" % counted(failed, "check"))
+    feedback = tracker.feedback(entry, pull)
+    comments, objections = feedback or (0, 0)
+    if comments:
+        return Decision(row, "report", "%s since the last push" % counted(comments, "comment"))
+    if objections:
+        return Decision(row, "report", "changes requested by %s" % counted(objections, "reviewer"))
+    reasons: List[str] = []
+    if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
+        reasons.append("changes a risk path")
+    action = SET_LABEL + "risk:high" if reasons else "report"
+    if feedback is not None and pull.mergeable and state == "passing" and not pull.draft:
+        first = tracker.merges_after(entry, pull)
+        reasons.append("checks passed; only your merge is missing" + ("; #%d merges first" % first if first else ""))
+    elif is_stale(entry, now, tracker.settings):
+        reasons.append("no update for more than %s" % counted(tracker.settings.stale_days, "day"))
+    return Decision(row, action if reasons else "none", "; ".join(reasons))
+
+
+def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
+    rows = "issue-%s" if entry.kind == "issue" else "pr-%s"
+    labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
+    label = labels[0] if labels else ""
+    if len(labels) > 1:
+        return Decision(rows % "conflict", "report", "more than one state label: %s" % ", ".join(labels))
+    if label == "wontfix":
+        return Decision(rows % "parked", "none", "labelled wontfix, which the sweep never changes")
+    if label in OWNER_LABELS:
+        return Decision(rows % "parked", "report", "labelled %s" % label)
+    if entry.kind == "pull_request":
+        return decide_pull(tracker, entry, author_class, label, now)
+    if label == "ready-for-agent":
         return tracker.ready_issue(entry, author_class)
-    if states == ["needs-info"]:
+    if label == "needs-info":
         return tracker.needs_info_issue(entry, author_class)
-    if states:
-        if is_stale(entry, now, tracker.settings):
-            idle = idle_text(entry, author_class, tracker.settings, now)
-            return Decision("issue-parked", "report", "waiting for the owner for %s" % idle)
-        return Decision("issue-parked", "none", "parked under %s" % states[0])
     if author_class == "trusted":
         return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
     source = "a bot" if author_class == "bot" else "an account without write access"
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
-
-
-def decide_checked_pull(
-    tracker: Tracker, entry: Entry, pull: Pull, author_class: str, flags: List[str], now: dt.datetime
-) -> Decision:
-    row = "pr-bot" if author_class == "bot" else "pr-owner"
-    state, failed = tracker.checks(entry, pull)
-    reasons: List[str] = []
-    if failed:
-        reasons.append("%s failed" % counted(failed, "check"))
-    if is_stale(entry, now, tracker.settings):
-        reasons.append("no update for %s" % idle_text(entry, author_class, tracker.settings, now))
-    return Decision(row, "report" if reasons else "none", "; ".join(reasons), flags, {"checks": state})
-
-
-def decide_agent_pull(tracker: Tracker, entry: Entry, pull: Pull, flags: List[str], now: dt.datetime) -> Decision:
-    row = "pr-agent"
-    if has_label(entry, "ready-for-human"):
-        return Decision(row, "none", "handed to the owner", flags)
-    if pull.conflict:
-        return Decision(row, "report", "merge conflict", flags)
-    state, failed = tracker.checks(entry, pull)
-    facts: Dict[str, Any] = {"checks": state}
-    if failed:
-        return Decision(row, "report", "%s failed" % counted(failed, "check"), flags, facts)
-    waiting = tracker.review_comments_waiting(entry, pull)
-    if waiting is not None:
-        facts["review_comments_waiting"] = waiting
-    if waiting:
-        return Decision(row, "report", "%s since the last push" % counted(waiting, "review comment"), flags, facts)
-    requests = tracker.change_requests(entry) if state == "passing" and not pull.draft else None
-    if requests:
-        return Decision(row, "report", "changes requested by %s" % counted(requests, "reviewer"), flags, facts)
-    only_the_merge_is_missing = requests == 0
-    if state in ("passing", "none") and is_stale(entry, now, tracker.settings):
-        reason = "ready and waiting for the owner for %s" % days_text(whole_days(entry.updated, now))
-    elif only_the_merge_is_missing:
-        reason = "checks passed; it waits for you to merge it"
-    else:
-        return Decision(row, "none", "", flags, facts)
-    first = tracker.merges_after(entry, pull) if only_the_merge_is_missing else None
-    if first is not None:
-        reason = "%s; #%d merges first" % (reason, first)
-    return Decision(row, "report", reason, flags, facts)
-
-
-def decide_pull(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    pull = Pull(fork=True) if author_class == "untrusted" else tracker.pull(entry)
-    if pull.fork:
-        if has_label(entry, "needs-triage"):
-            return Decision("pr-foreign", "none", "already labelled needs-triage")
-        return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
-    flags = ["draft"] if pull.draft else []
-    if author_class == "bot":
-        return decide_checked_pull(tracker, entry, pull, author_class, flags, now)
-    risk_paths = tracker.settings.risk_paths
-    if risk_paths and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in risk_paths):
-        flags.insert(0, "risk-path")
-        if not has_label(entry, "risk:high"):
-            return Decision("pr-risk-unlabelled", SET_LABEL + "risk:high", "changes a risk path without the risk:high label", flags)
-    if has_label(entry, "agent") and tracker.is_viewer(entry.author):
-        return decide_agent_pull(tracker, entry, pull, flags, now)
-    return decide_checked_pull(tracker, entry, pull, author_class, flags, now)
-
-
-def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    choose = decide_issue if entry.kind == "issue" else decide_pull
-    decision = choose(tracker, entry, author_class, now)
-    if decision.action not in READ_ACTIONS and has_label(entry, "wontfix"):
-        decision.action = "none"
-        decision.reason = "labelled wontfix, which the sweep never changes"
-    return decision
 
 
 def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, Any]:
@@ -1092,7 +1050,6 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
         "action": decision.action,
         "allowed": False,
         "reason": decision.reason,
-        "flags": decision.flags,
         **decision.extras,
     }
     if author_class == "trusted":
@@ -1184,23 +1141,28 @@ def report_text(item: Dict[str, Any], gate: Gate) -> str:
     return "would %s" % text if blocker in gate.closed() else "would %s, but %s" % (text, blocker)
 
 
-def report_line(items: List[Dict[str, Any]], text: str) -> str:
+def named(items: List[Dict[str, Any]]) -> str:
+    numbers = ", ".join("#%d" % item["number"] for item in items[:NAMED_ITEMS])
+    return numbers + (" and %d more" % (len(items) - NAMED_ITEMS) if len(items) > NAMED_ITEMS else "")
+
+
+def report_line(items: List[Dict[str, Any]], noun: str, who: str, text: str) -> str:
     first = items[0]
-    kind = "issue" if first["kind"] == "issue" else "pull request"
-    if len(items) > 1:
-        named = ", ".join("#%d" % item["number"] for item in items[:NAMED_ITEMS])
-        more = " and %d more" % (len(items) - NAMED_ITEMS) if len(items) > NAMED_ITEMS else ""
-        return "- %s, %s: %s: %s%s" % (counted(len(items), kind), first["author_class"], text, named, more)
-    line = "- #%d %s, %s, %s old: %s" % (first["number"], kind, first["author_class"], days_text(first.get("age_days")), text)
-    return '%s ("%s")' % (line, one_line(first["title"])) if "title" in first else line
+    if "title" in first and who:
+        age = days_text(first.get("age_days"))
+        return '- #%d %s%s, %s old: %s ("%s")' % (first["number"], noun, who, age, text, one_line(first["title"]))
+    return "- %s%s: %s: %s" % (counted(len(items), noun), who, text, named(items))
 
 
 def report_lines(items: List[Dict[str, Any]], gate: Gate) -> List[str]:
     groups: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
     for item in items:
-        alone = item["number"] if "title" in item else None
-        groups.setdefault((alone, item["kind"], item["author_class"], report_text(item, gate)), []).append(item)
-    return [report_line(alike, key[-1]) for key, alike in groups.items()]
+        # Items that wait under a label share a line, whoever wrote them.
+        who = "" if item["row"].endswith("-parked") else ", %s" % item["author_class"]
+        alone = item["number"] if who and "title" in item else None
+        noun = "issue" if item["kind"] == "issue" else "pull request"
+        groups.setdefault((alone, noun, who, report_text(item, gate)), []).append(item)
+    return [report_line(alike, *key[1:]) for key, alike in groups.items()]
 
 
 def render_report(plan: Dict[str, Any]) -> str:

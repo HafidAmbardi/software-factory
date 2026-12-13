@@ -38,7 +38,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 {
   "version": 1,
   "verify": { "quick": "scripts/verify --quick", "full": "scripts/verify" },
-  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
+  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaksignore", ".gitleaksignore", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
   "protected_paths": [],
   "review": { "max_rounds": 2 },
   "pull_requests": { "fast_lane": true },

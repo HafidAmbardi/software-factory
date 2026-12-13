@@ -23,7 +23,7 @@ Print one table with a row for each area: instructions, verify command, CI, codi
 One question at a time, each with a recommended answer. Skip any question the detection already answers.
 
 - Should a small change open a pull request, or stop at a commit on a branch? Recommend a pull request.
-- Which paths are high risk here, beyond authentication, billing, migrations, CI and infrastructure?
+- Which paths are high risk here, beyond authentication, billing, migrations, infrastructure, and the files that instruct agents or decide a check?
 - If a database was detected: which rung of the ladder in [playbooks/database.md](playbooks/database.md) fits today?
 
 ## 4. Write the files

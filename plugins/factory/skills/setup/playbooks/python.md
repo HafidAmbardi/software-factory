@@ -23,13 +23,13 @@ full() {
   quick
   pytest -q
   lint-imports
-  betterleaks git . -v --redact
+  betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -
 }
 ```
 
 Swap `mypy .` for `pyright` if that is what the repository uses. Use the repository's runner (`uv run`, `poetry run`) in front of each command when it has one.
 
-[Security checks](git-github.md#security-checks) covers the secret scan in the last line and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
+[Security checks](git-github.md#security-checks) covers the secret scan in the last line, the one before each push and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
 ## Lint rules that carry the coding standards
 
@@ -42,7 +42,7 @@ Add to the Ruff `select` list in `pyproject.toml`:
 | `PGH003` | no blanket `# type: ignore`; name the error code |
 | `PGH004` | no blanket `# noqa`; name the rule |
 | `RUF100` | no suppression that suppresses nothing |
-| `S` | the security family: no weak random number for a token, no hard-coded password, no weak cipher, no unsafe loading of pickle, XML or YAML, no SQL built from strings, no unescaped template |
+| `S` | the security family. It flags known risky calls: a weak random number, a hard-coded password, a broken hash or cipher, `pickle`, unsafe `yaml.load`, the standard library's XML parsers, SQL built from strings, Jinja2 without autoescape. It says nothing about CBC, `lxml` or a slow regular expression |
 
 Turn `S101` off for the test folder under `per-file-ignores`, because pytest tests are made of `assert`. Check each rule code against the installed Ruff version before committing the config. Ruff has no custom-rule plugins, so a project-specific mistake becomes a small test or an AST script under `scripts/checks/`, wired into `full`.
 

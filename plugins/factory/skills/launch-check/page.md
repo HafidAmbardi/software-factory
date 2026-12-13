@@ -4,7 +4,7 @@ Read only when the product has public web pages. Facts were read on 14 December 
 
 Each item has a grade. **Standard**: a normative rule (WCAG, a protocol, the law). **Measured**: a study with data. **Guideline**: platform or expert guidance with a reason and no data. **Convention**: practitioner taste with no data.
 
-Run the checks on a local build through `/run` and `/verify`. Where the product already has them, Lighthouse CI owns the SEO audits and a browser test over the sitemap owns the rest. The last column says where a failure goes: **machine**, **owner** or **lawyer**, as in [legal.md](legal.md).
+Run the checks on a local build through `/run`. Where the product already has them, Lighthouse CI owns the SEO audits and a browser test over the sitemap owns the rest. The last column says who settles it: **machine**, **owner** or **lawyer**, as in [legal.md](legal.md).
 
 ## Items
 
@@ -27,11 +27,11 @@ Run the checks on a local build through `/run` and `/verify`. Where the product 
 | Real reviews | Measured ([Spiegel Research Center, 2017](https://spiegel.medill.northwestern.edu/how-online-reviews-influence-sales/)), with Standard constraints (law and search rules) | No rating markup about the site's own business. Each testimonial has a provenance note, as in [legal.md](legal.md) | machine, owner |
 | Alt text on images | Standard (WCAG 1.1.1, level A) | axe or Lighthouse `image-alt` for presence. Whether the text is any good: owner | machine, owner |
 | Local business schema | Guideline ([Google](https://developers.google.com/search/docs/appearance/structured-data/local-business)) | Where used, the JSON-LD has `name` and `address` | machine |
-| Privacy policy page | Standard (law) | A privacy link on every page resolves. Content: [legal.md](legal.md) | machine, lawyer |
+| Privacy policy page | Standard (law) | A privacy link on every page leads to the policy itself (S6 in [legal.md](legal.md)) | machine, lawyer |
 | Analytics | Not an evidence question | No analytics request before consent (S1 in [legal.md](legal.md)). Which tool: owner | machine, owner |
 | A real photo of the team | Measured, small ([NN/g, 2010](https://www.nngroup.com/articles/photos-as-web-content/)) and Guideline ([Stanford, 2002](https://credibility.stanford.edu/guidelines/index.html)) | Owner supplies it; no stock photo in its place | owner |
 
-Case studies, FAQs, a response-time promise, reviews, testimonials, client logos, statistics and a team photo are the owner's content. An invented one found on the page is a failed check, because no tool can tell an invented testimonial from a real one.
+Case studies, FAQs, a response-time promise, reviews, testimonials, client logos, statistics and a team photo are the owner's content. A review, testimonial or client logo without a note of where it came from is a `fail`, because no tool can tell an invented one from a real one. The rest is a question.
 
 ## Items found wrong or out of date
 

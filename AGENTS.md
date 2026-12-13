@@ -6,15 +6,15 @@ A Claude Code plugin marketplace with one plugin of its own, `factory`, next to 
 
 | Task | Command |
 |---|---|
-| Check everything (what CI runs) | `scripts/verify` |
+| Check everything (CI adds three scanners) | `scripts/verify` |
 | Quick check while working | `scripts/verify --quick` |
 | Run the tests only | `python3 -m unittest discover -s tests` |
 | Regenerate the generated docs | `python3 scripts/gen_docs.py` |
-| Run the eval cases (only the owner: it asks for trust and uses plan usage) | `scripts/run_evals.py` |
+| Run the evals (only when asked: uses plan usage, asks the owner for trust) | `scripts/run_evals.py` |
 
 ## How work flows here
 
-This repository uses its own workflow. A request that will change files starts with the `factory:intake` skill, which picks a lane and says which. If the factory plugin is not installed in this session, read `plugins/factory/skills/intake/SKILL.md` and follow it by hand. A question or a read-only request needs no lane.
+This repository uses its own workflow. A request that will change files starts with the `factory:intake` skill, which picks a lane and says which. If the factory plugin is not installed in this session, read `plugins/factory/skills/intake/SKILL.md` and follow it by hand, except its Queue lane. A question or a read-only request needs no lane.
 
 ## Rules that are easy to get wrong
 

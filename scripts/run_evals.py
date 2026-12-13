@@ -10,7 +10,7 @@ date; --out-dir defaults to docs/factory/evals). A run spends the plan usage
 of the person who starts it. Its full result, with excerpts and local paths,
 stays in <plugin>/evals/results/<timestamp>/, which git ignores for a plugin
 under plugins/. --from-json reads such an aggregate-result.json and runs
-nothing, so only --out-dir applies with it.
+nothing, so only --plugin and --out-dir apply with it.
 
 Relative paths are taken from the repository root, which is the parent of
 this script's folder. A --plugin that starts with neither a dot nor a slash
@@ -27,14 +27,22 @@ refuses an untrusted folder instead of asking about it
 
 The record holds schemaVersion, claudeVersion, partial, partialReason,
 costUsd, aggregates (overallScore, casesPassed, casesTotal, meanDelta) and
-cases (name, and aggregates with score and delta), sorted by name. A field
-that the result lacks, or holds in another type, is null. Text is cut to 200
-characters, and withheld when it has a slash or a backslash in it. A result
-whose schemaVersion is not 1 is refused.
+cases (name, aggregates with score and delta, and skills), sorted by name. A
+field that the result lacks, or holds in another type, is null. Text is cut to
+200 characters, and withheld when it has a slash or a backslash in it. A
+result whose schemaVersion is not 1 is refused. Score and delta are null for
+every case of a run that was cut short (partial), and for a case in which the
+cost ceiling skipped a judge: the documentation calls those not comparable.
+
+skills maps each skill of the plugin that the case covers to the hash of its
+folder. Both come from plugins/factory/skills/audit/scripts/audit_facts.py,
+which is asked before the run, so a skill that is edited during the run does
+not count as measured. With --from-json they are the hashes of that moment:
+record a result before its skills change.
 
 When today's record exists, a new case replaces the one of the same name and
-the other cases stay. If any stays, aggregates is null, because the totals of
-one run do not describe a merged list.
+the other cases stay, with the hashes they had. If any stays, aggregates is
+null, because the totals of one run do not describe a merged list.
 
 Prints the path of the run's report.html when there is one, then how many
 cases were replaced, added and kept, then the path of the record. The exit
@@ -58,9 +66,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
+AUDIT_FACTS = "plugins/factory/skills/audit/scripts/audit_facts.py"
+AUDIT_FACTS_TIMEOUT_SECONDS = 120
 TEXT_LIMIT = 200
 WITHHELD = "withheld: it named a local path"
 VERSION_NUMBER = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 RUN_TOTALS = ("overallScore", "casesPassed", "casesTotal", "meanDelta")
 CASE_SCORES = ("score", "delta")
 NO_CLAUDE_CODE = (
@@ -134,6 +145,21 @@ def read_object(path: Path) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+def skills_by_case(plugin: str) -> Dict[str, Dict[str, str]]:
+    command = [sys.executable, AUDIT_FACTS, "--repo", ".", "--offline", "--claude-bin", os.devnull]
+    try:
+        completed = subprocess.run(command, capture_output=True, timeout=AUDIT_FACTS_TIMEOUT_SECONDS)
+        facts = json.loads(completed.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        raise _Problem("%s did not run, so no case was run and nothing was recorded." % AUDIT_FACTS)
+    covered: Dict[str, Dict[str, str]] = {}
+    for skill in facts["skills"]:
+        if Path(plugin).resolve() in Path(skill["path"]).resolve().parents:
+            for case in facts["evals"]["by_skill"].get(skill["name"], []):
+                covered.setdefault(case, {})[skill["name"]] = skill["hash"]
+    return covered
+
+
 def result_of_run(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     claude = claude_command()
     if claude is None:
@@ -199,17 +225,36 @@ def by_name(cases: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(cases, key=lambda case: case["name"] or "")
 
 
-def case_records(cases: Any) -> Optional[List[Dict[str, Any]]]:
+def hashes(value: Any) -> Dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {name: text for name, text in value.items() if isinstance(text, str) and SHA256.fullmatch(text)}
+
+
+def has_skipped_judges(case: Dict[str, Any]) -> bool:
+    arms = case.get("arms")
+    runs = [run for arm in arms.values() if isinstance(arm, list) for run in arm] if isinstance(arms, dict) else []
+    return any(isinstance(run, dict) and run.get("skippedPaidGraders") is True for run in runs)
+
+
+def case_records(cases: Any, cut_short: bool = False) -> Optional[List[Dict[str, Any]]]:
     if not isinstance(cases, list):
         return None
     return by_name([
-        {"name": text_without_path(case.get("name")), "aggregates": numbers(case.get("aggregates"), CASE_SCORES)}
+        {
+            "name": text_without_path(case.get("name")),
+            "aggregates": numbers({} if cut_short or has_skipped_judges(case) else case.get("aggregates"), CASE_SCORES),
+            "skills": hashes(case.get("skills")),
+        }
         for case in cases if isinstance(case, dict)
     ])
 
 
-def record_of(result: Dict[str, Any]) -> Dict[str, Any]:
+def record_of(result: Dict[str, Any], covered: Dict[str, Dict[str, str]]) -> Dict[str, Any]:
     partial = result.get("partial")
+    cases = case_records(result.get("cases"), cut_short=partial is True)
+    for case in cases or []:
+        case["skills"] = covered.get(case["name"], {})
     return {
         "schemaVersion": 1,
         "claudeVersion": version_number(result.get("claudeVersion")),
@@ -217,7 +262,7 @@ def record_of(result: Dict[str, Any]) -> Dict[str, Any]:
         "partialReason": text_without_path(result.get("partialReason")),
         "costUsd": finite_number(result.get("costUsd")),
         "aggregates": numbers(result.get("aggregates"), RUN_TOTALS),
-        "cases": case_records(result.get("cases")),
+        "cases": cases,
     }
 
 
@@ -270,6 +315,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parse_arguments(argv)
     os.chdir(ROOT)
     try:
+        covered = skills_by_case(args.plugin)
         if args.from_json is None:
             status, result = result_of_run(args)
         else:
@@ -278,7 +324,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if found != "1":
             raise _Problem("the result has schemaVersion %s and only 1 is supported, so nothing was recorded." % found)
         path = Path(args.out_dir) / (dt.date.today().isoformat() + ".json")
-        counts = update_record(path, record_of(result))
+        counts = update_record(path, record_of(result, covered))
     except _Problem as problem:
         print("scripts/run_evals.py: %s" % problem, file=sys.stderr)
         return problem.status

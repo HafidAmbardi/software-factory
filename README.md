@@ -117,11 +117,11 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 
 ## What it changes, and what it will not do
 
-- **Files.** Setup adds `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `scripts/verify`, a CI workflow, a pull request template, `.factory/config.json`, `.claude/settings.json` and pages under `docs/`. It turns Claude's attribution lines off and never overwrites a file. ([every file](docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo))
+- **Files.** Setup adds `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `scripts/verify`, `scripts/pre-push` (a secret scan before each push), a CI workflow, a pull request template, `.factory/config.json`, `.claude/settings.json` and pages under `docs/`. It turns Claude's attribution lines off and never overwrites a file. ([every file](docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo))
 - **Hooks.** Four run, only where `.factory/config.json` exists: a note at session start, a work-tree snapshot at each prompt, the guard before a shell command, and your quick checks when the agent stops.
 - **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
 - **Always waits for you.** Merges that touch a risk path, plugin installs, GitHub settings, closing issues and answering strangers.
-- **Network and privacy.** The hooks make no network call of their own, and the scripts reach only GitHub or GitLab. The metrics count prompts and tokens in your local Claude Code transcripts. There is no telemetry.
+- **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts. There is no telemetry.
 
 ## Status and evidence
 

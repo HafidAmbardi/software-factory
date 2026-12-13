@@ -12,11 +12,15 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, issue-triage, tracker-conventions |
 | `pstack` | upstream | Lauren Tan's skills, Claude Code build: generates a per-repo skill that drives the real app, and sweeps comments. | real-app-verification-skill, comment-sweep |
 | `security-audit` | upstream | Cloudflare's multi-agent security audit skill, for scheduled deep audits. | deep-security-audit |
+| `betterleaks` | upstream | Scans the git history, the commits about to be pushed and a built bundle for secrets. | secret-scan |
+| `zizmor` | upstream | Checks GitHub workflow files for unsafe patterns. | workflow-lint |
+| `osv-scanner` | upstream | Google's check of dependencies against the known vulnerabilities in OSV.dev. | dependency-audit |
+| `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
 | `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
-| `Auto-fix and /steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on. | keep-pull-request-green |
+| `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
 | `skill-doctor` | built-in | `/skill-doctor`: per-skill context cost and recent use. | skill-usage-report |
 | `doctor-prompt-audit` | built-in | `/doctor prompt-audit`: finds conflicting or outdated lines in instruction files. | instruction-audit |
@@ -28,7 +32,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
-| `factory:launch-check` | local | Checks a product before a release: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
+| `factory:launch-check` | local | Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
 | `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
 <!-- generated:toolbox-tools:end -->
 
@@ -40,12 +44,17 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | mattpocock-skills | mattpocock/skills | official-marketplace | `49dd158` | MIT | yes | 2026-12-13 |
 | pstack | cursor/plugins | pinned | `67f6abc` | MIT | no | 2026-12-13 |
 | security-audit | cloudflare/security-audit-skill | pinned | `b76cf16` | MIT | no | 2026-12-13 |
+| betterleaks | betterleaks/betterleaks | playbook | `39d5bdc` | MIT | no | 2026-12-14 |
+| zizmor | zizmorcore/zizmor | playbook | `0af0be9` | MIT | no | 2026-12-14 |
+| osv-scanner | google/osv-scanner | playbook | `02f96a4` | Apache-2.0 | no | 2026-12-14 |
+| supabase-cli | supabase/cli | playbook | `24b49f2` | MIT | no | 2026-12-14 |
 <!-- generated:toolbox-upstreams:end -->
 
 "Version tracking" says who moves the version.
 
 - `official-marketplace`: Anthropic's marketplace holds a commit it has screened and moves it over time. The pin shown is the one seen at the last audit.
 - `pinned`: this repository's marketplace file holds the commit. Only a reviewed pull request moves it, after the audit has read what changed.
+- `playbook`: a [setup playbook](../plugins/factory/skills/setup/playbooks/git-github.md#security-checks) names the release, and the pin shown is the commit of that release. A product repository installs the tool itself and holds its hash.
 
 ## Deliberately not used
 

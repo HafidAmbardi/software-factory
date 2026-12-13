@@ -20,8 +20,11 @@ There is no rung where the agent holds a production write credential.
 1. From the detection, name the engine and the migration tool.
 2. Make rung 1 work from an empty machine: a compose service (or the repository's existing one), a documented `DATABASE_URL` in `.env.example` that points at it, and one command that migrates and seeds. Add that command to the Commands table in `AGENTS.md`.
 3. Add to `scripts/verify` (full mode): apply all migrations to an empty database, roll the newest one back, apply it again. A migration that cannot make that round trip fails the build.
-4. On Supabase, add the database lint right after that round trip, on the same local database: `supabase issues --type security --fail-on warning`. It finds a table the browser can reach without row level security and a view that skips it. Confirm the `--type` value with `supabase issues --help` before committing the line.
-   An older CLI without that command has `supabase db advisors --type security --fail-on error`. [Security checks](git-github.md#security-checks) has the version and the rule for the first run.
+4. On Supabase, the local database runs in Docker. So that `scripts/verify` works on a machine without it, put step 3 and these checks into the `verify` job in CI. `supabase db start` applies all migrations to an empty database, and the two commands after it fail without it:
+   - `supabase issues --type security --fail-on warning` finds a table the browser can reach without row level security and a view that skips it. It passes a policy that lets everyone read (`using (true)` on `select`) and a `security definer` function the browser can call, which skips row level security too. Confirm the `--type` value with `supabase issues --help` before committing the line. An older CLI without that command has `supabase db advisors --type security --fail-on error`.
+   - `supabase test db` runs the [access tests](https://supabase.com/docs/guides/database/postgres/testing-row-level-security) that cover what the lint passes. Two users have rows, and neither a signed-out caller nor the other user reads any of them, through any table, view or function the API offers. The tests name what is public on purpose.
+
+   [Security checks](git-github.md#security-checks) has the version and the rule for the first run.
 5. If the engine is Postgres, propose a migration linter (Squawk) in CI for locking and destructive operations.
 6. Add `**/migrations/**` to `risk_paths` if it is not there.
 7. Search tracked files for connection strings and service tokens. Report any that are not local. Do not print their values.

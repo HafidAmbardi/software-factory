@@ -169,6 +169,8 @@ def upstream_plugins(repo: Path, toolbox: Callable[[], Dict[str, Any]]) -> str:
     data = toolbox()
     rows: List[List[str]] = []
     for entry in entries(data, "upstream"):
+        if entry.get("tracking") == "playbook":
+            continue
         rows.append([
             cell(entry.get("name")),
             "required" if entry.get("required") is True else "optional",

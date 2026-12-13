@@ -130,20 +130,16 @@ def rate(numerator: int, denominator: int) -> Optional[float]:
     return round(numerator / denominator, 4)
 
 
-def is_agent_pr(pr: Dict[str, Any]) -> bool:
+def is_agent_pr(pr: Dict[str, Any]) -> Optional[bool]:
     labels = pr.get("labels") if isinstance(pr.get("labels"), list) else []
     for label in labels:
         name = label.get("name") if isinstance(label, dict) else label
         if isinstance(name, str) and name.strip().lower() == "agent":
             return True
-    commits = pr.get("commits") if isinstance(pr.get("commits"), list) else []
-    for commit in commits:
-        if not isinstance(commit, dict):
-            continue
-        message = commit.get("message")
-        if isinstance(message, str) and CO_AUTHOR_CLAUDE.search(message):
-            return True
-    return False
+    commits = pr.get("commits")
+    if not commits:
+        return None
+    return any(CO_AUTHOR_CLAUDE.search(commit["message"]) for commit in commits)
 
 
 def is_revert_pr(pr: Dict[str, Any]) -> bool:
@@ -174,7 +170,7 @@ def summarize_pull_requests(
 ) -> Dict[str, Any]:
     start = as_utc(now) - dt.timedelta(days=days)
     merged = 0
-    agent_merged = 0
+    by_agent: List[Optional[bool]] = []
     reverts = 0
     added = 0
     deleted = 0
@@ -188,8 +184,7 @@ def summarize_pull_requests(
         if merged_at is None or merged_at < start:
             continue
         merged += 1
-        if is_agent_pr(pr):
-            agent_merged += 1
+        by_agent.append(is_agent_pr(pr))
         if is_revert_pr(pr):
             reverts += 1
         added += int_value(pr.get("additions"))
@@ -204,7 +199,7 @@ def summarize_pull_requests(
                 passed += 1
     return {
         "merged": merged,
-        "agent_merged": agent_merged,
+        "agent_merged": None if None in by_agent else by_agent.count(True),
         "first_pass_ci_rate": rate(passed, checked),
         "median_hours_to_merge": round(statistics.median(hours), 2) if hours else None,
         "reverts": reverts,
@@ -514,7 +509,13 @@ def fetch_pull_requests(
         notes.append(
             "Commits or check runs could not be read for %d pull requests; they are left out of the rate." % failures
         )
-    return summarize_pull_requests(prs, conclusions, now, days), notes
+    block = summarize_pull_requests(prs, conclusions, now, days)
+    if block["agent_merged"] is None:
+        notes.append(
+            "agent_merged is null: it depends on the commits of pull requests without the label `agent`, "
+            "and some of those were not read."
+        )
+    return block, notes
 
 
 def project_folder(projects: Path, checkout: Path) -> Path:

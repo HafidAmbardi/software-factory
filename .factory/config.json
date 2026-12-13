@@ -17,7 +17,11 @@
     "plugins/**/skills/**",
     "plugins/**/evals/**",
     "scripts/**",
-    "tests/**"
+    "tests/**",
+    ".betterleaks*",
+    ".gitleaks*",
+    "zizmor.*",
+    "**/osv-scanner.toml"
   ],
   "protected_paths": [],
   "review": { "max_rounds": 2 },

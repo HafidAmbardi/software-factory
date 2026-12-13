@@ -41,7 +41,7 @@ Four hooks run, and only in a repository that has `.factory/config.json`:
 
 ## What it reaches
 
-The hooks make no network call of their own, and the scripts reach only GitHub or GitLab, through `gh` or `glab`. The metrics count prompts and tokens in your local Claude Code transcripts and write the totals to your repository. There is no telemetry.
+The hooks make no network call of their own. The setup, audit and metrics scripts read from GitHub through `gh`. The sweep calls the host that the address of `origin` names, through `gh`, or through `glab` on GitLab. It writes only to GitHub, and only what `sweep.writes` allows. The plugin manifest lists the public hosts; a host of your own is not in that list. The metrics count prompts and tokens in your local Claude Code transcripts and write the totals to your repository. There is no telemetry.
 
 ## Documentation
 

@@ -13,6 +13,7 @@ GEN_DOCS = ROOT / "scripts" / "gen_docs.py"
 CHECK_REPO = ROOT / "scripts" / "check_repo.py"
 SHA_A = "a" * 40
 SHA_B = "b" * 40
+SHA_C = "c" * 40
 
 
 def write(path: Path, text: str) -> None:
@@ -51,6 +52,17 @@ def toolbox_data() -> Dict[str, Any]:
                 "install": "claude plugin install optional-one@claude-plugins-official",
                 "jobs": ["audit-deep"],
                 "last_reviewed": "2026-12-01",
+            },
+            {
+                "name": "scanner-one",
+                "what": "A command-line scanner.",
+                "repo": "owner/scanner",
+                "tracking": "playbook",
+                "pinned_sha": SHA_C,
+                "license": "MIT",
+                "required": False,
+                "jobs": ["secret-scan"],
+                "last_reviewed": "2026-12-14",
             },
         ],
         "builtin": [
@@ -140,6 +152,9 @@ class GenDocsTest(FixtureTestCase):
         self.assertIn("| optional-one | optional |", plugins)
         self.assertIn("| lsp | recommended | `claude plugin install lsp@x` | navigate |", plugins)
         self.assertNotIn("code-review", plugins)
+        self.assertIn("| `scanner-one` | upstream | A command-line scanner. | secret-scan |", toolbox)
+        self.assertIn("| scanner-one | owner/scanner | playbook | `ccccccc` | MIT | no | 2026-12-14 |", toolbox)
+        self.assertNotIn("scanner-one", plugins)
         before = {p: self.read(p) for p in ("docs/adr/README.md", "docs/toolbox.md")}
         status, lines = run(GEN_DOCS, "--repo", str(self.root))
         self.assertEqual((status, lines), (0, []))

@@ -11,6 +11,7 @@ Setup was run on this repository on 2026-12-14, by hand from the steps in `plugi
 | Identical to the template | `CLAUDE.md` | |
 | Left alone | `.factory/config.json`, `.github/workflows/verify.yml`, `AGENTS.md`, `CODING_STANDARDS.md`, `docs/architecture.md`, `docs/factory/findings.md`, `scripts/verify` | Each is this repository's own, filled-in version of the template. The pull request that carries this report changed all of them except `docs/architecture.md`. Its description gives the reason for each, and none of those changes came from copying a template. |
 | Not copied | `REVIEW.md` | The template came later. It asks about sign-in, access rules and calls that cost money, and this repository has none of them. Copy it when that changes. |
+| Not copied | `scripts/pre-push` | The template came later. It needs Betterleaks on every machine that pushes, and this repository runs none of the scanners that the GitHub playbook names. |
 
 ## Baseline
 

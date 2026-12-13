@@ -12,7 +12,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `AGENTS.md` | setup, then pull requests | Short map for agents: commands, lanes, rules that are not obvious |
 | `CLAUDE.md` | setup | One line, `@AGENTS.md`, so Claude Code loads the map |
 | `CODING_STANDARDS.md` | setup, then pull requests | Standards read at review time |
-| `REVIEW.md` | setup, then pull requests | What the built-in `/code-review` asks when a change touches sign-in, access rules or calls that cost money |
+| `REVIEW.md` | setup, then pull requests | What the built-in `/code-review` asks when a change touches security or a call that costs money |
 | `GLOSSARY.md` | upstream `domain-modeling` skill | Project words and their meaning |
 | `docs/adr/NNNN-slug.md` | upstream `domain-modeling` skill, intake | Decision records |
 | `docs/architecture.md` | setup, then pull requests | Diagrams and the module map |

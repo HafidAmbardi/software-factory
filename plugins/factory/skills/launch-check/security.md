@@ -58,17 +58,11 @@ No tool that reads a repository can see these. Each unconfirmed line goes under 
 
 A paid route reachable without sign-in is the strongest single signal for item D. A burst to a code-sending or AI endpoint that returns 429 is a passing test, run only against the owner's own local or staging copy.
 
-## Scanners for a solo developer with private repositories
+## Scanners
 
-Release and licence facts were read on 14 December 2026. The launch check runs one only when the product repo already has it configured, and names the missing ones for the owner.
+The setup skill's playbooks name one scanner for each job, with its version, its command and its limits: [Security checks](../setup/playbooks/git-github.md#security-checks) for secrets, dependencies and workflow files, [database.md](../setup/playbooks/database.md) for the database lint, and the lint rules in the stack playbooks. Run one only when the product repo already has it configured. A missing one goes under "for the owner to decide", with the line the playbook gives for it.
 
-| Job | Tool | Licence and limits |
-|---|---|---|
-| Secrets | [Betterleaks](https://github.com/betterleaks/betterleaks), v1.10.1; [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 as fallback | MIT, free. gitleaks now gets security patches only. gitleaks-action needs a licence key for organizations. Scan the build output too: a key from an untracked `.env` reaches only the bundle. The folder-scan command is not verified |
-| Dependencies | [osv-scanner](https://github.com/google/osv-scanner) v2.7.1, `osv-scanner scan -r .`; Dependabot alerts and security updates | Apache-2.0, free. Exit codes and what is sent to OSV.dev are not documented on the usage page |
-| Workflows | [zizmor](https://github.com/zizmorcore/zizmor) v1.33.1 | MIT, free, runs offline without a token |
-| Code rules | Ruff `S` family; [eslint-plugin-regexp](https://github.com/ota-meshi/eslint-plugin-regexp) v3.3.3; [eslint-plugin-security](https://github.com/eslint-community/eslint-plugin-security) v4.2.1 | Free, inside linters the product already runs. Leave `detect-object-injection` off until its noise is known |
-| Database | Supabase CLI v3.6.0: `supabase issues` with `--fail-on warning`, or `supabase db advisors --type security --fail-on error` on an older CLI | MIT. `supabase db advisors` is planned for deprecation. The type filter for `supabase issues` is not verified |
+Two things belong to a release and not to every change: scan the folder the production build writes, made with the real values, because a key from an untracked `.env` reaches only the bundle; and have the owner run the database lint against the production database.
 
 Not for private repositories: CodeQL, whose CLI terms exclude code that is not open source without a paid GitHub Advanced Security licence, and GitHub's own secret scanning, which needs the paid Secret Protection product on a Team or Enterprise plan. Semgrep's community rules may be run for internal use but not redistributed, and pulling them sends metrics unless `--metrics off` is set.
 

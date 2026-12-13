@@ -12,7 +12,7 @@ flowchart TB
     hooks[Hooks: routing note, overdue note, verify before stopping, command guard]
     intake[intake: picks a lane and runs it]
     setup[setup: makes a repository ready]
-    audit[audit: finds stale and redundant parts]
+    audit[audit: finds stale and redundant parts, scouts for better ones]
     improve[improve: one measured change per cycle]
   end
 
@@ -45,7 +45,7 @@ flowchart TB
 |---|---|---|
 | `intake` skill | `plugins/factory/skills/intake/` | Pick one of four lanes for a request, say which, and run its steps |
 | `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
-| `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, and report |
+| `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count what is loaded into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
 | Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |

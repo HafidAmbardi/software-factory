@@ -50,7 +50,7 @@ Done when the record says what result would count as a rejection.
 
 ## 6. Make and test the change
 
-Work on a branch.
+Work on a branch. Download or run a tool that is not installed yet only after the user has said yes to that tool at that commit.
 
 - A skill or hook change: run `claude plugin eval <plugin directory> --case <affected cases> --no-publish --max-cost-usd <improve.max_cost_usd>` on the branch and on the default branch, with the same pinned `--model`. Compare the two. The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage.
 - A deterministic check: show it failing on the recorded failure and passing after the fix.

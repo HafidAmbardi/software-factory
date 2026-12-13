@@ -2045,13 +2045,11 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual(plan["counts"]["deferred"], 0)
         self.assertEqual([item["allowed"] for item in plan["items"]], [True] * 5)
 
-    def test_report_lists_deferred_items_once(self) -> None:
+    def test_report_puts_deferred_items_on_one_line(self) -> None:
         sections = report_sections(self.world(2).report())
-        self.assertEqual(numbers(sections["Deferred"]), [1, 3])
+        self.assertEqual(sections["Deferred"], ["- 2 issues: beyond sweep.max_items for one sweep: #1, #3"])
         self.assertEqual(numbers(sections["Will do"]), [2, 4, 5])
         self.assertEqual(sections["Needs you"], [])
-        for line in sections["Deferred"]:
-            self.assertIn("sweep.max_items", line)
 
 
 class ActionFilterTest(unittest.TestCase):
@@ -2205,7 +2203,6 @@ class PlanOutputTest(unittest.TestCase):
         for number, section, words in (
             (1, "Will do", ("1 issue", "untrusted", "needs-triage")),
             (2, "Needs you", ("issue", "trusted", "3 days", "Add dark mode")),
-            (3, "Deferred", ("1 issue", "sweep.max_items")),
             (4, "Needs you", ("1 issue", "labelled ready-for-human")),
             (5, "Ready for the queue", ("issue", "trusted", "4 days", "Fix the footer")),
         ):
@@ -2243,6 +2240,20 @@ class PlanOutputTest(unittest.TestCase):
             "Ready for the queue": [],
             "Deferred": [],
         })
+
+    def test_a_section_has_at_most_20_lines_and_one_for_the_rest_names_the_numbers(self) -> None:
+        for count, last in ((20, '- #20 pull request, trusted, 1 day old: 1 check failed ("Title 20")'),
+                            (21, "- 2 more: #20, #21"),
+                            (45, "- 26 more: %s and 6 more" % ", ".join("#%d" % number for number in range(20, 40)))):
+            with self.subTest(count=count):
+                world = GitHubWorld(self)
+                for number in range(1, count + 1):
+                    world.checks(world.pull(number, title="Title %d" % number), "fail")
+                report = world.report()
+                lines = report_sections(report)["Needs you"]
+                self.assertEqual((len(lines), lines[-1]), (20, last))
+                self.assertEqual(lines[18], '- #19 pull request, trusted, 1 day old: 1 check failed ("Title 19")')
+                self.assertIn("; %d need you, " % count, report.splitlines()[0])
 
     def test_items_that_differ_in_kind_class_or_reason_do_not_share_a_line(self) -> None:
         world = GitHubWorld(self)

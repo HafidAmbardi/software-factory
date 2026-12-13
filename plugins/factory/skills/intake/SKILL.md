@@ -22,7 +22,7 @@ Done when you know the quick and full verify commands and the risk paths.
 | fast | The change is small and its expected behaviour is not in doubt: a few files, no risk path, no change to a public interface or a data schema. |
 | bug | Something that worked is now broken, failing or slow. |
 | full | A new feature, a refactor across modules, unclear requirements, or any change that touches a risk path, a public interface or a data schema. |
-| queue | The user asks to work through tickets that are already labelled `ready-for-agent`. |
+| queue | The user asks to work through tickets, by the label `ready-for-agent` or by number. |
 
 When two lanes fit, take the heavier one. A change that touches a risk path is never fast.
 

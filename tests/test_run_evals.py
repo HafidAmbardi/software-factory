@@ -660,7 +660,7 @@ class SkillsOfACaseTest(RunEvalsTestCase):
                 self.assertEqual(self.recorded_skills(), {"intake-bug": hashes})
 
     def test_no_case_is_run_when_the_hashes_cannot_be_had(self) -> None:
-        for broken in ("raise SystemExit(1)\n", "print('no JSON')\n"):
+        for broken in ("raise ValueError('a crash')\n", "print('no JSON')\n"):
             with self.subTest(broken=broken):
                 write(self.repo / AUDIT_FACTS, broken)
                 before = self.visible_to_git()

@@ -314,7 +314,8 @@ Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`,
 - Claude Code is looked up as `scripts/verify` does it.
 - The command keeps the terminal, so that the person can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
 - The full result, with excerpts and local paths, stays in `<plugin>/evals/results/<timestamp>/`, which git ignores. The script prints the path of its `report.html`.
-- `--from-json` turns an existing result into a record and runs nothing.
+- Each recorded case names the skills it covers and the `hash` each one had. Both come from `audit_facts.py --offline`, so each fact has one implementation. The script asks it before the run, so a skill that is edited during the run does not count as measured. If it fails, no case is run.
+- `--from-json` turns an existing result into a record and runs nothing. The hashes are then those of that moment, so record a result before its skills change.
 - When today's record exists, a case that ran again replaces the one of the same name and the others stay. The totals are then null, because the totals of one run do not describe a merged list.
 - The exit status is that of the command. When no record is written, one line on stderr says why and the status is not 0.
 
@@ -393,7 +394,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 **Watchlist**, `docs/factory/watchlist.md` (factory repo only): three headings, `## Watching`, `## Rejected` and `## Closed`, each a list of lines in the form `- YYYY-MM-DD | candidate | job | verdict | look again | why`. The verdict is `watch` or `proposed` under Watching, `rejected` under Rejected and `adopted` under Closed. Look again is `never`, a date, or a date followed by `, or when <condition>`. `plugins/factory/skills/audit/scout.md` says who writes a line and when.
 
-**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names and numbers only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name` and, under `aggregates`, its `score` and `delta`. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
+**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names, numbers and hashes only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name`, its `score` and `delta` under `aggregates`, and `skills`, which maps each skill the case covers to the `hash` it had when it was measured. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 

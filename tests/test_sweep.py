@@ -41,6 +41,7 @@ shift
 method=GET
 paginate=
 hostname=
+header=
 body=
 path=
 while [ $# -gt 0 ]; do
@@ -48,6 +49,7 @@ while [ $# -gt 0 ]; do
     --paginate) paginate=paginate ;;
     --method) method="$2"; shift ;;
     --hostname) hostname="$2"; shift ;;
+    --header) header="$2"; shift ;;
     --input) IFS= read -r body || true; shift ;;
     -*) echo "fake $name: the flag $1 is not faked" >&2; exit 64 ;;
     *) path="$1" ;;
@@ -59,7 +61,7 @@ status=501
 if [ -f "$route/@status" ]; then
   IFS= read -r status < "$route/@status"
 fi
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$method" "$path" "$paginate" "$hostname" "$status" "$body" >> "$root/calls.log"
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$method" "$path" "$paginate" "$hostname" "$header" "$status" "$body" >> "$root/calls.log"
 answer="$route/@body"
 if [ -n "$paginate" ] && [ -f "$route/@pages" ]; then
   answer="$route/@pages"
@@ -188,6 +190,7 @@ def numbers(lines: List[str]) -> List[int]:
 class World:
     git_folder: Path
     programs: Dict[str, Path]
+    config_path = ""
 
     def __init__(self, case: unittest.TestCase, remote: Optional[str]) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -204,12 +207,15 @@ class World:
         self.bin.mkdir()
         for name, program in World.programs.items():
             (self.bin / name).symlink_to(program)
+        self.config_status(404)
 
-    def route(self, method: str, path: str, body: Any = None, status: int = 200, pages: Optional[List[Any]] = None) -> None:
+    def route(self, method: str, path: str, body: Any = None, status: int = 200, pages: Optional[List[Any]] = None,
+              raw: Optional[str] = None) -> None:
         folder = self.root.joinpath("api", method, *path.split("/"))
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "@status").write_text("%d\n" % status, encoding="utf-8")
-        (folder / "@body").write_text(json.dumps(pages[0] if pages else body) + "\n", encoding="utf-8")
+        answer = json.dumps(pages[0] if pages else body) if raw is None else raw
+        (folder / "@body").write_text(answer + "\n", encoding="utf-8")
         paged = folder / "@pages"
         if pages is not None:
             paged.write_text("".join(json.dumps(page) for page in pages) + "\n", encoding="utf-8")
@@ -227,9 +233,15 @@ class World:
         self.config_text(json.dumps(config))
 
     def config_text(self, text: str) -> None:
+        self.route("GET", self.config_path, raw=text)
+
+    def config_status(self, status: int) -> None:
+        self.route("GET", self.config_path, {"message": "fixture"}, status)
+
+    def checkout_settings(self, **config: Any) -> None:
         path = self.repo / ".factory" / "config.json"
         path.parent.mkdir(exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(json.dumps(config), encoding="utf-8")
 
     def environment(self) -> Dict[str, str]:
         return {"PATH": str(self.bin), "GIT_CEILING_DIRECTORIES": str(self.root), **ISOLATED_GIT_ENV}
@@ -279,13 +291,14 @@ class World:
             return []
         calls: List[Dict[str, Any]] = []
         for line in self.log.read_text(encoding="utf-8").splitlines():
-            program, method, path, paginate, hostname, status, body = line.split("\t", 6)
+            program, method, path, paginate, hostname, header, status, body = line.split("\t", 7)
             calls.append({
                 "program": program,
                 "method": method,
                 "path": path,
                 "paginate": bool(paginate),
                 "hostname": hostname,
+                "header": header,
                 "status": int(status),
                 "body": json.loads(body) if body else None,
             })
@@ -306,6 +319,7 @@ class World:
 
 class GitHubWorld(World):
     base = "repos/octo/widgets"
+    config_path = base + "/contents/.factory/config.json"
     listing_path = base + "/issues?state=open&per_page=100&sort=created&direction=asc"
     switch_path = base + "/actions/variables/AGENTS_ENABLED"
 
@@ -435,6 +449,7 @@ class GitHubWorld(World):
 
 class GitLabWorld(World):
     project = "projects/group%2Fsub%2Fwidgets"
+    config_path = project + "/repository/files/.factory%2Fconfig.json/raw"
     issues_path = project + "/issues?state=opened&per_page=100&order_by=created_at&sort=asc"
     merge_requests_path = project + "/merge_requests?state=opened&per_page=100&order_by=created_at&sort=asc"
 
@@ -572,14 +587,13 @@ class RemoteTest(unittest.TestCase):
                 self.assertEqual(len(err.splitlines()), 1)
                 self.assertEqual(world.calls(), [])
 
-    def test_host_setting_picks_the_adapter_for_any_host(self) -> None:
+    def test_host_option_picks_the_program_for_any_host(self) -> None:
         gitlab = GitLabWorld(self, remote="https://code.example.com/group/sub/widgets.git")
-        gitlab.settings(host="gitlab")
-        self.assertEqual(gitlab.plan()["host"], "gitlab")
+        self.assertEqual(gitlab.plan("--host", "gitlab")["host"], "gitlab")
         self.assertEqual({(call["program"], call["hostname"]) for call in gitlab.calls()}, {("glab", "code.example.com")})
         github = GitHubWorld(self, remote="git@ghe.example.com:octo/widgets.git")
-        github.settings(host="github")
-        self.assertEqual(github.plan()["host"], "github")
+        self.assertIn("--host", github.run("plan")[2])
+        self.assertEqual(github.plan("--host", "github")["host"], "github")
         self.assertEqual({(call["program"], call["hostname"]) for call in github.calls()}, {("gh", "ghe.example.com")})
 
 
@@ -658,6 +672,7 @@ class PaginationTest(unittest.TestCase):
 
     def test_no_note_at_exactly_300_items(self) -> None:
         world = GitHubWorld(self)
+        world.settings()
         for number in range(1, 301):
             world.issue(number, author="carol", association="NONE", age=400 - number)
         plan = world.plan()
@@ -666,11 +681,36 @@ class PaginationTest(unittest.TestCase):
 
 
 class SettingsTest(unittest.TestCase):
-    def test_defaults_without_a_config_file(self) -> None:
-        plan = GitHubWorld(self).plan()
-        self.assertEqual(plan["writes"], "none")
-        self.assertEqual(plan["limits"], {"max_items": 10, "stale_days": 14})
-        self.assertEqual(plan["notes"], [])
+    missing = ".factory/config.json does not exist on the default branch, so the defaults hold."
+    unreadable = ".factory/config.json on the default branch could not be read as a JSON object, so the defaults hold."
+
+    def test_settings_come_from_the_default_branch_and_not_from_the_checkout(self) -> None:
+        for world, accept in ((GitHubWorld(self), "Accept: application/vnd.github.raw+json"), (GitLabWorld(self), "")):
+            with self.subTest(path=world.config_path):
+                world.checkout_settings(sweep={"writes": "judged", "max_items": 99})
+                world.settings(writes="labels", max_items=3)
+                plan = world.plan()
+                self.assertEqual((plan["writes"], plan["limits"]["max_items"]), ("labels", 3))
+                self.assertEqual([call["header"] for call in world.calls() if call["path"] == world.config_path], [accept])
+
+    def test_a_branch_cannot_trust_its_own_author_or_hide_a_risk_path(self) -> None:
+        world = GitHubWorld(self)
+        world.checkout_settings(sweep={"trusted_logins": ["mallory"]}, risk_paths=[])
+        world.issue(1, author="mallory", association="NONE", title="zq-title")
+        world.files(world.pull(2), "AGENTS.md")
+        world.checks(2)
+        plan = world.plan()
+        self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
+        self.assertEqual(item_of(plan, 2)["action"], "set-label:risk:high")
+
+    def test_defaults_hold_without_a_file_on_the_default_branch(self) -> None:
+        for world in (GitHubWorld(self), GitLabWorld(self)):
+            with self.subTest(path=world.config_path):
+                world.checkout_settings(sweep={"writes": "judged"})
+                plan = world.plan()
+                self.assertEqual((plan["writes"], plan["limits"]), ("none", {"max_items": 10, "stale_days": 14}))
+                self.assertIn(self.missing, plan["notes"])
+                self.assertIn(self.missing, world.report())
 
     def test_missing_keys_take_the_default(self) -> None:
         world = GitHubWorld(self)
@@ -688,33 +728,42 @@ class SettingsTest(unittest.TestCase):
 
     def test_wrong_types_take_the_default_with_a_note_each(self) -> None:
         world = GitHubWorld(self)
-        wrong = {"writes": 5, "max_items": "many", "stale_days": True, "trusted_logins": "erin", "host": 7}
+        wrong = {"writes": 5, "max_items": "many", "stale_days": True, "trusted_logins": "erin"}
         world.config_text(json.dumps({"sweep": wrong, "risk_paths": "CLAUDE.md"}))
         world.issue(1, author="erin", association="NONE")
         plan = world.plan()
-        self.assertEqual((plan["host"], plan["writes"]), ("github", "none"))
+        self.assertEqual(plan["writes"], "none")
         self.assertEqual(plan["limits"], {"max_items": 10, "stale_days": 14})
         self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
-        self.assertEqual(len(plan["notes"]), 6)
-        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days", "sweep.trusted_logins", "sweep.host", "risk_paths"):
+        self.assertEqual(len(plan["notes"]), 5)
+        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days", "sweep.trusted_logins", "risk_paths"):
             with self.subTest(name=name):
                 self.assertEqual(len([note for note in plan["notes"] if name in note]), 1)
 
     def test_values_outside_the_contract_take_the_default_too(self) -> None:
         world = GitHubWorld(self)
-        world.settings(writes="everything", max_items=-1, host="bitbucket", trusted_logins=["erin", 7])
+        world.settings(writes="everything", max_items=-1, trusted_logins=["erin", 7])
         plan = world.plan()
         self.assertEqual((plan["writes"], plan["limits"]["max_items"]), ("none", 10))
-        self.assertEqual(len(plan["notes"]), 4)
+        self.assertEqual(len(plan["notes"]), 3)
 
     def test_unreadable_config_takes_the_defaults_with_a_note(self) -> None:
-        for text in ("{not json", "[1, 2]", json.dumps({"sweep": ["writes"]})):
+        for text, note in (
+            ("{not json", self.unreadable),
+            ("[1, 2]", self.unreadable),
+            (json.dumps({"sweep": ["writes"]}), "sweep in .factory/config.json is not valid; the default was used."),
+        ):
             with self.subTest(text=text):
                 world = GitHubWorld(self)
                 world.config_text(text)
                 plan = world.plan()
-                self.assertEqual(plan["writes"], "none")
-                self.assertEqual(len(plan["notes"]), 1)
+                self.assertEqual((plan["writes"], plan["notes"]), ("none", [note]))
+        for status in (403, 500):
+            with self.subTest(status=status):
+                world = GitHubWorld(self)
+                world.config_status(status)
+                plan = world.plan()
+                self.assertEqual((plan["writes"], plan["notes"]), ("none", [self.unreadable]))
 
     def test_risk_paths_take_the_documented_default(self) -> None:
         globs = documented_settings()["risk_paths"]
@@ -2080,6 +2129,7 @@ class LabelCommandTest(unittest.TestCase):
 
     def test_label_is_refused_below_the_labels_stage(self) -> None:
         world = GitHubWorld(self)
+        world.checkout_settings(sweep={"writes": "judged"})
         world.issue(1, author="carol", association="NONE")
         self.assertIn("sweep.writes", self.assert_refused(world, "label", "--item", "1", "--set", "needs-triage"))
         self.assertNotIn("GET repos/octo/widgets/issues/1", world.requested())

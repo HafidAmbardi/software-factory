@@ -412,7 +412,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
-**Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says that it is not legal advice. Then come the commit, the areas that applied and the date the rules were read, and three headings: `## Checked by machine`, `## For the owner to decide` and `## Needs a lawyer`. A second report on the same day gets a suffix.
+**Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says whether to launch and that this is not legal advice. Six headings follow: `## Blocks the launch`, `## Can wait`, `## For the owner to decide`, `## Needs a lawyer`, `## Not checked` and `## Checked`. The last one names the commit, the areas that applied and the date the rules were read. A second report on the same day gets a suffix.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 

@@ -174,7 +174,7 @@
     { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
-    { "name": "factory:launch-check", "what": "Checks a product before a release: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code.", "jobs": ["launch-check"] },
+    { "name": "factory:launch-check", "what": "Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code.", "jobs": ["launch-check"] },
     { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
   ]
 }

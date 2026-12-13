@@ -896,6 +896,8 @@ def markdown_files(repo: Path) -> List[Path]:
                     continue
                 if top and entry.name in TOP_LEVEL_EXCLUDED:
                     continue
+                if entry == repo / ".claude" / "worktrees":
+                    continue
                 walk(entry, False)
             elif entry.suffix.lower() == ".md" and entry.is_file():
                 found.append(entry)

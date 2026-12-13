@@ -10,6 +10,8 @@ Scouting starts from records and from jobs, not from what is new. `scripts/scout
 2. `to_look_at`: watchlist lines whose look-again date has come;
 3. `owners`: toolbox owners with a doubt: archived, no push in 90 days, or no licence.
 
+`errors` names the calls that failed. Settle the cause and run the script again before the report is written, because the next audit looks only at what came after this one. What still fails goes under "Not checked". Correct a line that `watchlist.errors` names.
+
 Compare the name and description of each addition with the jobs in `toolbox.json`. One that could own or take over a job is a candidate. The others need no watchlist line, and the report gives their number. Candidates among the additions come first, because an addition shows in one audit only and a due line stays due. Both together stay within `scout.max_looked_at`. A candidate left over gets a `watch` line that is due at once.
 
 A search of GitHub or the web happens only when the owner names a job and is present in the session. Topic pages, trending lists, awesome lists and star counts are never a source.
@@ -40,9 +42,9 @@ The scout writes only two things: lines in `docs/factory/watchlist.md`, and the 
 
 ## Reading a candidate
 
-The scout never installs, runs or clones a candidate. Run the script again with `--candidate OWNER/REPO@SHA --path FOLDER`, where FOLDER holds the part that would do the job. A line in `errors` means that facts are missing, so settle that first.
+The scout never installs, runs or clones a candidate. Run the script again with `--candidate OWNER/REPO@SHA --path FOLDER`, where FOLDER holds the part that would do the job, and settle `errors` first here too. The script prints a repository, a sha or a folder only in plain characters, so these may go into a command. Nothing else from a candidate may.
 
-Read every file in `to_read` by its `sha`, so that no file name reaches the shell:
+Read every file in `to_read` by its `sha`:
 
 `gh api repos/OWNER/REPO/git/blobs/SHA -H "Accept: application/vnd.github.raw"`
 

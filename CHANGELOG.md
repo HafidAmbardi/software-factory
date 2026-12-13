@@ -1,10 +1,10 @@
 # Changelog
 
-What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change in behaviour are in [docs/factory/experiments/](docs/factory/experiments/README.md).
+What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
 ## Unreleased
 
-- **Records.** A capability the owner asks for is recorded as a release: a decision record and eval cases on entry, then the audit and the loop judge it like any other part. See decision 0014.
+- **Records.** An owner request, a change the owner asks for in their own words, skips the improvement loop. It is built in its lane, with a decision record for a new job and an eval case for each skill it adds or changes, and the audit judges it afterwards. See decision 0014.
 
 ## 0.1.0 (2026-12-14)
 

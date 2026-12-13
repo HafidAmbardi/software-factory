@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title">
+  <title id="title">Software factory: one change in exploded view</title>
+  <defs>
+    <path id="comma" d="M.4 8.8 0 10.4"/>
+    <path id="slash" d="M0 9.6 3.4-.6"/>
+    <path id="A" d="M0 9 3 0l3 9M1 6h4"/>
+    <path id="B" d="M0 4.4h2.8a2.2 2.2 0 0 0 0-4.4H0v9h2.7a2.3 2.3 0 0 0 0-4.6"/>
+    <path id="C" d="M5 2.5a2.5 2.5 0 0 0-5 0v4a2.5 2.5 0 0 0 5 0"/>
+    <path id="D" d="M0 0v9h2.2A2.8 2.8 0 0 0 5 6.2V2.8A2.8 2.8 0 0 0 2.2 0z"/>
+    <path id="E" d="M4.5 0H0v9h4.5M0 4.5h3.8"/>
+    <path id="F" d="M4.5 0H0v9M0 4.5h3.8"/>
+    <path id="G" d="M5 2.5a2.5 2.5 0 0 0-5 0v4a2.5 2.5 0 0 0 5 0V5H3"/>
+    <path id="H" d="M0 0v9M5 0v9M0 4.5h5"/>
+    <path id="I" d="M0 0v9"/>
+    <path id="K" d="M0 0v9M5 0 0 5.6M1.9 3.5 5 9"/>
+    <path id="L" d="M0 0v9h4.3"/>
+    <path id="N" d="M0 9V0l5 9V0"/>
+    <path id="O" d="M0 2.5a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0z"/>
+    <path id="P" d="M0 9V0h2.6a2.4 2.4 0 0 1 0 4.9H0"/>
+    <path id="Q" d="M0 2.5a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0zM3 6.8l2.4 2.6"/>
+    <path id="R" d="M0 9V0h2.6a2.4 2.4 0 0 1 0 4.9H0m2.6 0L5 9"/>
+    <path id="S" d="M5 2.5a2.5 2.5 0 0 0-5 0c0 2.4 5 1.6 5 4a2.5 2.5 0 0 1-5 0"/>
+    <path id="T" d="M0 0h5.4M2.7 0v9"/>
+    <path id="U" d="M0 0v6.5a2.5 2.5 0 0 0 5 0V0"/>
+    <path id="V" d="M0 0l3 9 3-9"/>
+    <path id="W" d="M0 0l2.1 9L4.2 0l2.1 9L8.4 0"/>
+    <path id="Y" d="M0 0l3 5 3-5M3 5v4"/>
+  </defs>
+  <g fill="none" stroke="#e3e8ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path id="frame" stroke-width="3" stroke-linejoin="miter" d="M1.5 1.5h1277v317H1.5z"/>
+    <g id="axis">
+      <path d="M16.2 136h11m4.5 0h0m4.5 0h11M1251 136h13"/>
+      <path stroke-dasharray="20.56 4.5 .01 4.49" d="M414.7 136H524"/>
+      <path stroke-dasharray="20.47 4.5 .01 4.49" d="M562.2 136H671.1"/>
+      <path stroke-dasharray="15.81 4.5 .01 4.49" d="M726.6 136H816.9"/>
+      <path stroke-dasharray="16.43 4.5 .01 4.49" d="M1116.1 136H1208.8"/>
+    </g>
+    <g id="request" transform="translate(47.2 136)">
+      <path stroke-width="3" stroke-linecap="butt" d="M0-42-18.2-21V21L0 42H26l18.2-21V-21L26-42zM44.2-20H353A10 20 0 0 1 356.6-18.7L362.7-14A7.5 15 0 0 1 362.7 14L356.6 18.7A10 20 0 0 1 353 20H44.2M239-20a10 20 0 0 1 0 40"/>
+      <path d="M0-42L18.2-21V21L0 42M18.2-21h26m0 42h-26M245-20a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40m6-40a10 20 0 0 1 0 40"/>
+    </g>
+    <g id="plan" transform="translate(513.7 136)">
+      <path stroke-width="3" stroke-linecap="butt" d="M-27.5-69h69a7 14 0 0 1 7 14V55a7 14 0 0 1-7 14H-27.5a7 14 0 0 1-7-14V-55a7 14 0 0 1 7-14zM0 -20.5a10.25 20.5 0 0 1 0 41M-17.3 -43.6a4.5 9 0 0 1 0 18M-17.3 25.6a4.5 9 0 0 1 0 18M17.3 -43.6a4.5 9 0 0 1 0 18M17.3 25.6a4.5 9 0 0 1 0 18"/>
+      <path d="M27.5-69a7 14 0 0 1 7 14V55a7 14 0 0 1-7 14M0 -20.5a10.25 20.5 0 0 0 0 41M7-15A10.25 20.5 0 0 0 7 15M-17.3 -43.6a4.5 9 0 0 0 0 18M-17.3 25.6a4.5 9 0 0 0 0 18M17.3 -43.6a4.5 9 0 0 0 0 18M17.3 25.6a4.5 9 0 0 0 0 18M12.7 -41.9A24.5 49 0 0 0 -12.7 -41.9M-20.9 -25.6A24.5 49 0 0 0 -20.9 25.6M-12.7 41.9A24.5 49 0 0 0 12.7 41.9M20.9 25.6A24.5 49 0 0 0 20.9 -25.6"/>
+      <path stroke-dasharray="21.75 4.5 .01 4.49" d="M0-78V-25.5M0 25.5V78"/>
+    </g>
+    <g id="test" transform="translate(655.6 136)" stroke="#ff7558">
+      <path stroke-width="3" stroke-linecap="butt" d="M0-58h42a29 58 0 0 1 0 116h-42a29 58 0 0 1 0-116zM0 -31a15.5 31 0 0 1 0 62"/>
+      <path d="M0 -58a29 58 0 0 1 0 116M0 -31a15.5 31 0 0 0 0 62M15 -55.2h30M19.2 -51.7h30M23 -46.9h30M26.5 -41h30M29.5 -34.1h30M31.8 -26.3h30M33.6 -17.9h30M34.6 -9.1h30M35 0h30M34.6 9.1h30M33.6 17.9h30M31.8 26.3h30M29.5 34.1h30M26.5 41h30M23 46.9h30M19.2 51.7h30M15 55.2h30"/>
+    </g>
+    <g id="code" transform="translate(848.6 136)">
+      <path stroke-width="3" stroke-linecap="butt" d="M-31.9-31A35.5 71 0 0 1 0-71H232V-20.5H164M130-71a35.5 71 0 0 1 35.5 71H267.5a35.5 71 0 0 1-35.5 71H0A35.5 71 0 0 1 -31.9 31M0-31h-42a15.5 31 0 0 0 0 62h42M-42 -20.5a10.25 20.5 0 0 1 0 41"/>
+      <path d="M-42 -20.5a10.25 20.5 0 0 0 0 41M-42 -31a15.5 31 0 0 1 0 62M0 -31a15.5 31 0 0 1 0 62M0 -71a35.5 71 0 0 1 0 142M9 -71a35.5 71 0 0 1 0 142M258.5 0A35.5 71 0 0 1 223 71M232-20.5A10.25 20.5 0 0 0 221.75 0M144.7 -64.7L151 -71M148.8 -60.3L159.5 -71M152.3 -55.3L168 -71M155.4 -49.9L176.5 -71M158 -44L185 -71M160.2 -37.7L193.5 -71M162 -31L202 -71M163.5 -24L210.5 -71M168.5 -20.5L219 -71M177 -20.5L227.5 -71M185.5 -20.5L232 -67M194 -20.5L232 -58.5M202.5 -20.5L232 -50M211 -20.5L232 -41.5M219.5 -20.5L232 -33M228 -20.5L232 -24.5"/>
+      <path id="program_word" stroke-width="3" d="M43.8 -52.8h7.8M59.4 -52.8h78M65 -39.7h11.7M84.6 -24.3h15.6M108 -24.3h0M115.8 -24.3h47.6M70.9 -7.4h19.5M98.2 -7.4h39M86.4 9.9h15.6M109.8 9.9h0M117.6 9.9h54.6M68.5 26.6h7.8M84.1 26.6h11.7M103.6 26.6h3.9M115.3 26.6h19.5M79.9 41.7h3.9M91.6 41.7h7.8M107.2 41.7h132.6M89.6 54.4h19.5M116.9 54.4h11.7M51.2 63.8h19.5M78.5 63.8h3.9"/>
+    </g>
+    <g id="review" transform="translate(1198.8 136)" stroke="#ff7558">
+      <path stroke-width="3" stroke-linecap="butt" d="M0-42-18.2-21V21L0 42H34l18.2-21V-21L34-42zM0 -20a10 20 0 0 1 0 40"/>
+      <path d="M0-42L18.2-21V21L0 42M18.2-21h34m0 42h-34M0 -20a10 20 0 0 0 0 40M0-26A13 26 0 1 0 13 0"/>
+    </g>
+    <g id="labels">
+      <path d="M28.2 48.5h97.1L170.6 127"/>
+      <path stroke-width="6.5" d="M170.6 127h0"/>
+      <g transform="translate(34.3 28.6) scale(1.5)" stroke-width="1.4"><use href="#R"/><use href="#E" x="8.7"/><use href="#Q" x="16.9"/><use href="#U" x="25.9"/><use href="#E" x="35.1"/><use href="#S" x="43.2"/><use href="#T" x="51.2"/></g>
+      <path d="M459.8 48.5h57.1L535.7 81"/>
+      <path stroke-width="6.5" d="M535.7 81h0"/>
+      <g transform="translate(465.9 28.6) scale(1.5)" stroke-width="1.4"><use href="#P"/><use href="#L" x="8.6"/><use href="#A" x="15.3"/><use href="#N" x="25"/></g>
+      <path stroke="#ff7558" d="M616.3 48.5h57.6L703.6 100"/>
+      <path stroke="#ff7558" stroke-width="6.5" d="M703.6 100h0"/>
+      <g transform="translate(622.4 28.6) scale(1.5)" stroke-width="1.4" stroke="#ff7558"><use href="#T"/><use href="#E" x="8.8"/><use href="#S" x="16.9"/><use href="#T" x="24.9"/></g>
+      <path d="M878.5 48.5h59.4L952.6 74"/>
+      <path stroke-width="6.5" d="M952.6 74h0"/>
+      <g transform="translate(884.5 28.6) scale(1.5)" stroke-width="1.4"><use href="#C"/><use href="#O" x="8.8"/><use href="#D" x="17.9"/><use href="#E" x="27.1"/></g>
+      <path stroke="#ff7558" d="M1106.9 48.5h80.6L1232.8 127"/>
+      <path stroke="#ff7558" stroke-width="6.5" d="M1232.8 127h0"/>
+      <g transform="translate(1113 28.6) scale(1.5)" stroke-width="1.4" stroke="#ff7558"><use href="#R"/><use href="#E" x="8.7"/><use href="#V" x="16.1"/><use href="#I" x="25.4"/><use href="#E" x="29.8"/><use href="#W" x="37.2"/></g>
+    </g>
+    <g id="name" transform="translate(30.9 235) scale(6)" stroke-width="1.15"><use href="#S"/><use href="#O" x="7.83"/><use href="#F" x="16.01"/><use href="#T" x="22.78"/><use href="#W" x="30.41"/><use href="#A" x="40.14"/><use href="#R" x="48.52"/><use href="#E" x="56.25"/><use href="#F" x="66.55"/><use href="#A" x="71.93"/><use href="#C" x="80"/><use href="#T" x="87.13"/><use href="#O" x="94.61"/><use href="#R" x="102.79"/><use href="#Y" x="109.62"/></g>
+    <g id="title-block">
+      <path stroke-width="3" stroke-linejoin="miter" d="M896.3 318.5V233.1H1278.5"/>
+      <path d="M896.3 275.8H1278.5M1016.3 233.1V318.5"/>
+      <g transform="translate(910.9 240.7) scale(0.9)" stroke-width="1.35"><use href="#D"/><use href="#R" x="9.4"/><use href="#A" x="17.4"/><use href="#W" x="26"/><use href="#N" x="38.1"/></g>
+      <g transform="translate(911.3 254.9) scale(1.5)" stroke-width="1.4"><use href="#A"/><use href="#G" x="9"/><use href="#E" x="18.1"/><use href="#N" x="26.4"/><use href="#T" x="34.7"/></g>
+      <g transform="translate(1030.4 240.7) scale(0.9)" stroke-width="1.35" stroke="#ff7558"><use href="#C"/><use href="#H" x="9.3"/><use href="#E" x="19"/><use href="#C" x="27.4"/><use href="#K" x="36.8"/><use href="#E" x="45.5"/><use href="#D" x="54.2"/></g>
+      <g transform="translate(1030.8 254.9) scale(1.5)" stroke-width="1.4" stroke="#ff7558"><use href="#S"/><use href="#C" x="8.7"/><use href="#R" x="17.6"/><use href="#I" x="26.2"/><use href="#P" x="30.5"/><use href="#T" x="38.5"/><use href="#S" x="46.9"/><use href="#slash" x="55"/><use href="#V" x="60.9"/><use href="#E" x="70.1"/><use href="#R" x="78.4"/><use href="#I" x="87"/><use href="#F" x="91.3"/><use href="#Y" x="98.7"/></g>
+      <g transform="translate(910.9 282.7) scale(0.9)" stroke-width="1.35"><use href="#A"/><use href="#P" x="9.7"/><use href="#P" x="18.6"/><use href="#R" x="27.4"/><use href="#O" x="36.2"/><use href="#V" x="44.6"/><use href="#E" x="54.2"/><use href="#D" x="63"/></g>
+      <g transform="translate(911.3 296.9) scale(1.5)" stroke-width="1.4"><use href="#O"/><use href="#W" x="8.1"/><use href="#N" x="19.9"/><use href="#E" x="29.1"/><use href="#R" x="37.5"/></g>
+      <g transform="translate(1030.4 282.7) scale(0.9)" stroke-width="1.35"><use href="#L"/><use href="#A" x="7"/><use href="#N" x="17"/><use href="#E" x="26.7"/><use href="#S" x="35"/></g>
+      <g transform="translate(1030.8 296.9) scale(1.5)" stroke-width="1.4"><use href="#F"/><use href="#A" x="6.2"/><use href="#S" x="15.2"/><use href="#T" x="23.1"/><use href="#comma" x="31.2"/><use href="#B" x="37.1"/><use href="#U" x="46"/><use href="#G" x="55"/><use href="#comma" x="63.5"/><use href="#F" x="69.3"/><use href="#U" x="77.2"/><use href="#L" x="86.3"/><use href="#L" x="94"/><use href="#comma" x="101.2"/><use href="#Q" x="107"/><use href="#U" x="116"/><use href="#E" x="125.2"/><use href="#U" x="133.3"/><use href="#E" x="142.6"/></g>
+    </g>
+  </g>
+</svg>

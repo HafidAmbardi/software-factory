@@ -150,8 +150,10 @@ def comment(comment_id: int, author: str, body: str, association: str = "NONE", 
     return {"databaseId": comment_id, "createdAt": days_ago(age), **said(author, association, body)}
 
 
-def review(author: str, association: str = "NONE", age: float = 1.0, body: str = "", remarks: int = 0) -> Dict[str, Any]:
-    return {"submittedAt": days_ago(age), "comments": {"totalCount": remarks}, **said(author, association, body)}
+def review(author: str, association: str = "NONE", age: float = 1.0, body: str = "", remarks: int = 0,
+           answers: int = 0) -> Dict[str, Any]:
+    lines = [{"replyTo": None}] * remarks + [{"replyTo": {"id": "PRRC_1"}}] * answers
+    return {"submittedAt": days_ago(age), "comments": {"nodes": lines}, **said(author, association, body)}
 
 
 def verdict(author: str, state: str, association: str = "NONE") -> Dict[str, Any]:
@@ -675,7 +677,7 @@ class PaginationTest(unittest.TestCase):
         for number in (1, 2):
             world.events(number, labeled("ready-for-agent", "owner"))
             world.comments(number, comment(number * 10, "owner", "Fine.", "OWNER"))
-        world.reviews(2, review("owner", "OWNER"))
+        world.reviews(2, review("owner", "OWNER", answers=1))
         world.verdicts(2, verdict("owner", "APPROVED", "OWNER"))
         world.stacked_on(2, 1)
         world.plan()
@@ -1242,6 +1244,22 @@ class PullRowsTest(unittest.TestCase):
             unsent,
         )
         self.assertEqual(decided(world.plan()), [(9, "report", "4 comments since the last push")])
+
+    def test_answers_by_the_author_inside_a_review_thread_do_not_wait(self) -> None:
+        world = GitHubWorld(self)
+        world.permission("alice", "write")
+        for number, author in ((9, {}), (10, {}), (11, self.authors["a colleague"]), (12, {})):
+            world.green_pull(number, **author)
+        world.reviews(9, *[review("owner", "OWNER", answers=1) for _ in range(17)])
+        world.reviews(10, review("alice", "COLLABORATOR", answers=1))
+        world.reviews(11, review("owner", "OWNER", answers=2), review("alice", "COLLABORATOR", answers=1))
+        world.reviews(12, review("owner", "OWNER", remarks=1, answers=1))
+        self.assertEqual(decided(world.plan()), [
+            (9, "report", self.ready),
+            (10, "report", "1 comment since the last push"),
+            (11, "report", "2 comments since the last push"),
+            (12, "report", "1 comment since the last push"),
+        ])
 
     def test_comments_beyond_one_query_are_not_taken_for_silence(self) -> None:
         world = GitHubWorld(self)

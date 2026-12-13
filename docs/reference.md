@@ -312,6 +312,8 @@ The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EX
 Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Only a person runs it: the first run asks whether the plugin folder is trusted, the script passes no flag that answers for them, and a run spends their plan usage.
 
 - Claude Code is looked up as `scripts/verify` does it.
+- The command keeps the terminal, so that the person can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
+- The full result, with excerpts and local paths, stays in `<plugin>/evals/results/<timestamp>/`, which git ignores. The script prints the path of its `report.html`.
 - `--from-json` turns an existing result into a record and runs nothing.
 - When today's record exists, a case that ran again replaces the one of the same name and the others stay. The totals are then null, because the totals of one run do not describe a merged list.
 - The exit status is that of the command. When no record is written, one line on stderr says why and the status is not 0.

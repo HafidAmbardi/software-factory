@@ -25,4 +25,4 @@ A fact that no requirement could cite. Before keeping a row, name the BRIEF row 
 - Every BRIEF row of kind `problem`, `people` or `limit` has at least one FACT or ASSUME that bears on it.
 - No row of class `users` or `data` has a model as its source.
 - Every ASSUME has a test that could fail.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 2` exits 0.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 2`, exits 0.

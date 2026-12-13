@@ -30,6 +30,6 @@ If `docs/design/DESIGN.md` exists, set `direction: inherited`, write "The job of
 
 - With `direction: new`: `DESIGN.md` has no empty heading, the Directions table has at least two rows that differ in all three columns, both screenshots of each revised direction exist, and the pick is recorded.
 - Every token is used by a SPEC or a contrast pair, and no SPEC holds a hex colour.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 6` exits 0, which also means every state is cited by a SPEC and every pair meets its contrast ratio.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 6`, exits 0, which also means every state is cited by a SPEC and every pair meets its contrast ratio.
 
 Then hand over to the full lane's size and build steps, as `SKILL.md` describes.

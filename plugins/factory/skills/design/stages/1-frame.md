@@ -28,4 +28,4 @@ One question at a time. Offer the answer you would give from the request and the
 - There is at least one row of each of the kinds `problem`, `people` and `outcome`, and the outcome names where its number or observation comes from.
 - No row names a screen, a component, a colour or a layout.
 - The owner has confirmed the table.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 1` exits 0.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 1`, exits 0.

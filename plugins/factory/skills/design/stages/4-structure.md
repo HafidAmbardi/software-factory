@@ -26,4 +26,4 @@ REQ rows of priority `must` and `should`, and the `repo` facts about flows and s
 - Every flow has at least one step on a path where it goes wrong.
 - Every screen named in a STEP is either in a `repo` fact or new, and each new screen has a DECISION that says why an existing one would not do.
 - The three walkthrough questions have a "yes" at every step.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 4` exits 0, which also means every `must` and `should` is cited by a step.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 4`, exits 0, which also means every `must` and `should` is cited by a step.

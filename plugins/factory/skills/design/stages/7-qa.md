@@ -25,6 +25,6 @@ SPEC rows and the built product. The lane's verify step has passed; accessibilit
 
 - Every state has a screenshot, every screen has its `default` state at every width, and each `Evidence` path exists.
 - No CHECK is `fail` or `not-run`.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 7` exits 0, which also means every SPEC is cited by a CHECK.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 7`, exits 0, which also means every SPEC is cited by a CHECK.
 
 Then hand over to the full lane's review step, as `SKILL.md` describes.

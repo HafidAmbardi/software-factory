@@ -26,6 +26,6 @@ STEP rows and their screens. The content comes from FACT rows and the product's 
 
 - No cell in `Shows` holds placeholder text, an invented person's name or "lorem".
 - Every error state names a next action.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 5` exits 0, which also means every step is cited by a state and every screen accounts for its four required states.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 5`, exits 0, which also means every step is cited by a state and every screen accounts for its four required states.
 
 Then hand over to the full lane's design check step, as `SKILL.md` describes.

@@ -27,4 +27,4 @@ Only decisions go to the owner. A question the evidence answers is not a trade-o
 - Every row of kind `outcome` in the frame is cited by at least one REQ.
 - Every DECISION names a rejected alternative.
 - The owner has agreed to the table.
-- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 3` exits 0.
+- The check in [SKILL.md](../SKILL.md#stages), with `--stage 3`, exits 0.

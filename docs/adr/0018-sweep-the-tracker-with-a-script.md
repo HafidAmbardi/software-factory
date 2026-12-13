@@ -5,7 +5,7 @@ date: 2026-12-14
 
 # Sweep the tracker with a script, and keep strangers' text away from the model
 
-The owner asked that the factory "support scanning whichever repo this project is used on", so that it "can scan issues, comments, PRs, MRs, and handle each accordingly". A sweep does that. It is not a fifth lane and not a new skill: `factory:intake` runs one script and follows a page that is read only then. The script reads the tracker, sorts every author into trusted, untrusted or bot by their permission on the repository, and gives each open item exactly one action. The model gets the result. For an item by a stranger the result holds the number, the dates and the length of the text, and not the text.
+The owner asked that the factory "support scanning whichever repo this project is used on", so that it "can scan issues, comments, PRs, MRs, and handle each accordingly". A sweep does that. It is not a fifth lane and not a new skill: `factory:intake` runs one script and follows a page that is read only then. The script reads the tracker, sorts every author into trusted, untrusted or bot by their permission on the repository, and gives each open item exactly one action. The model gets the result. For an item by a stranger the result holds the number, the age and the length of the text, and not the text.
 
 A label or a comment can be written by anyone who can open an issue. If a model with a shell reads it, the stranger is talking to the shell. So the boundary is the permission, and a program draws it.
 
@@ -20,12 +20,12 @@ A label or a comment can be written by anyone who can open an issue. If a model 
 
 - Writing is off at first. `sweep.writes` goes from `none` to `labels` to `judged`, and the owner raises it after a week of reports that were right.
 - The model judges one thing: whether an issue by a person with write access can be built as it stands. Everything else follows from fields.
-- Every write goes through the script, which reads the item again first and refuses a label outside a fixed list, a mention of an account, an item beyond the limit, and anything that the plan would not do now.
+- Every write goes through the script, which reads the item again first and refuses a label outside a fixed list, a mention of an account, a text that is too long, and anything that the plan would not do now.
 - The state is on the item, in labels and in one comment with a hidden marker. A fresh clone can run a sweep, and no file has to be kept.
 - The Queue lane builds only what the sweep calls `queue`. Before, a `ready-for-agent` label was enough, whoever had set it. An issue by a stranger is now built from the brief that a trusted person wrote under it, never from its own text.
 - Nothing merges, approves, closes or answers a stranger.
-- An issue by a stranger arrives in the report as a number and a link. The owner has to open it. That is the cost of the boundary.
-- GitLab gets the plan and the report. Its part was written from the documentation and tested with recorded answers, and has never run against a real GitLab server.
+- An issue by a stranger arrives in the report as a number. The owner has to open it. That is the cost of the boundary.
+- GitLab gets the plan and the report. Its part was written from the documentation and tested with made-up answers, and has never run against a live GitLab server.
 
 ## Evidence
 

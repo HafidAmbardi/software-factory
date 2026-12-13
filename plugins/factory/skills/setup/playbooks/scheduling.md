@@ -6,7 +6,7 @@ Some factory work should happen without being asked: the audit, the improvement 
 |---|---|---|---|
 | Cloud scheduled task | Anthropic's cloud, on a fresh clone | the repository on GitHub; a Pro, Max, Ultra, Team or Enterprise plan | one hour minimum interval; counts against plan usage; plugins come from the claude.ai account, not from the repository |
 | Desktop scheduled task | this computer | the desktop app open and the machine awake | runs under your local settings and files |
-| GitHub Actions on a cron | a GitHub runner | `anthropics/claude-code-action` and a token from `claude setup-token` stored as `CLAUDE_CODE_OAUTH_TOKEN` | whether a personal subscription may be used for unattended runs is not stated in the documentation; read the terms before relying on it |
+| GitHub Actions on a cron | a GitHub runner | `anthropics/claude-code-action` and a token from `claude setup-token` stored as `CLAUDE_CODE_OAUTH_TOKEN` | counts against plan usage, and the plans' limits assume ordinary, individual use; the token lasts a year and sits in the repository's secrets, so give the job only the permissions it needs |
 | Session-start note | every session | nothing; the factory plugin does it | it only tells you what is overdue; it runs nothing |
 
 Do not run checks on every prompt. A per-prompt check adds delay and cost to every message and finds nothing new between messages. The session-start note gives the same safety net at the cost of one line per session.

@@ -234,6 +234,22 @@ Copies the template tree into the target. `--templates` defaults to the `templat
 - With `--dry-run` the same report is produced and nothing is written.
 - A missing target or templates directory, or a malformed `--var`, exits 2 with an `error` key beside the four empty lists. A write failure exits 1 with `error`.
 
+### `skills/intake/scripts/sweep.py`
+
+`sweep.py plan --repo-dir PATH [--format json|report]`
+`sweep.py label --repo-dir PATH --item N --set LABEL`
+`sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback [--body-file PATH]`
+
+Plans and carries out one sweep of the open issues and pull requests (decision 0018). It decides from fields alone, so that a model reads its output and never the tracker. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists every key, row and rule; this section holds what other parts rely on.
+
+- `plan` never writes. It prints one object with `enabled`, `writes`, `can_write`, `counts`, `notes` and `items`. Each item has a `row` (which rule matched), an `action`, whether that action is `allowed`, and a `reason`. `--format report` prints the same facts as Markdown, led by "Needs you".
+- Actions: `none`, `report`, `queue`, `set-label:<label>` and `judge-readiness`.
+- Trust comes from the host, not from text. An account is trusted when it has write or admin permission or is listed in `sweep.trusted_logins`. A failed lookup means untrusted. An item by an untrusted account or a bot carries `text_chars` in place of its title and body, and a comment is named by its id.
+- `queue` is given only to an issue that carries `ready-for-agent` from a trusted account. `build_from` names the text to build from: `body`, or the id of one comment.
+- `label` and `judge` rebuild the entry of one open item from live data and refuse unless it carries exactly that action and allows it. `sweep.writes`, the switch `AGENTS_ENABLED` and the viewer's permission decide what is allowed. Nothing merges, approves, closes or pushes.
+- `judge` keeps one comment for each issue, edits it in place, and hands the issue to a person after two looks.
+- GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports and refuses every write. That part has run against recorded answers only, never against a live server.
+
 ### `skills/audit/scripts/audit_facts.py`
 
 `audit_facts.py [--repo PATH] [--offline] [--claude-bin PATH]`

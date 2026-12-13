@@ -10,11 +10,12 @@ candidate. The script never writes. Its only network program is `gh`, run as
 `gh api ...` with a 20-second limit. A failed call becomes a string in
 `errors`, the facts it would have given are null, and the script goes on.
 With --offline and no fixtures it makes no call and `errors` says so. Text
-from a candidate's repository is untrusted: the output holds facts, file
-paths and matching lines cut to 160 characters, never a whole file, and no
-star, download or install count. Exit status is 0 whenever the script ran,
-and 2 for a usage error or a --repo or --fixtures that is not a folder.
---today replaces the local date; it exists for tests.
+from other repositories is untrusted. Of a candidate's files the output holds
+shas, sizes and paths, never a line, and a path or folder name that is not
+made of letters, digits and `._/-` is null. It holds no star, download or
+install count. Exit status is 0 whenever the script ran, and 2 for a usage
+error or a --repo or --fixtures that is not a folder. --today replaces the
+local date; it exists for tests.
 
 --fixtures DIR answers every call from a file instead of `gh`, with or
 without --offline. The file for a call is DIR/<name>.json, where <name> is
@@ -24,8 +25,7 @@ call would return. The call `repos/acme/tool/git/trees/<sha>?recursive=1` is
 answered from `repos_acme_tool_git_trees_<sha>_recursive_1.json`. A file
 that is missing or not JSON is a failed call, and its error names the file.
 A sha in an answer must be 40 lower-case hexadecimal characters, as GitHub
-gives it: a commit answer without one is a failed call, and a file whose
-blob sha is not one is not read.
+gives it. An answer without one is a failed call.
 
 Settings come from the `scout` block of .factory/config.json: enabled (true),
 max_looked_at (5), max_proposals (1), min_age_days (90), recheck_days (180).
@@ -47,18 +47,21 @@ to_look_at, skipped, errors.
   with line, section, date, candidate, job, verdict, look_again, condition
   and why.
 - feeds.official_marketplace: .claude-plugin/marketplace.json of
-  anthropics/claude-plugins-official now, against the last commit to it on or
-  before the last audit date, or 30 days before today when there is no
-  audit. Keys: old_sha, new_sha, added, removed (names), renamed ({from, to}
-  for each new entry of the top-level `renames` map) and pins_moved (a
-  count). A renamed plugin is neither added nor removed. An added plugin has
-  name, description (cut to 200 characters), hosted_here (true when its
-  source is a folder of that repository), repo (OWNER/REPO when its source
-  names a GitHub repository), sha (the commit that source pins) and path
-  (its folder). repo, sha and path are null when the source does not give
-  them in that form.
+  anthropics/claude-plugins-official now, against the last commit to it up to
+  <start>: 00:00 UTC on the day before the last audit's date, so that nothing
+  from that date is lost, or 30 days before today when there is no audit.
+  Keys: old_sha, new_sha, added, removed (names), renamed ({from, to} for
+  each new entry of the top-level `renames` map) and pins_moved (a count). A
+  renamed plugin is neither added nor removed. An added plugin has name,
+  description (cut to 200 characters), hosted_here (true when its source is a
+  folder of that repository), repo (OWNER/REPO when its source names a GitHub
+  repository), sha (the commit that source pins) and path (its folder). repo,
+  sha and path are null when the source does not give them in that form. For a
+  plugin hosted here repo is that repository and sha is new_sha.
 - feeds.anthropic_skills: added and removed, the folders under skills/ of
-  anthropics/skills that came or went between the same two moments.
+  anthropics/skills that came or went between the same two moments. An added
+  one has name and the description in its SKILL.md, cut to 200 characters, or
+  null when there is none or the call for it fails.
 - owners: {job, owner, repo, doubts} for each job of each upstream in
   toolbox.json that names a GitHub repository. doubts holds any of
   `archived`, `no push in 90 days` and `no licence detected`. A licence file
@@ -67,65 +70,71 @@ to_look_at, skipped, errors.
   listed once at its `pinned_sha`, and a licence file in one of them removes
   `no licence detected`. That doubt stays when a listing fails, and when the
   entry has no `paths` or no `pinned_sha`.
-- to_look_at: {source, candidate, job} for the due watchlist entries, then
-  the plugins added to the marketplace (`<name>@claude-plugins-official`),
-  then the folders added to anthropics/skills (`anthropics/skills
-  skills/<name>`), cut to max_looked_at. skipped counts what the cut dropped.
+- to_look_at: the first max_looked_at entries of watchlist.due. skipped counts
+  the others, which stay due. What feeds lists as added is never cut.
 - With scout.enabled false no call is made, to_look_at is empty and errors
   says the scout is switched off.
 Calls. For each feed, with <path> .claude-plugin/marketplace.json or skills:
-repos/<slug>/commits?path=<path>&until=<date>T23:59:59Z&per_page=1, the same
-without `&until=<date>T23:59:59Z`, and when the two commits differ
+repos/<slug>/commits?path=<path>&until=<start>&per_page=1, the same without
+`&until=<start>`, and when the two commits differ
 repos/<slug>/contents/<path>?ref=<sha> for each of them (the marketplace
-file with the raw media type). Then repos/<slug> once for each upstream
-repository, followed, when GitHub detects no licence there, by
+file with the raw media type), then the SKILL.md of each added folder in the
+same way. Then repos/<slug> once for each upstream repository, followed, when
+GitHub detects no licence there, by
 repos/<slug>/contents/<path>?ref=<pinned_sha> for each of the entry's paths.
 
-One candidate. Keys: candidate, repo, sha, path, today, repository, account,
-activity, inventory, licence_file, hits, hits_skipped, files_read,
-files_not_read, checks, errors. Of the settings only min_age_days counts
-here.
+One candidate. Keys: candidate, repo, moved_to, sha, path, today, repository,
+account, activity, file_count, truncated, licence_file, opaque, to_read,
+leads, checks, errors. Of the settings only min_age_days counts here.
+- moved_to: the OWNER/REPO that GitHub answers with when it is not the one
+  asked for, else null.
 - sha: the commit looked at, in full: the given one, else the head of the
   default branch.
 - repository: created_at, pushed_at, age_days, archived, fork, parent,
   licence, owner_type. account: created_at and age_days of its owner.
 - activity.commits_on_path_90_days: counted among the newest 100 commits to
   --path on the default branch, so 100 means 100 or more.
-- inventory: files (a count), truncated, and a {count, paths} list, paths cut
-  to 50, for each of manifests (.claude-plugin/plugin.json and
-  marketplace.json), hooks (hooks/hooks.json), mcp (.mcp.json), bin (files
-  under a bin/ folder), scripts (.sh .py .js .mjs .ts .ps1 .rb), binaries
-  (.exe .dll .so .dylib .jar .zip .gz .tgz .whl .pyc .node .wasm), packages
-  (package.json, requirements.txt, pyproject.toml, setup.py) and skills
-  (SKILL.md). Only files under --path count.
-- licence_file: the path of the nearest licence file in the folder of --path
-  or in a folder above it (at the root when no --path is given), or null. It
-  comes from the same tree and is not read.
-- hits: {file, line, pattern, text}, at most 50; hits_skipped counts the
-  rest. At most 40 files are read, in the order hooks, mcp, bin, skills,
-  scripts, and none over 200,000 bytes. files_read and files_not_read are
-  {count, paths} lists like those of the inventory. The patterns are
-  pipe_to_shell (curl or wget on a line that pipes into sh, bash, zsh or
-  python, or that one of the four runs as `$(...)` or `<(...)`),
-  unpinned_runner (npx, uvx or pipx run with no `@<digit>` or `==<digit>`
-  after it), package_install (pip install or npm install of a named
-  package), git_clone, and url_in_config (an http or https URL in a hooks
-  file or .mcp.json).
-- checks: pass, fail or unknown for original (fails for a fork), age (fails
-  when the repository is younger than min_age_days or its owner's account
-  younger than 365 days), licence (fails when GitHub detects none and there
-  is no licence_file; unknown when GitHub cannot name the one it found, and
-  when it detects none but there is a licence_file for someone to read),
-  maintained (fails when archived or without a commit on the path in 90
-  days), no_opaque_code (fails when binaries is not empty) and
-  nothing_fetched_at_run_time (fails on any hit). A check that does not fail
-  is unknown when a fact it needs is missing. A truncated tree is such a
-  missing fact for the last two, and for licence when GitHub detects none. A
-  file that was not read is one for the last.
-Calls: repos/<slug>, repos/<slug>/commits/<SHA or HEAD>, users/<owner>,
+- file_count: the files under --path, links and submodules included. No file
+  there is a failed call. truncated: GitHub cut the list of files short, which
+  is a line in errors too.
+- A file in the next three is {sha, size, kind, path, path_withheld}. sha
+  names its content. kind is file, executable, link or submodule; for a
+  submodule sha is a commit of another repository and size is null.
+  path_withheld is true when the characters of the path made path null.
+- licence_file: the nearest licence file in the folder of --path or in a
+  folder above it (at the root when no --path is given), or null.
+- to_read: {count, files}, every file under --path that is not known to be
+  inert, in the order of their paths, cut to 100. Inert is a plain file that
+  is an image, a font or a licence text (INERT_PATH).
+- opaque: in the same form, the files of to_read with the suffix of an
+  archive, a bundle or a binary (OPAQUE_SUFFIXES), and the searched
+  executables that hold a NUL byte.
+- leads: {files_searched, count, found}: places to start reading, each
+  {sha, line, pattern}, cut to 50. A lead is no verdict, and neither is the
+  lack of one. Searched are the first 40 files of to_read that are not a link,
+  a submodule, opaque by suffix or over 200,000 bytes. LEAD_PATTERNS has the
+  patterns, and http_address counts in .md files only. leads is null when the
+  call for one of the files fails.
+- checks: pass, fail, unknown when a fact is missing, or read when no fact
+  settles the answer and the agent has to read the files first.
+  original: fail for a fork, and for a commit that is not on the default
+  branch; otherwise read.
+  age: fail when the repository is younger than min_age_days or its owner's
+  account younger than 365 days.
+  licence: pass when GitHub names one of PERMISSIVE_LICENCES and licence_file
+  has the content GitHub read for it, which is that of the default branch;
+  fail when GitHub names none and there is no licence_file; otherwise unknown.
+  maintained: fail when archived or without a commit on the path in 90 days.
+  no_opaque_code: fail when opaque is not empty; otherwise read.
+  nothing_fetched_at_run_time: always read.
+  After a truncated tree, licence and a no_opaque_code that does not fail
+  are unknown.
+Calls: repos/<slug>, repos/<slug>/license when GitHub names a licence,
+repos/<slug>/commits/<SHA or HEAD>, repos/<slug>/compare/HEAD...<sha>,
+users/<owner>,
 repos/<slug>/commits?path=<SUBDIR>&per_page=100 (without `path=<SUBDIR>&`
 when no --path is given), repos/<slug>/git/trees/<sha>?recursive=1, and
-repos/<slug>/git/blobs/<sha> for each file read.
+repos/<slug>/git/blobs/<sha> for each file searched.
 """
 from __future__ import annotations
 
@@ -136,7 +145,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -155,7 +164,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "recheck_days": 180,
 }
 MARKETPLACE_REPO = "anthropics/claude-plugins-official"
-MARKETPLACE_NAME = "claude-plugins-official"
 MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
 SKILLS_REPO = "anthropics/skills"
 SKILLS_FOLDER = "skills"
@@ -164,11 +172,10 @@ NO_AUDIT_LOOKBACK_DAYS = 30
 QUIET_DAYS = 90
 MIN_ACCOUNT_AGE_DAYS = 365
 DESCRIPTION_LIMIT = 200
-PATH_LIST_LIMIT = 50
-READ_LIMIT = 40
-READ_BYTES_LIMIT = 200000
-HIT_LIMIT = 50
-HIT_TEXT_LIMIT = 160
+FILE_LIST_LIMIT = 100
+SEARCH_LIMIT = 40
+SEARCH_BYTES_LIMIT = 200000
+LEAD_LIMIT = 50
 COMMITS_PAGE = 100
 OFFLINE_NOTE = "offline: no call was made, so every fact that needs one is null"
 SWITCHED_OFF_NOTE = "the scout is switched off (scout.enabled is false): no call was made"
@@ -178,37 +185,29 @@ OWNER_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 GIVEN_SHA = re.compile(r"[0-9A-Fa-f]{7,40}\Z")
 FULL_SHA = re.compile(r"[0-9a-f]{40}\Z")
 GITHUB_PREFIXES = ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
+PLAIN_PATH = re.compile(r"[A-Za-z0-9._/-]+\Z")
 LOOK_AGAIN = re.compile(r"(\d{4}-\d{2}-\d{2})(?:\s*,\s*or when\s+(\S.*))?\Z")
 
-INVENTORY_KINDS = ("manifests", "hooks", "mcp", "bin", "scripts", "binaries", "packages", "skills")
-READ_ORDER = ("hooks", "mcp", "bin", "skills", "scripts")
-CONFIG_KINDS = ("hooks", "mcp")
-MANIFEST_NAMES = ("plugin.json", "marketplace.json")
-SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".mjs", ".ts", ".ps1", ".rb")
-BINARY_SUFFIXES = (".exe", ".dll", ".so", ".dylib", ".jar", ".zip", ".gz", ".tgz", ".whl", ".pyc", ".node", ".wasm")
-PACKAGE_FILES = ("package.json", "requirements.txt", "pyproject.toml", "setup.py")
+PERMISSIVE_LICENCES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0")
 LICENCE_NAMES = ("LICENSE", "LICENCE", "COPYING")
-
-BETWEEN_WORDS = r"(?:\s+|[\"'],\s*[\"'])"
-DOWNLOADER = r"(?:curl|wget)(?![\w-])"
-SHELL = r"(?:sh|bash|zsh|python[0-9.]*)(?![\w-])"
-DOWNLOAD = re.compile(r"(?<![\w.-])" + DOWNLOADER)
-PIPE_INTO_SHELL = re.compile(r"(?<!\|)\|(?!\|)\s*(?:sudo\s+(?:-\S+\s+)*)?(?:[\w./-]{0,40}/)?" + SHELL)
-SHELL_RUNS_DOWNLOAD = re.compile(
-    r"(?<![\w.-])%s(?:\s+-[\w-]*)*\s*(?:[\"']\s*)?(?:\$\(|<\()\s*%s" % (SHELL, DOWNLOADER)
+FILE_FACTS = ("file_count", "truncated", "licence_file", "opaque", "to_read", "leads")
+KIND_BY_MODE = {"100755": "executable", "120000": "link", "160000": "submodule"}
+INERT_PATH = re.compile(
+    r"(?:.*/)?(?:[^/]*\.(?:png|jpe?g|gif|webp|ico|ttf|otf|woff2?)|(?:licen[sc]e|copying)(?:\.(?:md|txt))?)",
+    re.IGNORECASE,
 )
-RUNNER = re.compile(r"(?<![\w.-])(?:npx|uvx|pipx%srun)(?![\w-])([^;&|`]*)" % BETWEEN_WORDS)
-PINNED = re.compile(r"\S(?:@|==)\d")
-INSTALL = re.compile(
-    r"(?<![\w.-])(?:pip[0-9.]*%sinstall|npm%s(?:install|i|add))(?![\w-])([^;&|`]*)" % (BETWEEN_WORDS, BETWEEN_WORDS)
+OPAQUE_SUFFIXES = (
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
+    ".whl", ".jar", ".mcpb", ".dxt", ".skill", ".vsix", ".asar",
+    ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".pyc", ".bin",
 )
-VALUE_FLAGS = frozenset((
-    "-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target",
-    "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--prefix", "--registry",
-))
-WORD_EDGES = "\"'`,[](){}"
-GIT_CLONE = re.compile(r"(?<![\w.-])git%sclone(?![\w-])" % BETWEEN_WORDS)
-URL = re.compile(r"https?://")
+LEAD_PATTERNS = (
+    ("downloader", re.compile(r"\b(?:curl|wget)\b")),
+    ("package_runner", re.compile(r"\b(?:npx|bunx|uvx|pipx|dlx)\b")),
+    ("package_install", re.compile(r"\b(?:pip3?|npm|pnpm|yarn|bun|brew)\W+(?:install|add|i)\b")),
+    ("git_clone", re.compile(r"\bgit\W+clone\b")),
+    ("http_address", re.compile(r"https?://")),
+)
 
 Ask = Callable[..., Any]
 
@@ -278,8 +277,8 @@ def clean_subdir(value: Optional[str]) -> Optional[str]:
     return "/".join(part for part in value.split("/") if part not in ("", ".")) or None
 
 
-def cut_list(paths: List[str]) -> Dict[str, Any]:
-    return {"count": len(paths), "paths": paths[:PATH_LIST_LIMIT]}
+def plain_path(value: Optional[str]) -> Optional[str]:
+    return value if value is not None and PLAIN_PATH.match(value) else None
 
 
 def fits(value: Any, default: Any) -> bool:
@@ -342,9 +341,10 @@ def read_watchlist(repo: Path, today: dt.date) -> Dict[str, Any]:
     return {"path": WATCHLIST_FILE, "entries": len(entries), "due": due, "errors": errors}
 
 
-def old_moment(last_audit: Optional[str], today: dt.date) -> str:
-    day = last_audit or (today - dt.timedelta(days=NO_AUDIT_LOOKBACK_DAYS)).isoformat()
-    return day + "T23:59:59Z"
+def window_start(last_audit: Optional[str], today: dt.date) -> str:
+    audited = audit_facts.parse_date(last_audit)
+    day = audited - dt.timedelta(days=1) if audited else today - dt.timedelta(days=NO_AUDIT_LOOKBACK_DAYS)
+    return day.isoformat() + "T00:00:00Z"
 
 
 def last_commit(ask: Ask, slug: str, path: str, until: Optional[str]) -> Optional[str]:
@@ -386,17 +386,19 @@ def github_slug(source: Any) -> Optional[str]:
     return name if REPO_SLUG.match(name) else None
 
 
-def added_plugin(entry: Dict[str, Any]) -> Dict[str, Any]:
+def added_plugin(entry: Dict[str, Any], marketplace_sha: Optional[str]) -> Dict[str, Any]:
     source = entry.get("source")
+    hosted_here = isinstance(source, str)
+    folder = clean_subdir(source if isinstance(source, str) else field(source, str, "path"))
     description = field(entry, str, "description")
-    sha = audit_facts.plugin_sha(entry) if isinstance(source, dict) else None
+    sha = marketplace_sha if hosted_here else audit_facts.plugin_sha(entry)
     return {
         "name": entry["name"],
         "description": description[:DESCRIPTION_LIMIT] if description is not None else None,
-        "hosted_here": isinstance(source, str),
-        "repo": github_slug(source),
+        "hosted_here": hosted_here,
+        "repo": MARKETPLACE_REPO if hosted_here else github_slug(source),
         "sha": sha if sha is not None and GIVEN_SHA.match(sha) else None,
-        "path": clean_subdir(source if isinstance(source, str) else field(source, str, "path")),
+        "path": plain_path(folder),
     }
 
 
@@ -424,7 +426,7 @@ def marketplace_feed(ask: Ask, until: str) -> Dict[str, Any]:
     }
     carried_over = {target for source, target in renames.items() if source in old_plugins}
     feed["added"] = [
-        added_plugin(new_plugins[name]) for name in sorted(new_plugins)
+        added_plugin(new_plugins[name], new_sha) for name in sorted(new_plugins)
         if name not in old_plugins and name not in carried_over
     ]
     feed["removed"] = sorted(name for name in old_plugins if name not in new_plugins and renames.get(name) is None)
@@ -449,14 +451,38 @@ def folders_at(ask: Ask, sha: Optional[str]) -> Set[str]:
     }
 
 
-def skills_feed(ask: Ask, until: str) -> Dict[str, Any]:
+def file_content(ask: Ask, endpoint: str) -> bytes:
+    answer = answer_of(ask, endpoint, dict)
+    try:
+        if answer.get("encoding") == "base64":
+            return base64.b64decode(answer.get("content"))
+    except (TypeError, ValueError):
+        pass
+    raise CallFailed("unexpected answer from %s" % endpoint)
+
+
+def skill_description(ask: Ask, folder: str, sha: str) -> Optional[str]:
+    skill = "%s/%s/SKILL.md" % (SKILLS_FOLDER, quote(folder, errors="surrogatepass"))
+    content = file_content(ask, "repos/%s/contents/%s?ref=%s" % (SKILLS_REPO, skill, sha))
+    front_matter = audit_facts.split_front_matter(content.decode("utf-8", errors="replace"))[0]
+    return front_matter.get("description", "")[:DESCRIPTION_LIMIT] or None
+
+
+def skills_feed(ask: Ask, until: str, errors: List[str]) -> Dict[str, Any]:
     old_sha = last_commit(ask, SKILLS_REPO, SKILLS_FOLDER, until)
     new_sha = last_commit(ask, SKILLS_REPO, SKILLS_FOLDER, None)
     if old_sha == new_sha:
         return {"added": [], "removed": []}
     old = folders_at(ask, old_sha)
     new = folders_at(ask, new_sha)
-    return {"added": sorted(new - old), "removed": sorted(old - new)}
+    added = [
+        {
+            "name": plain_path(name),
+            "description": attempt(errors, "anthropic_skills", skill_description, ask, name, new_sha),
+        }
+        for name in sorted(new - old)
+    ]
+    return {"added": added, "removed": [plain_path(name) for name in sorted(old - new)]}
 
 
 def job_ids(tool: Dict[str, Any]) -> List[str]:
@@ -530,17 +556,6 @@ def owner_rows(tools: List[Dict[str, Any]], doubts: List[Optional[List[str]]]) -
     ]
 
 
-def look_list(due: List[Dict[str, Any]], feeds: Dict[str, Any]) -> List[Dict[str, Any]]:
-    items = [{"source": "watchlist", "candidate": entry["candidate"], "job": entry["job"]} for entry in due]
-    for plugin in field(feeds, list, "official_marketplace", "added") or []:
-        candidate = "%s@%s" % (plugin["name"], MARKETPLACE_NAME)
-        items.append({"source": "official_marketplace", "candidate": candidate, "job": None})
-    for name in field(feeds, list, "anthropic_skills", "added") or []:
-        candidate = "%s %s/%s" % (SKILLS_REPO, SKILLS_FOLDER, name)
-        items.append({"source": "anthropic_skills", "candidate": candidate, "job": None})
-    return items
-
-
 def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str, Any]:
     errors: List[str] = []
     settings = scout_settings(repo)
@@ -550,19 +565,17 @@ def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str,
     tools = upstreams_on_github(repo, errors)
     doubts: List[Optional[List[str]]] = [None for _ in tools]
     feeds: Dict[str, Any] = {"official_marketplace": None, "anthropic_skills": None}
-    items: List[Dict[str, Any]] = []
     if not settings["enabled"]:
         errors.append(SWITCHED_OFF_NOTE)
+    elif ask is None:
+        errors.append(OFFLINE_NOTE)
     else:
-        if ask is None:
-            errors.append(OFFLINE_NOTE)
-        else:
-            until = old_moment(last, today)
-            feeds["official_marketplace"] = attempt(errors, "official_marketplace", marketplace_feed, ask, until)
-            feeds["anthropic_skills"] = attempt(errors, "anthropic_skills", skills_feed, ask, until)
-            doubts = owner_doubts(tools, ask, today, errors)
-        items = look_list(watchlist["due"], feeds)
-    shown = items[:settings["max_looked_at"]]
+        start = window_start(last, today)
+        feeds["official_marketplace"] = attempt(errors, "official_marketplace", marketplace_feed, ask, start)
+        feeds["anthropic_skills"] = attempt(errors, "anthropic_skills", skills_feed, ask, start, errors)
+        doubts = owner_doubts(tools, ask, today, errors)
+    due = watchlist["due"] if settings["enabled"] else []
+    shown = due[:settings["max_looked_at"]]
     return {
         "today": today.isoformat(),
         "last_audit": last,
@@ -571,7 +584,7 @@ def what_to_look_at(repo: Path, ask: Optional[Ask], today: dt.date) -> Dict[str,
         "feeds": feeds,
         "owners": owner_rows(tools, doubts),
         "to_look_at": shown,
-        "skipped": len(items) - len(shown),
+        "skipped": len(due) - len(shown),
         "errors": errors,
     }
 
@@ -591,180 +604,104 @@ def recent_commits(ask: Ask, slug: str, subdir: Optional[str], today: dt.date) -
     return sum(1 for age in ages if age is not None and age <= QUIET_DAYS)
 
 
-def tree_blobs(ask: Ask, slug: str, sha: str) -> Tuple[Dict[str, Dict[str, Any]], bool]:
+def off_default_branch(ask: Ask, slug: str, sha: str) -> bool:
+    endpoint = "repos/%s/compare/HEAD...%s" % (slug, sha)
+    status = field(answer_of(ask, endpoint, dict), str, "status")
+    if status is None:
+        raise CallFailed("unexpected answer from %s" % endpoint)
+    return status not in ("behind", "identical")
+
+
+def files_at(ask: Ask, slug: str, sha: str) -> Tuple[List[Dict[str, Any]], bool]:
     endpoint = "repos/%s/git/trees/%s?recursive=1" % (slug, sha)
     tree = answer_of(ask, endpoint, dict)
-    entries = field(tree, list, "tree")
-    if entries is None:
+    files = [entry for entry in field(tree, list, "tree") or [] if field(entry, str, "type") != "tree"]
+    if not all(field(entry, str, "path") and FULL_SHA.match(field(entry, str, "sha") or "") for entry in files):
         raise CallFailed("unexpected answer from %s" % endpoint)
-    blobs = {
-        entry["path"]: entry for entry in entries
-        if field(entry, str, "type") == "blob" and field(entry, str, "path") is not None
+    return sorted(files, key=lambda entry: entry["path"]), tree.get("truncated") is True
+
+
+def kind_of(entry: Dict[str, Any]) -> str:
+    return KIND_BY_MODE.get(field(entry, str, "mode") or "", "file")
+
+
+def is_inert(entry: Dict[str, Any]) -> bool:
+    return kind_of(entry) == "file" and INERT_PATH.fullmatch(entry["path"]) is not None
+
+
+def has_opaque_suffix(entry: Dict[str, Any]) -> bool:
+    return entry["path"].lower().endswith(OPAQUE_SUFFIXES)
+
+
+def is_searchable(entry: Dict[str, Any]) -> bool:
+    small = (field(entry, int, "size") or 0) <= SEARCH_BYTES_LIMIT
+    return small and kind_of(entry) in ("file", "executable") and not has_opaque_suffix(entry)
+
+
+def described(entry: Dict[str, Any]) -> Dict[str, Any]:
+    path = plain_path(entry["path"])
+    return {
+        "sha": entry["sha"],
+        "size": field(entry, int, "size"),
+        "kind": kind_of(entry),
+        "path": path,
+        "path_withheld": path is None,
     }
-    return blobs, tree.get("truncated") is True
 
 
-def licence_file_for(paths: List[str], subdir: Optional[str]) -> Optional[str]:
+def cut_list(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {"count": len(entries), "files": [described(entry) for entry in entries[:FILE_LIST_LIMIT]]}
+
+
+def nearest_licence_file(files: List[Dict[str, Any]], subdir: Optional[str]) -> Optional[Dict[str, Any]]:
     here = "%s/" % subdir if subdir else ""
+    found = []
+    for entry in files:
+        folder, slash, name = entry["path"].rpartition("/")
+        if is_licence_name(name) and here.startswith(folder + slash):
+            found.append(entry)
+    return min(found, key=lambda entry: (-entry["path"].count("/"), entry["path"]), default=None)
+
+
+def leads_in(contents: List[Tuple[Dict[str, Any], bytes]]) -> Dict[str, Any]:
+    texts = [(entry, content.decode("utf-8", errors="replace").split("\n")) for entry, content in contents]
     found = [
-        path for path in paths
-        if here.startswith(path[:path.rfind("/") + 1]) and is_licence_name(path[path.rfind("/") + 1:])
+        {"sha": entry["sha"], "line": number, "pattern": name}
+        for name, pattern in LEAD_PATTERNS
+        for entry, lines in texts
+        if name != "http_address" or entry["path"].lower().endswith(".md")
+        for number, line in enumerate(lines, start=1)
+        if pattern.search(line)
     ]
-    return min(found, key=lambda path: (-path.count("/"), path), default=None)
+    return {"files_searched": len(contents), "count": len(found), "found": found[:LEAD_LIMIT]}
 
 
-def kinds_of(path: str) -> List[str]:
-    folders = path.split("/")
-    name = folders.pop()
-    folder = folders[-1] if folders else ""
-    lowered = name.lower()
-    kinds = {
-        "manifests": folder == ".claude-plugin" and name in MANIFEST_NAMES,
-        "hooks": folder == "hooks" and name == "hooks.json",
-        "mcp": name == ".mcp.json",
-        "bin": "bin" in folders,
-        "scripts": lowered.endswith(SCRIPT_SUFFIXES),
-        "binaries": lowered.endswith(BINARY_SUFFIXES),
-        "packages": name in PACKAGE_FILES,
-        "skills": name == "SKILL.md",
-    }
-    return [kind for kind in INVENTORY_KINDS if kinds[kind]]
-
-
-def paths_by_kind(paths: List[str]) -> Dict[str, List[str]]:
-    found: Dict[str, List[str]] = {kind: [] for kind in INVENTORY_KINDS}
-    for path in sorted(paths):
-        for kind in kinds_of(path):
-            found[kind].append(path)
-    return found
-
-
-def pipes_download_to_shell(line: str) -> bool:
-    download = DOWNLOAD.search(line)
-    if download and PIPE_INTO_SHELL.search(line, download.end()):
-        return True
-    return SHELL_RUNS_DOWNLOAD.search(line) is not None
-
-
-def runs_unpinned(line: str) -> bool:
-    return any(not PINNED.search(match.group(1)) for match in RUNNER.finditer(line))
-
-
-def names_a_package(arguments: str) -> bool:
-    value_expected = False
-    for word in (word.strip(WORD_EDGES) for word in arguments.split()):
-        if not word:
-            continue
-        if value_expected:
-            value_expected = False
-        elif word in VALUE_FLAGS:
-            value_expected = True
-        elif not word.startswith(("-", ".", "/", "~")):
-            return True
-    return False
-
-
-def installs_named_package(line: str) -> bool:
-    return any(names_a_package(match.group(1)) for match in INSTALL.finditer(line))
-
-
-def clones(line: str) -> bool:
-    return GIT_CLONE.search(line) is not None
-
-
-FETCH_PATTERNS: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
-    ("pipe_to_shell", pipes_download_to_shell),
-    ("unpinned_runner", runs_unpinned),
-    ("package_install", installs_named_package),
-    ("git_clone", clones),
-)
-
-
-def patterns_in(line: str, in_config: bool) -> List[str]:
-    names = [name for name, found in FETCH_PATTERNS if found(line)]
-    if in_config and URL.search(line):
-        names.append("url_in_config")
-    return names
-
-
-def hits_in(path: str, text: str, in_config: bool) -> Iterator[Dict[str, Any]]:
-    for number, line in enumerate(text.split("\n"), start=1):
-        for pattern in patterns_in(line, in_config):
-            yield {"file": path, "line": number, "pattern": pattern, "text": line.strip()[:HIT_TEXT_LIMIT]}
-
-
-def blob_text(ask: Ask, slug: str, sha: Any) -> str:
-    if not isinstance(sha, str) or not FULL_SHA.match(sha):
-        raise CallFailed("the tree names no blob for it")
-    endpoint = "repos/%s/git/blobs/%s" % (slug, sha)
-    blob = answer_of(ask, endpoint, dict)
-    content = field(blob, str, "content")
-    if content is None:
-        raise CallFailed("unexpected answer from %s" % endpoint)
-    if blob.get("encoding") != "base64":
-        return content
-    try:
-        return base64.b64decode(content).decode("utf-8", errors="replace")
-    except ValueError as exc:
-        raise CallFailed("unexpected answer from %s" % endpoint) from exc
-
-
-def search_files(
-    ask: Ask,
-    slug: str,
-    blobs: Dict[str, Dict[str, Any]],
-    found: Dict[str, List[str]],
-    errors: List[str],
-) -> Dict[str, Any]:
-    order = list(dict.fromkeys(path for kind in READ_ORDER for path in found[kind]))
-    config = {path for kind in CONFIG_KINDS for path in found[kind]}
-    read: List[str] = []
-    not_read: List[str] = []
-    hits: List[Dict[str, Any]] = []
-    calls = 0
-    skipped = 0
-    for path in order:
-        size = blobs[path].get("size")
-        if calls >= READ_LIMIT or (isinstance(size, int) and size > READ_BYTES_LIMIT):
-            not_read.append(path)
-            continue
-        calls += 1
-        text = attempt(errors, "file %s" % path, blob_text, ask, slug, blobs[path].get("sha"))
-        if text is None:
-            not_read.append(path)
-            continue
-        read.append(path)
-        for hit in hits_in(path, text, path in config):
-            if len(hits) < HIT_LIMIT:
-                hits.append(hit)
-            else:
-                skipped += 1
-    return {"hits": hits, "hits_skipped": skipped, "files_read": cut_list(read), "files_not_read": cut_list(not_read)}
+def search_files(ask: Ask, slug: str, files: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    contents = [(entry, file_content(ask, "repos/%s/git/blobs/%s" % (slug, entry["sha"]))) for entry in files]
+    return [entry for entry, content in contents if b"\0" in content], leads_in(contents)
 
 
 def file_facts(ask: Ask, slug: str, sha: str, subdir: Optional[str], errors: List[str]) -> Dict[str, Any]:
-    tree, truncated = tree_blobs(ask, slug, sha)
-    scope = [subdir] if subdir else []
-    blobs = {path: entry for path, entry in tree.items() if audit_facts.within_paths(path, scope)}
-    if subdir and not blobs:
-        errors.append("inventory: no file under %s" % subdir)
-    found = paths_by_kind(list(blobs))
-    lists = {kind: cut_list(found[kind]) for kind in INVENTORY_KINDS}
+    tree, truncated = files_at(ask, slug, sha)
+    used = [entry for entry in tree if audit_facts.within_paths(entry["path"], [subdir] if subdir else [])]
+    if not used:
+        raise CallFailed("there is no file in the place to look at")
+    if truncated:
+        errors.append("files: GitHub cut the list of files short")
+    to_read = [entry for entry in used if not is_inert(entry)]
+    searched = [entry for entry in to_read if is_searchable(entry)][:SEARCH_LIMIT]
+    with_nul, leads = attempt(errors, "leads", search_files, ask, slug, searched) or ([], None)
+    licence_file = nearest_licence_file(tree, subdir)
     return {
-        "inventory": {"files": len(blobs), "truncated": truncated, **lists},
-        "licence_file": licence_file_for(list(tree), subdir),
-        **search_files(ask, slug, blobs, found, errors),
-    }
-
-
-def unknown_file_facts() -> Dict[str, Any]:
-    return {
-        "inventory": {"files": None, "truncated": None, **{kind: None for kind in INVENTORY_KINDS}},
-        "licence_file": None,
-        "hits": None,
-        "hits_skipped": None,
-        "files_read": None,
-        "files_not_read": None,
+        "file_count": len(used),
+        "truncated": truncated,
+        "licence_file": described(licence_file) if licence_file else None,
+        "opaque": cut_list([
+            entry for entry in to_read
+            if has_opaque_suffix(entry) or (entry in with_nul and kind_of(entry) == "executable")
+        ]),
+        "to_read": cut_list(to_read),
+        "leads": leads,
     }
 
 
@@ -786,10 +723,15 @@ def owner_login(info: Optional[Dict[str, Any]], slug: str) -> str:
     return login if login is not None and OWNER_LOGIN.match(login) else slug.split("/")[0]
 
 
-def verdict(fails: Optional[bool]) -> str:
+def moved_to(info: Optional[Dict[str, Any]], slug: str) -> Optional[str]:
+    name = field(info, str, "full_name")
+    return name if name is not None and name.lower() != slug.lower() else None
+
+
+def verdict(fails: Optional[bool], otherwise: str = "pass") -> str:
     if fails is None:
         return "unknown"
-    return "fail" if fails else "pass"
+    return "fail" if fails else otherwise
 
 
 def any_fails(*facts: Optional[bool]) -> Optional[bool]:
@@ -802,32 +744,21 @@ def below(value: Optional[int], limit: int) -> Optional[bool]:
     return None if value is None else value < limit
 
 
-def unknown_when(doubtful: bool) -> Optional[bool]:
-    return None if doubtful else False
-
-
-def licence_fails(info: Optional[Dict[str, Any]], files: Dict[str, Any]) -> Optional[bool]:
-    if info is None:
+def licence_fails(
+    info: Optional[Dict[str, Any]], files: Dict[str, Any], named_file: Optional[Dict[str, Any]]
+) -> Optional[bool]:
+    if info is None or files["truncated"] is not False:
         return None
-    if info.get("license") is not None:
-        return unknown_when(field(info, str, "license", "spdx_id") in (None, "NOASSERTION"))
-    inventory = files["inventory"]
-    whole_tree = inventory["files"] is not None and not inventory["truncated"]
-    return True if whole_tree and files["licence_file"] is None else None
+    nearest = files["licence_file"]
+    if info.get("license") is None:
+        return True if nearest is None else None
+    same_text = nearest is not None and nearest["sha"] == field(named_file, str, "sha")
+    return False if same_text and field(info, str, "license", "spdx_id") in PERMISSIVE_LICENCES else None
 
 
-def opaque_code(files: Dict[str, Any]) -> Optional[bool]:
-    inventory = files["inventory"]
-    if inventory["files"] is None:
-        return None
-    return any_fails(inventory["binaries"]["count"] > 0, unknown_when(inventory["truncated"]))
-
-
-def fetches_at_run_time(files: Dict[str, Any]) -> Optional[bool]:
-    if files["hits"] is None:
-        return None
-    unsearched = files["inventory"]["truncated"] or files["files_not_read"]["count"] > 0
-    return any_fails(bool(files["hits"]), unknown_when(unsearched))
+def has_opaque_code(files: Dict[str, Any]) -> Optional[bool]:
+    all_known = files["truncated"] is False and files["leads"] is not None
+    return any_fails(bool(field(files, int, "opaque", "count")), False if all_known else None)
 
 
 def candidate_facts(
@@ -841,7 +772,9 @@ def candidate_facts(
 ) -> Dict[str, Any]:
     errors: List[str] = []
     info: Optional[Dict[str, Any]] = None
+    named_file: Optional[Dict[str, Any]] = None
     sha: Optional[str] = None
+    off_branch: Optional[bool] = None
     account: Optional[Dict[str, Any]] = None
     commits: Optional[int] = None
     files: Optional[Dict[str, Any]] = None
@@ -849,12 +782,16 @@ def candidate_facts(
         errors.append(OFFLINE_NOTE)
     else:
         info = attempt(errors, "repository", answer_of, ask, "repos/%s" % slug, dict)
+        if field(info, dict, "license") is not None:
+            named_file = attempt(errors, "licence", answer_of, ask, "repos/%s/license" % slug, dict)
         sha = attempt(errors, "sha", commit_sha, ask, slug, given_sha or "HEAD")
+        if sha is not None:
+            off_branch = attempt(errors, "default branch", off_default_branch, ask, slug, sha)
         account = attempt(errors, "account", answer_of, ask, "users/%s" % owner_login(info, slug), dict)
         commits = attempt(errors, "activity", recent_commits, ask, slug, subdir, today)
         if sha is not None:
-            files = attempt(errors, "inventory", file_facts, ask, slug, sha, subdir, errors)
-    files = files or unknown_file_facts()
+            files = attempt(errors, "files", file_facts, ask, slug, sha, subdir, errors)
+    files = files or dict.fromkeys(FILE_FACTS)
     repository = repository_facts(info, today)
     account_age = days_since(field(account, str, "created_at"), today)
     min_age_days = scout_settings(repo)["min_age_days"]
@@ -863,6 +800,7 @@ def candidate_facts(
     return {
         "candidate": candidate,
         "repo": slug,
+        "moved_to": moved_to(info, slug),
         "sha": sha,
         "path": subdir,
         "today": today.isoformat(),
@@ -871,12 +809,12 @@ def candidate_facts(
         "activity": {"commits_on_path_90_days": commits},
         **files,
         "checks": {
-            "original": verdict(repository["fork"]),
+            "original": verdict(any_fails(repository["fork"], off_branch), "read"),
             "age": verdict(too_young),
-            "licence": verdict(licence_fails(info, files)),
+            "licence": verdict(licence_fails(info, files, named_file)),
             "maintained": verdict(unmaintained),
-            "no_opaque_code": verdict(opaque_code(files)),
-            "nothing_fetched_at_run_time": verdict(fetches_at_run_time(files)),
+            "no_opaque_code": verdict(has_opaque_code(files), "read"),
+            "nothing_fetched_at_run_time": "read",
         },
         "errors": errors,
     }

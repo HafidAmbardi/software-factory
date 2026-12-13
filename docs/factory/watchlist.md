@@ -8,7 +8,7 @@ Verdicts:
 
 - `watch`: looked at and recorded, not proposed.
 - `proposed`: an audit finding with the verdict `replace`; an improvement cycle or the owner decides.
-- `rejected`: turned down for the reason given, until the look-again date or the condition.
+- `rejected`: turned down for the reason given, until the look-again date.
 - `adopted`: owns a job in `toolbox.json`.
 
 ## Watching

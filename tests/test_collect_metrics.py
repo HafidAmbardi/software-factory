@@ -89,6 +89,11 @@ class SummarizePullRequestsTest(unittest.TestCase):
         self.assertIsNone(result["revert_rate"])
         self.assertIsNone(result["median_hours_to_merge"])
 
+    def test_a_lookup_that_gave_no_commits_leaves_the_number_of_agent_pull_requests_unknown(self) -> None:
+        result = collect_metrics.summarize_pull_requests([dict(pr(1, 1), commits=[]), pr(2, 1)], {}, NOW, 30)
+        self.assertEqual(result["merged"], 2)
+        self.assertIsNone(result["agent_merged"])
+
     def test_no_check_runs_gives_null_rate(self) -> None:
         result = collect_metrics.summarize_pull_requests([pr(1, 1)], {}, NOW, 30)
         self.assertEqual(result["merged"], 1)
@@ -355,6 +360,22 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(snapshot["pull_requests"]["agent_merged"], 1)
         self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 1.0)
         self.assertTrue(any("could not be read for 1 pull requests" in note for note in snapshot["notes"]), snapshot["notes"])
+
+    def test_the_number_of_agent_pull_requests_is_null_when_commits_it_depends_on_were_not_read(self) -> None:
+        labelled = pr(101, 1, labels=[{"name": "agent"}])
+        outside = pr(101, 1, merged_days_ago=30.5)
+        hundred = [pr(i, 1) for i in range(1, 101)]
+        for name, prs, broken, expected in (
+            ("a lookup failed", [pr(1, 1), pr(2, 1), labelled], (2,), None),
+            ("a lookup was not made", hundred + [pr(101, 1)], (), None),
+            ("the label decides without a lookup", hundred + [labelled], (), 1),
+            ("merged before the window", hundred + [outside], (), 0),
+        ):
+            with self.subTest(name):
+                snapshot = self.network_snapshot(prs, broken=broken)
+                self.assertEqual(snapshot["pull_requests"]["agent_merged"], expected)
+                notes = [note for note in snapshot["notes"] if note.startswith("agent_merged is null")]
+                self.assertEqual(len(notes), 1 if expected is None else 0, snapshot["notes"])
 
     def test_commits_and_checks_are_read_for_the_first_hundred_only(self) -> None:
         snapshot = self.network_snapshot([pr(i, 1) for i in range(1, 103)])

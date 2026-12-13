@@ -22,13 +22,16 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import hashlib
 import json
+import math
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
 DESCRIPTION_LIMIT = 1536
@@ -47,13 +50,20 @@ FRONT_KEY = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 REFERENCE_LINK = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")
 INLINE_CODE = re.compile(r"`+[^`]*`+")
+INSTRUCTION_FILES = (("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"), ("AGENTS.md", ".claude/AGENTS.md"))
+IMPORT = re.compile(r"(?:^|\s)@((?:\\ |\S)+)")
+IMPORT_HOPS = 4
+COMMENT_BLOCK = re.compile(
+    r"(^[ \t]*(```|~~~).*?^[ \t]*\2)|^[ \t]*<!--.*?-->[ \t]*(?:\n|\Z)", re.DOTALL | re.MULTILINE
+)
 FACTORY_MENTION = re.compile(r"(?<![\w/])/factory:([a-z0-9][a-z0-9_-]*)")
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache"}
 TOP_LEVEL_EXCLUDED = {"reports", "research_notes"}
 DESCRIPTION_WORD = re.compile(r"[^\W_]+")
 SIMILARITY_THRESHOLD = 0.5
-HANDLED_LINE = re.compile(r"^\s*[-*]\s*(.*?)\s->\s*pull request #\d+\s*$")
+FINDINGS_FILE = "docs/factory/findings.md"
+HANDLED_LINE = re.compile(r"^\s*[-*]\s*(.*\s->\s*pull request #\d+)\s*$")
 DEFAULT_BUDGET = {"session_start_characters": 5400, "description_characters": 350, "listed_skills": 5}
 
 CONFIG_SCHEMA: Dict[str, Any] = {
@@ -141,13 +151,20 @@ def read_text(path: Path) -> Optional[str]:
         return None
 
 
+def read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
+
+
 def read_json(path: Path) -> Tuple[Any, Optional[str]]:
     text = read_text(path)
     if text is None:
         return None, "cannot be read"
     try:
         return json.loads(text), None
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         return None, "is not valid JSON (%s)" % exc
 
 
@@ -209,7 +226,7 @@ def parse_sha_map(value: str) -> Dict[str, str]:
 
 
 def is_truthy(value: Optional[str]) -> bool:
-    return value is not None and value.strip().lower() in ("true", "yes", "on")
+    return value is not None and value.strip().lower() in ("true", "yes", "on", "1")
 
 
 def claude_version(claude_bin: Optional[str]) -> Optional[str]:
@@ -483,6 +500,16 @@ def duplicate_jobs(toolbox: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{"job": job, "tools": tools} for job, tools in sorted(owners.items()) if len(tools) > 1]
 
 
+def distinct_files(paths: Iterable[Path], known: Iterable[Path] = ()) -> List[Path]:
+    seen = {path.resolve() for path in known}
+    distinct: List[Path] = []
+    for path in sorted(paths):
+        if path.is_file() and path.resolve() not in seen:
+            seen.add(path.resolve())
+            distinct.append(path)
+    return distinct
+
+
 def skill_files(repo: Path) -> List[Tuple[Path, Optional[Path]]]:
     found: List[Tuple[Path, Optional[Path]]] = []
     plugins = repo / "plugins"
@@ -493,12 +520,8 @@ def skill_files(repo: Path) -> List[Tuple[Path, Optional[Path]]]:
                 for skill in sorted(skills_dir.rglob("SKILL.md")):
                     if "templates" not in skill.relative_to(skills_dir).parts:
                         found.append((skill, plugin))
-    local = repo / ".claude" / "skills"
-    if local.is_dir():
-        for skill in sorted(local.rglob("SKILL.md")):
-            if "templates" not in skill.relative_to(local).parts:
-                found.append((skill, None))
-    return found
+    own = distinct_files((repo / ".claude" / "skills").glob("*/SKILL.md"), [path for path, _ in found])
+    return found + [(path, None) for path in own]
 
 
 def has_evals(plugin: Optional[Path], skill_name: str) -> bool:
@@ -512,20 +535,44 @@ def has_evals(plugin: Optional[Path], skill_name: str) -> bool:
     )
 
 
+def folder_hash(folder: Path) -> str:
+    combined = hashlib.sha256()
+    for path in sorted(folder.rglob("*"), key=lambda path: path.as_posix()):
+        relative = path.relative_to(folder)
+        cached = path.suffix == ".pyc" or not SKIP_DIRS.isdisjoint(relative.parts)
+        if path.is_file() and not cached and not path.name.startswith("."):
+            content = hashlib.sha256(read_bytes(path)).hexdigest()
+            combined.update(os.fsencode(relative.as_posix()) + b"\0" + content.encode("ascii") + b"\n")
+    return combined.hexdigest()
+
+
+def skill_record(path: Path, plugin: Optional[Path]) -> Dict[str, Any]:
+    fields, body, _ = split_front_matter(read_text(path) or "")
+    return {
+        "name": fields.get("name") or path.parent.name,
+        "file": path,
+        "plugin": plugin,
+        "description": fields.get("description") or next((line.strip() for line in body if line.strip()), ""),
+        "when_to_use": fields.get("when_to_use", ""),
+        "body_lines": len(body),
+        "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
+    }
+
+
 def skill_records(repo: Path) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
-    for path, plugin in skill_files(repo):
-        fields, body, _ = split_front_matter(read_text(path) or "")
-        records.append({
-            "name": fields.get("name") or path.parent.name,
-            "file": path,
-            "plugin": plugin,
-            "description": fields.get("description", ""),
-            "when_to_use": fields.get("when_to_use", ""),
-            "body_lines": len(body),
-            "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
-        })
-    return records
+    return [dict(skill_record(path, plugin), hash=folder_hash(path.parent)) for path, plugin in skill_files(repo)]
+
+
+def command_records(repo: Path) -> List[Dict[str, Any]]:
+    folder = repo / ".claude" / "commands"
+    return [
+        dict(skill_record(path, None), name=":".join(path.relative_to(folder).with_suffix("").parts))
+        for path in distinct_files(folder.rglob("*.md"))
+    ]
+
+
+def description_length(record: Dict[str, Any]) -> int:
+    return len(record["description"]) + len(record["when_to_use"])
 
 
 def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -533,10 +580,11 @@ def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any
         {
             "name": record["name"],
             "path": record["file"].relative_to(repo).as_posix(),
-            "description_chars": len(record["description"]) + len(record["when_to_use"]),
+            "description_chars": description_length(record),
             "body_lines": record["body_lines"],
             "model_invocable": record["model_invocable"],
             "has_evals": has_evals(record["plugin"], record["name"]),
+            "hash": record["hash"],
         }
         for record in records
     ]
@@ -557,16 +605,45 @@ def manifest_plugins(repo: Path) -> List[Tuple[Path, str]]:
     return found
 
 
+def lines_without_code(text: str) -> Iterator[Tuple[str, str]]:
+    fence = ""
+    for line in text.splitlines():
+        marker = line.lstrip()[:3]
+        if marker in ("```", "~~~") and fence in ("", marker):
+            fence = "" if fence else marker
+            yield line, ""
+        else:
+            yield line, "" if fence else INLINE_CODE.sub("", line)
+
+
+def imported_files(text: str, folder: Path) -> List[Path]:
+    names = [name.replace("\\ ", " ") for _, visible in lines_without_code(text) for name in IMPORT.findall(visible)]
+    return [folder / name for name in names if os.path.isfile(folder / name)]
+
+
+def session_start_files(repo: Path) -> Iterator[Tuple[Path, str]]:
+    groups = [[repo / name for name in names if (repo / name).is_file()] for names in INSTRUCTION_FILES]
+    for path in groups[0] or groups[1]:
+        yield path, read_text(path) or ""
+    for path in distinct_files((repo / ".claude" / "rules").rglob("*.md")):
+        fields, body, _ = split_front_matter(read_text(path) or "")
+        if not fields.get("paths"):
+            yield path, "".join(line + "\n" for line in body)
+
+
 def instruction_characters(repo: Path) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
-    for name in ("AGENTS.md", "CLAUDE.md"):
-        path = repo / name
-        if not path.is_file():
+    seen: Set[Path] = set()
+    waiting = [(path, text, 0) for path, text in session_start_files(repo)]
+    for path, text, hops in waiting:
+        real = path.resolve()
+        if real in seen or repo.resolve() not in real.parents:
             continue
-        lines = (read_text(path) or "").splitlines(keepends=True)
-        if name == "CLAUDE.md":
-            lines = [line for line in lines if line.strip() != "@AGENTS.md"]
-        results.append({"path": name, "characters": len("".join(lines))})
+        seen.add(real)
+        text = COMMENT_BLOCK.sub(r"\1", text)
+        results.append({"path": real.relative_to(repo.resolve()).as_posix(), "characters": len(text)})
+        if hops < IMPORT_HOPS:
+            waiting.extend((file, read_text(file) or "", hops + 1) for file in imported_files(text, real.parent))
     return results
 
 
@@ -635,26 +712,26 @@ def similar_descriptions(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"skills": [first, second], "overlap": round(overlap, 2)} for overlap, first, second in pairs]
 
 
-def records_of(records: List[Dict[str, Any]], plugin: Path) -> List[Dict[str, Any]]:
+def records_of(records: List[Dict[str, Any]], plugin: Optional[Path]) -> List[Dict[str, Any]]:
     return [record for record in records if record["plugin"] == plugin]
 
 
+def listing(plugin: Optional[str], skills: List[Dict[str, Any]]) -> Dict[str, Any]:
+    characters = sum(len(skill["name"]) + min(description_length(skill), DESCRIPTION_LIMIT) for skill in skills)
+    return {"plugin": plugin, "skills": len(skills), "characters": characters}
+
+
 def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    plugins = manifest_plugins(repo)
     reminder = routing_reminder(repo, config)
     limits = budget_limits(config)
     instructions = instruction_characters(repo)
     listed: List[Dict[str, Any]] = []
     hook_notes: List[Dict[str, Any]] = []
     invocable_all: List[Dict[str, Any]] = []
-    for folder, name in plugins:
+    for folder, name in manifest_plugins(repo):
         invocable = [r for r in records_of(records, folder) if r["model_invocable"]]
         invocable_all.extend(invocable)
-        listed.append({
-            "plugin": name,
-            "skills": len(invocable),
-            "characters": sum(len(r["name"]) + len(r["description"]) + len(r["when_to_use"]) for r in invocable),
-        })
+        listed.append(listing(name, invocable))
         note = routing_note_length(folder)
         if note is not None:
             hook_notes.append({
@@ -662,6 +739,13 @@ def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, An
                 "per_prompt_characters": note if reminder == "prompt" else 0,
                 "session_start_characters": note if reminder == "session" else 0,
             })
+    own = records_of(records, None)
+    skill_names = {record["name"] for record in own}
+    own += [record for record in command_records(repo) if record["name"] not in skill_names]
+    invocable = [record for record in own if record["model_invocable"]]
+    if invocable:
+        invocable_all.extend(invocable)
+        listed.append(listing(None, invocable))
     session_start = (
         sum(entry["characters"] for entry in instructions)
         + sum(entry["characters"] for entry in listed)
@@ -673,12 +757,12 @@ def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, An
         over.append("Session-start text is %d characters, over the limit of %d."
                     % (session_start, limits["session_start_characters"]))
     for record in invocable_all:
-        length = len(record["description"]) + len(record["when_to_use"])
+        length = description_length(record)
         if length > limits["description_characters"]:
             over.append("The description of skill %s is %d characters, over the limit of %d."
                         % (record["name"], length, limits["description_characters"]))
     for entry in listed:
-        if entry["skills"] > limits["listed_skills"]:
+        if entry["plugin"] and entry["skills"] > limits["listed_skills"]:
             over.append("Plugin %s lists %d model-invocable skills, over the limit of %d."
                         % (entry["plugin"], entry["skills"], limits["listed_skills"]))
     if per_prompt > 0:
@@ -706,41 +790,26 @@ def front_matter_list(value: str) -> List[str]:
     return [strip_quotes(part) for part in parts if strip_quotes(part)]
 
 
-def eval_cases(plugin: Path) -> List[Tuple[str, List[str]]]:
+def eval_cases(plugin: Path) -> List[Dict[str, Any]]:
     evals = plugin / "evals"
     if not evals.is_dir():
         return []
-    cases: List[Tuple[str, List[str]]] = []
+    cases: List[Dict[str, Any]] = []
     for folder in sorted(p for p in evals.iterdir() if p.is_dir() and p.name != "results"):
         prompt = folder / "prompt.md"
         if not prompt.is_file():
             continue
         fields, _, _ = split_front_matter(read_text(prompt) or "")
-        cases.append((folder.name, front_matter_list(fields.get("tags", ""))))
+        cases.append({
+            "name": fields.get("name") or folder.name,
+            "folder": folder.name,
+            "tags": front_matter_list(fields.get("tags", "")),
+        })
     return cases
 
 
-def case_covers(case: str, tags: List[str], skill: str) -> bool:
-    return case == skill or case.startswith(skill + "-") or skill in tags
-
-
-def newest_results(repo: Path, today: dt.date) -> Tuple[Optional[Dict[str, Any]], bool]:
-    candidates = [
-        (parse_date(p.name), p.name, p)
-        for p in dated_files(repo / "docs" / "factory" / "evals", "*")
-        if parse_date(p.name) is not None
-    ]
-    if not candidates:
-        return None, False
-    date, _, path = max(candidates, key=lambda item: (item[0], item[1]))
-    results: Dict[str, Any] = {
-        "file": path.relative_to(repo).as_posix(),
-        "date": date.isoformat(),
-        "age_days": (today - date).days,
-    }
-    document, is_document = eval_document_facts(path)
-    results.update(document)
-    return results, is_document
+def case_covers(case: Dict[str, Any], skill: str) -> bool:
+    return case["folder"] == skill or case["folder"].startswith(skill + "-") or skill in case["tags"]
 
 
 def field(data: Any, *keys: str) -> Any:
@@ -751,123 +820,127 @@ def field(data: Any, *keys: str) -> Any:
     return data
 
 
-def eval_document_facts(path: Path) -> Tuple[Dict[str, Any], bool]:
-    facts: Dict[str, Any] = {
-        "cases_passed": None,
-        "cases_total": None,
-        "mean_delta": None,
-        "claude_version": None,
-        "partial": None,
-        "cases": [],
-    }
-    if path.suffix != ".json":
-        return facts, False
-    data, problem = read_json(path)
-    if problem or not isinstance(data, dict) or not is_number(data.get("schemaVersion")) or data["schemaVersion"] != 1:
-        return facts, False
-    facts["cases_passed"] = field(data, "aggregates", "casesPassed")
-    facts["cases_total"] = field(data, "aggregates", "casesTotal")
-    facts["mean_delta"] = field(data, "aggregates", "meanDelta")
-    facts["claude_version"] = data.get("claudeVersion")
-    facts["partial"] = data["partial"] if isinstance(data.get("partial"), bool) else None
-    cases = data.get("cases") if isinstance(data.get("cases"), list) else []
-    facts["cases"] = [
-        {"name": case.get("name"), "score": field(case, "aggregates", "score"), "delta": field(case, "aggregates", "delta")}
-        for case in cases
-        if isinstance(case, dict)
-    ]
-    return facts, True
+def newest_results(repo: Path) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+    results: Dict[str, Dict[str, Any]] = {}
+    problems: List[str] = []
+    for path in dated_files(repo / "docs" / "factory" / "evals", "????-??-??*.json"):
+        name = path.relative_to(repo).as_posix()
+        data, problem = read_json(path)
+        if problem or field(data, "schemaVersion") != 1:
+            problems.append("%s %s" % (name, problem or "is not a record with schemaVersion 1"))
+            continue
+        cases = data.get("cases")
+        for case in cases if isinstance(cases, list) else []:
+            if not isinstance(field(case, "name"), str):
+                problems.append("%s holds a case whose name is not text" % name)
+                continue
+            delta = field(case, "aggregates", "delta")
+            finite = type_matches(delta, "number") and abs(delta) < math.inf
+            results[case["name"]] = {"file": name, "delta": delta if finite else None, "skills": case.get("skills")}
+    return results, problems
 
 
-def last_commit_date(repo: Path, folder: Path) -> Optional[dt.date]:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo), "log", "-1", "--format=%cs", "--", folder.relative_to(repo).as_posix()],
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
-    return parse_date(completed.stdout)
+def why_unmeasured(skill: Dict[str, Any], result: Optional[Dict[str, Any]]) -> Optional[str]:
+    recorded = field(result, "skills", skill["name"])
+    if recorded is None:
+        return "no recorded result"
+    if field(result, "delta") is None:
+        return "no difference recorded: the run was cut short or had no baseline"
+    return None if recorded == skill["hash"] else "changed since it was measured"
 
 
-def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dict[str, Any]:
+def eval_facts(repo: Path, records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    results, problems = newest_results(repo)
     count = 0
     by_skill: Dict[str, List[str]] = {}
     without_case: List[str] = []
-    covered: List[Tuple[Dict[str, Any], List[str]]] = []
+    unmeasured: List[Dict[str, str]] = []
+    no_gain: List[Dict[str, Any]] = []
     for folder, _ in manifest_plugins(repo):
         cases = eval_cases(folder)
         count += len(cases)
-        for record in records_of(records, folder):
-            names = [case for case, tags in cases if case_covers(case, tags, record["name"])]
-            if names:
-                by_skill.setdefault(record["name"], []).extend(names)
-            else:
-                without_case.append(record["name"])
-            covered.append((record, sorted(set(names))))
-    results, is_document = newest_results(repo, today)
-    results_date = parse_date(results["date"]) if results else None
-    deltas = {case["name"]: case["delta"] for case in results["cases"]} if results else {}
-    unmeasured: List[Dict[str, str]] = []
-    no_gain: List[Dict[str, Any]] = []
-    for record, names in covered:
-        if is_document and names and all(is_number(deltas.get(name)) and deltas[name] <= 0 for name in names):
-            no_gain.append({"skill": record["name"], "cases": names})
-        reason = None
-        if not names:
-            reason = "no eval case"
-        elif results_date is None:
-            reason = "no recorded result"
-        elif is_document and not any(name in deltas for name in names):
-            reason = "not in the last recorded result"
-        else:
-            changed = last_commit_date(repo, record["file"].parent)
-            if changed is not None and changed > results_date:
-                reason = "changed after the last recorded result"
-        if reason:
-            unmeasured.append({"skill": record["name"], "reason": reason})
+        for skill in records_of(records, folder):
+            names = [case["name"] for case in cases if case_covers(case, skill["name"])]
+            reasons = [why_unmeasured(skill, results.get(name)) for name in names]
+            if not names:
+                without_case.append(skill["name"])
+                unmeasured.append({"skill": skill["name"], "reason": "no eval case"})
+                continue
+            by_skill.setdefault(skill["name"], []).extend(names)
+            if all(reasons):
+                unmeasured.append({"skill": skill["name"], "reason": "; ".join(dict.fromkeys(reasons + problems))})
+            elif not any(reasons) and all(results[name]["delta"] <= 0 for name in names):
+                no_gain.append({"skill": skill["name"], "cases": names})
     return {
         "cases": count,
         "by_skill": {name: sorted(set(cases)) for name, cases in sorted(by_skill.items())},
         "skills_without_case": without_case,
-        "results": results,
+        "results": {name: {"file": result["file"], "delta": result["delta"]} for name, result in results.items()},
         "unmeasured": unmeasured,
         "no_gain": no_gain,
     }
 
 
-def is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def git_output(repo: Path, *args: str, stdin: str = "") -> Optional[str]:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            input=stdin,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return completed.stdout.strip() if completed.returncode == 0 else None
 
 
-def handled_by_pull_request(repo: Path, audit_date: Optional[dt.date]) -> Dict[str, Any]:
-    text = read_text(repo / "docs" / "factory" / "findings.md") or ""
-    total = 0
-    recent = 0
-    areas: Dict[str, int] = {}
+def findings_at_last_audit(repo: Path, report: str) -> Optional[str]:
+    if git_output(repo, "rev-parse", "--is-shallow-repository") != "false":
+        return None
+    # A later commit to the same report corrects it. The audit took place where the file was added.
+    adding = ("log", "-1", "--no-show-signature", "--diff-filter=A", "--format=%H", "HEAD")
+    commit = git_output(repo, *adding, "--", report)
+    if not commit:
+        return None
+    # For a file that the commit does not have, `git show` fails as it does for an error.
+    # `git cat-file --batch` succeeds, with nothing after its first line.
+    answer = git_output(repo, "cat-file", "--batch", stdin="%s:./%s\n" % (commit, FINDINGS_FILE))
+    return None if answer is None else answer.partition("\n")[2]
+
+
+def handled_lines(text: str) -> List[str]:
+    lines: List[str] = []
     in_handled = False
     for line in text.splitlines():
         if line.startswith("## "):
             in_handled = line[3:].strip() == "Handled"
-            continue
-        if not in_handled:
-            continue
-        match = HANDLED_LINE.match(line)
-        if not match:
-            continue
-        total += 1
-        fields = [field.strip() for field in match.group(1).split("|")]
-        date = parse_date(fields[0])
-        if audit_date is not None and (date is None or date <= audit_date):
-            continue
-        recent += 1
-        if len(fields) > 1 and fields[1]:
-            areas[fields[1]] = areas.get(fields[1], 0) + 1
-    return {"total": total, "since_last_audit": recent, "areas": areas}
+        elif in_handled:
+            lines.extend(HANDLED_LINE.findall(line))
+    return lines
+
+
+def handled_by_pull_request(repo: Path, audit: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    lines = handled_lines(read_text(repo / FINDINGS_FILE) or "")
+    counted_by = None
+    recent = lines
+    if audit:
+        earlier = findings_at_last_audit(repo, audit["file"])
+        if earlier is not None:
+            counted_by = "commit"
+            known = handled_lines(earlier)
+            recent = [line for line in lines if line not in known]
+        else:
+            counted_by = "date"
+            day = parse_date(audit["date"])
+            recent = [line for line in lines if (parse_date(line) or dt.date.min) > day]
+    areas: Dict[str, int] = {}
+    for line in recent:
+        fields = line.partition(" -> ")[0].split("|")
+        if len(fields) > 1 and fields[1].strip():
+            areas[fields[1].strip()] = areas.get(fields[1].strip(), 0) + 1
+    return {"total": len(lines), "since_last_audit": len(recent), "areas": areas, "counted_by": counted_by}
 
 
 def instruction_facts(repo: Path) -> List[Dict[str, Any]]:
@@ -941,23 +1014,10 @@ def dead_references(repo: Path) -> List[Dict[str, Any]]:
         if text is None:
             continue
         relative = path.relative_to(repo).as_posix()
-        in_fence = False
-        fence_marker = ""
-        for number, line in enumerate(text.splitlines(), start=1):
+        for number, (line, visible) in enumerate(lines_without_code(text), start=1):
             for match in FACTORY_MENTION.finditer(line):
                 if match.group(1) not in skills:
                     results.append({"file": relative, "line": number, "target": "/factory:" + match.group(1)})
-            stripped = line.lstrip()
-            if stripped.startswith("```") or stripped.startswith("~~~"):
-                marker = stripped[:3]
-                if not in_fence:
-                    in_fence, fence_marker = True, marker
-                elif marker == fence_marker:
-                    in_fence = False
-                continue
-            if in_fence:
-                continue
-            visible = INLINE_CODE.sub("", line)
             targets = [m.group(1) for m in INLINE_LINK.finditer(visible)]
             reference = REFERENCE_LINK.match(visible)
             if reference:
@@ -1020,8 +1080,8 @@ def build_report(
         "improve": is_overdue(newest_experiment_date(repo), today, cadence_days(config, "improve_days")),
     }
     report["prompt_budget"] = prompt_budget(repo, config, records)
-    report["evals"] = eval_facts(repo, records, today)
-    report["handled_by_pull_request"] = handled_by_pull_request(repo, audit_date)
+    report["evals"] = eval_facts(repo, records)
+    report["handled_by_pull_request"] = handled_by_pull_request(repo, audit)
     return report
 
 

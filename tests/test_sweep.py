@@ -905,6 +905,18 @@ class TrustTest(unittest.TestCase):
         self.assertEqual(world.item(1)["author_class"], "bot")
         self.assertEqual([call for call in world.requested() if "/collaborators/" in call], [self.lookup % "owner"])
 
+    def test_bot_that_bears_the_name_of_the_viewer_is_still_a_bot(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(1, author="owner[bot]", association="NONE", kind="Bot", title="zq-title", body="zq-body")
+        world.ready_issue(2, author="carol", association="NONE")
+        world.comments(2, comment(20, "owner[bot]", "## Agent Brief\nzq-brief", "NONE"))
+        world.ready_issue(3)
+        world.events(3, labeled("ready-for-agent", "owner[bot]"))
+        plan = world.plan()
+        self.assertEqual(item_of(plan, 1)["author_class"], "bot")
+        self.assertEqual([item["action"] for item in plan["items"]], ["set-label:needs-triage", "report", "report"])
+        self.assertNotIn("zq-", json.dumps(plan))
+
     def test_failed_lookup_is_not_kept_and_nothing_is_written_on_its_strength(self) -> None:
         unread = "the write access of an account could not be read"
         world = GitHubWorld(self)

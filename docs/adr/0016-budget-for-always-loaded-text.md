@@ -36,7 +36,7 @@ In this order. Take the first that works.
 
 ## Evidence
 
-- Measured in this repository before and after: session start 5,327 and 4,413 characters, every prompt 293 and 0. At the old default, 19 prompts added more text than everything loaded at session start.
+- Measured in this repository before and after: session start about 5,300 and about 4,400 characters, every prompt 293 and 0. At the old default, 19 prompts added more text than everything loaded at session start.
 - With names and descriptions visible, two Claude models lost 0.08 of their pass rate with 52 skills installed and 0.14 with 102, against a library that held only the helpful ones. <https://arxiv.org/abs/2605.24050>
 - The harm comes from choosing the wrong skill among many that look alike more than from the number of tokens. That is why the audit also compares descriptions.
 - The limits themselves are judgement. No source gives a threshold for this setup, and the token figure is an estimate from character counts.

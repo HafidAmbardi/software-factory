@@ -419,7 +419,7 @@ class GitHubWorld(World):
         self.stacked_on(number)
         self.pushed(number, age=2)
         self.files(number)
-        self.checks(number)
+        self.checks(number, "pending")
         return number
 
     def events(self, number: int, *events: Dict[str, Any]) -> None:
@@ -1529,7 +1529,7 @@ class PullRowsTest(unittest.TestCase):
 
     def test_check_states(self) -> None:
         cases: Dict[int, Tuple[Tuple[str, ...], Optional[str]]] = {
-            1: ((), None),
+            1: ((), "no checks ran; only your merge is missing"),
             2: (("pass",), self.ready),
             3: (("pass", "skipping"), self.ready),
             4: (("pass", "pending"), None),
@@ -1623,7 +1623,7 @@ class PullRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         for number, merge_state in ((1, "CLEAN"), (2, "BLOCKED"), (3, "DIRTY")):
             world.green_pull(number, draft=True, labels=["agent"], merge_state=merge_state)
-        world.pull(4, draft=True, labels=["agent"])
+        world.checks(world.pull(4, draft=True, labels=["agent"]))
         world.stacked_on(4, 1)
         waits = "an agent's draft that waits for your review"
         self.assertEqual(decided(world.plan()), [

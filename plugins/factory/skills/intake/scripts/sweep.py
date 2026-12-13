@@ -1148,10 +1148,12 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
     if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
         reasons.append("changes a risk path")
     action = SET_LABEL + "risk:high" if reasons else "report"
-    finished = pull.comments is not None and not pull.draft and set(pull.checks) <= {"pass", "skipping"}
-    missing = NOT_MERGEABLE_YET.get(pull.merge_state, "checks passed; only your merge is missing" if pull.checks else "")
-    if finished and missing:
-        reasons.append(missing + ("; #%d merges first" % pull.merges_after if pull.merges_after else ""))
+    finished = pull.comments is not None and set(pull.checks) <= {"pass", "skipping"}
+    passed = "checks passed" if pull.checks else "no checks ran"
+    if finished and (not pull.draft or has_label(entry, "agent")):
+        waits = "%s; %s" % (passed, "an agent's draft that waits for your review" if pull.draft else "only your merge is missing")
+        reasons.append(waits if pull.draft else NOT_MERGEABLE_YET.get(pull.merge_state, waits))
+        reasons += ["#%d merges first" % pull.merges_after] if pull.merges_after else []
     elif is_stale(entry, now, tracker.settings):
         reasons.append("no update for more than %s" % counted(tracker.settings.stale_days, "day"))
     return Decision(row, action if reasons else "none", "; ".join(reasons))

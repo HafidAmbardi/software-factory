@@ -47,7 +47,8 @@ flowchart TB
 | `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
 | `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count what is loaded into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
-| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, note overdue maintenance |
+| `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a release and sort what it finds into machine checks, owner decisions and questions for a lawyer; only the owner starts it |
+| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |
 | Verify command | `scripts/verify` in each product repo | Say whether the repository is healthy; CI runs the same command |
 | Records | `docs/adr/`, `docs/factory/` | Keep the reasons and the results |

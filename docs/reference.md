@@ -19,6 +19,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/factory/audits/YYYY-MM-DD.md` | audit | Audit reports (section 6) |
 | `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
 | `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |
+| `docs/factory/launch/YYYY-MM-DD.md` | launch-check | What a launch check found (section 6) |
 | `scripts/verify` | setup | The one command that says whether the repo is healthy |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
@@ -407,6 +408,8 @@ touches: plugins/factory/skills/intake/SKILL.md
 ```
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
+
+**Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says that it is not legal advice. Then come the commit, the areas that applied and the date the rules were read, and three headings: `## Checked by machine`, `## For the owner to decide` and `## Needs a lawyer`. A second report on the same day gets a suffix.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 

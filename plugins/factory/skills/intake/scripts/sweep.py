@@ -57,8 +57,14 @@ set-label:<label>, judge-readiness. A set-label action is allowed from
 sweep.writes labels on, judge-readiness only with judged and within
 sweep.max_items; no write is allowed when the switch is off or the viewer
 cannot write. --action NAME prints the same object with only the items that
-have this action and are allowed. --format report prints the same facts as
-Markdown.
+have this action and are allowed.
+
+--format report prints Markdown: the counts, what is written now or why
+nothing is, then the items under Needs you, Will do, Ready for the queue and
+Deferred, then the notes. An item with a title has a line of its own. Items
+without one that are alike in kind, author class and text share a line, which
+gives their count and the first 20 numbers. For the same end their reason
+names the limit of days that they passed, not the days of each.
 
 An agent pull request (row pr-agent) that is not a draft, whose checks passed
 and that has no conflict, no review comment since the last push and no standing
@@ -106,6 +112,7 @@ SCAN_LIMIT = 300
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
 NAMED_CHECKS = 5
+NAMED_ITEMS = 20
 GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
 STATE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -229,18 +236,25 @@ class Gate:
     enabled: bool
     supported: bool
 
+    def closed(self) -> List[str]:
+        if not self.supported:
+            return [GITLAB_REFUSAL]
+        reasons = (
+            (not self.enabled, "the AGENTS_ENABLED switch is off"),
+            (not self.can_write, "the viewer has no write access"),
+            (self.writes == "none", "sweep.writes is none"),
+        )
+        return [reason for holds, reason in reasons if holds]
+
     def blocker(self, action: str, deferred: bool = False) -> Optional[str]:
         if action in READ_ACTIONS:
             return None
         if deferred:
             return "it is beyond sweep.max_items for one sweep"
-        if not self.supported:
-            return GITLAB_REFUSAL
-        if not self.enabled:
-            return "the AGENTS_ENABLED switch is off"
-        if not self.can_write:
-            return "the viewer has no write access"
-        if self.writes == "none" or (action == JUDGE and self.writes != "judged"):
+        closed = self.closed()
+        if closed:
+            return closed[0]
+        if action == JUDGE and self.writes != "judged":
             return "sweep.writes is %s" % self.writes
         return None
 
@@ -937,8 +951,10 @@ def is_stale(entry: Entry, now: dt.datetime, settings: Settings) -> bool:
     return entry.updated is not None and now - entry.updated > dt.timedelta(days=settings.stale_days)
 
 
-def idle_text(entry: Entry, now: dt.datetime) -> str:
-    return days_text(whole_days(entry.updated, now))
+def idle_text(entry: Entry, author_class: str, settings: Settings, now: dt.datetime) -> str:
+    if author_class == "trusted":
+        return days_text(whole_days(entry.updated, now))
+    return "more than %s" % counted(settings.stale_days, "day")
 
 
 def failing_text(names: List[str]) -> str:
@@ -960,7 +976,8 @@ def decide_issue(tracker: Tracker, entry: Entry, author_class: str, now: dt.date
         return tracker.needs_info_issue(entry, author_class)
     if states:
         if is_stale(entry, now, tracker.settings):
-            return Decision("issue-parked", "report", "waiting for the owner for %s" % idle_text(entry, now))
+            idle = idle_text(entry, author_class, tracker.settings, now)
+            return Decision("issue-parked", "report", "waiting for the owner for %s" % idle)
         return Decision("issue-parked", "none", "parked under %s" % states[0])
     if author_class == "trusted":
         return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
@@ -968,13 +985,16 @@ def decide_issue(tracker: Tracker, entry: Entry, author_class: str, now: dt.date
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
 
 
-def decide_checked_pull(tracker: Tracker, entry: Entry, pull: Pull, row: str, flags: List[str], now: dt.datetime) -> Decision:
+def decide_checked_pull(
+    tracker: Tracker, entry: Entry, pull: Pull, author_class: str, flags: List[str], now: dt.datetime
+) -> Decision:
+    row = "pr-bot" if author_class == "bot" else "pr-owner"
     state, failing = tracker.checks(entry, pull)
     reasons: List[str] = []
     if state == "failing":
         reasons.append(failing_text(failing))
     if is_stale(entry, now, tracker.settings):
-        reasons.append("no update for %s" % idle_text(entry, now))
+        reasons.append("no update for %s" % idle_text(entry, author_class, tracker.settings, now))
     return Decision(row, "report" if reasons else "none", "; ".join(reasons), flags, check_facts(state, failing))
 
 
@@ -998,7 +1018,7 @@ def decide_agent_pull(tracker: Tracker, entry: Entry, pull: Pull, flags: List[st
         return Decision(row, "report", "changes requested by %s" % counted(requests, "reviewer"), flags, facts)
     only_the_merge_is_missing = requests == 0
     if state in ("passing", "none") and is_stale(entry, now, tracker.settings):
-        reason = "ready and waiting for the owner for %s" % idle_text(entry, now)
+        reason = "ready and waiting for the owner for %s" % days_text(whole_days(entry.updated, now))
     elif only_the_merge_is_missing:
         reason = "checks passed; it waits for you to merge it"
     else:
@@ -1017,7 +1037,7 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, now: dt.datet
         return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
     flags = ["draft"] if pull.draft else []
     if author_class == "bot":
-        return decide_checked_pull(tracker, entry, pull, "pr-bot", flags, now)
+        return decide_checked_pull(tracker, entry, pull, author_class, flags, now)
     risk_paths = tracker.settings.risk_paths
     if risk_paths and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in risk_paths):
         flags.insert(0, "risk-path")
@@ -1025,7 +1045,7 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, now: dt.datet
             return Decision("pr-risk-unlabelled", SET_LABEL + "risk:high", "changes a risk path without the risk:high label", flags)
     if has_label(entry, "agent") and tracker.is_viewer(entry.author):
         return decide_agent_pull(tracker, entry, pull, flags, now)
-    return decide_checked_pull(tracker, entry, pull, "pr-owner", flags, now)
+    return decide_checked_pull(tracker, entry, pull, author_class, flags, now)
 
 
 def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
@@ -1129,46 +1149,59 @@ def report_section(item: Dict[str, Any]) -> Optional[str]:
     return "Will do"
 
 
-def report_line(item: Dict[str, Any], gate: Gate) -> str:
+def report_text(item: Dict[str, Any], gate: Gate) -> str:
     action = item["action"]
     if action == "report":
-        text = item["reason"]
-    elif action == "queue":
+        return item["reason"]
+    if action == "queue":
         comment_id = dig(item.get("build_from"), "comment_id")
-        text = "build from the issue body" if comment_id is None else "build from comment %d" % comment_id
-    else:
-        text = "judge readiness" if action == JUDGE else "set %s" % action[len(SET_LABEL):]
-        text = "%s (%s)" % (text, item["reason"])
-        blocker = gate.blocker(action, "deferred" in item)
-        if blocker:
-            text = "would %s, but %s" % (text, blocker)
-    kind = "issue" if item["kind"] == "issue" else "pull request"
-    line = "- #%d %s, %s, %s old: %s" % (item["number"], kind, item["author_class"], days_text(item.get("age_days")), text)
-    if "title" in item:
-        line += ' ("%s")' % one_line(item["title"])
-    return line
+        return "build from the issue body" if comment_id is None else "build from comment %d" % comment_id
+    text = "%s (%s)" % ("judge readiness" if action == JUDGE else "set " + action[len(SET_LABEL):], item["reason"])
+    if item["allowed"]:
+        return text
+    blocker = gate.blocker(action, "deferred" in item)
+    return "would %s" % text if blocker in gate.closed() else "would %s, but %s" % (text, blocker)
+
+
+def report_line(items: List[Dict[str, Any]], text: str) -> str:
+    first = items[0]
+    kind = "issue" if first["kind"] == "issue" else "pull request"
+    if len(items) > 1:
+        named = ", ".join("#%d" % item["number"] for item in items[:NAMED_ITEMS])
+        more = " and %d more" % (len(items) - NAMED_ITEMS) if len(items) > NAMED_ITEMS else ""
+        return "- %s, %s: %s: %s%s" % (counted(len(items), kind), first["author_class"], text, named, more)
+    line = "- #%d %s, %s, %s old: %s" % (first["number"], kind, first["author_class"], days_text(first.get("age_days")), text)
+    return '%s ("%s")' % (line, one_line(first["title"])) if "title" in first else line
+
+
+def report_lines(items: List[Dict[str, Any]], gate: Gate) -> List[str]:
+    groups: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+    for item in items:
+        alone = item["number"] if "title" in item else None
+        groups.setdefault((alone, item["kind"], item["author_class"], report_text(item, gate)), []).append(item)
+    return [report_line(alike, key[-1]) for key, alike in groups.items()]
 
 
 def render_report(plan: Dict[str, Any]) -> str:
     gate = Gate(plan["writes"], plan["can_write"], plan["enabled"], plan["host"] == GitHub.kind)
-    sections: Dict[str, List[str]] = {name: [] for name in REPORT_SECTIONS}
+    sections: Dict[str, List[Dict[str, Any]]] = {name: [] for name in REPORT_SECTIONS}
     for item in plan["items"]:
         section = report_section(item)
         if section is not None:
-            sections[section].append(report_line(item, gate))
-    counts = plan["counts"]
+            sections[section].append(item)
+    counts, closed = plan["counts"], gate.closed()
     lines = [
-        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred. "
-        "sweep.writes is %s and the switch is %s."
+        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred."
         % (
             plan["repo"], plan["host"], plan["viewer"],
             counted(counts["issues"], "open issue"), counted(counts["pull_requests"], "open pull request"),
             *(len(sections[name]) for name in REPORT_SECTIONS),
-            plan["writes"], "on" if plan["enabled"] else "off",
-        )
+        ),
+        "No write is allowed: %s." % "; ".join(closed) if closed
+        else "sweep.writes is %s and the AGENTS_ENABLED switch is on." % plan["writes"],
     ]
     for name in REPORT_SECTIONS:
-        lines += ["", "## %s" % name, *(sections[name] or ["Nothing."])]
+        lines += ["", "## %s" % name, *(report_lines(sections[name], gate) or ["Nothing."])]
     if plan["notes"]:
         lines += ["", "## Notes", *("- %s" % note for note in plan["notes"])]
     return "\n".join(lines) + "\n"

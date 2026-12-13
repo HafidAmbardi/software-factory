@@ -61,17 +61,16 @@ Done when every owner and lawyer question names the fact it rests on.
 Write `docs/factory/launch/YYYY-MM-DD.md` with today's date. If the file exists, add a suffix rather than replace it.
 
 - First line: whether to launch, in one sentence, then `This is not legal advice.` The answer is "not yet" while anything blocks or a stop sign is open.
-- Then: the commit checked, the areas that applied and why, and the date the rules were read.
 - `## Blocks the launch`: each `fail` that exposes data, accounts or money, breaks a law or a store rule, or keeps people from finding or using the product. Worst first.
 - `## Can wait`: every other `fail`.
 - `## For the owner to decide`: one line per question, and one line for all missing tools.
 - `## Needs a lawyer`: the stop signs first, then one line per question.
 - `## Not checked`: each `not run` with its reason.
-- `## Passed`: one line per `pass`.
+- `## Checked`: the commit, the areas that applied and why, the date the rules were read, then one line per `pass`.
 
 One fault is one line, however many checks it fails. The line stands alone as a ticket title: what is wrong, where, and each rule it breaks.
 
-If the repository's remote is public, or you cannot tell, open security faults stay out of the file and out of tickets, where strangers would read them. Give them to the owner directly and offer a draft [security advisory](https://docs.github.com/en/code-security/concepts/vulnerability-reporting-and-management/repository-security-advisories), which is private until published. The file says only that the owner has them.
+If the repository has a remote that is public, or one you cannot tell about, open security faults stay out of the file and out of tickets, where strangers would read them. Give them to the owner directly and offer a draft [security advisory](https://docs.github.com/en/code-security/concepts/vulnerability-reporting-and-management/repository-security-advisories), which is private until published, or on GitLab a [confidential issue](https://docs.gitlab.com/user/project/issues/confidential_issues/). The file says only that the owner has them.
 
 Done when the file exists and every line in it points at evidence or a source.
 

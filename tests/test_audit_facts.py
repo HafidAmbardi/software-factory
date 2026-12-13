@@ -551,8 +551,8 @@ class EvalsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def evals(self, now: Any = None) -> Dict[str, Any]:
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+    def evals(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["evals"]
 
     def test_coverage_by_name_prefix_and_tag(self) -> None:
         evals = self.evals()
@@ -564,9 +564,10 @@ class EvalsTest(unittest.TestCase):
         })
         self.assertEqual(evals["skills_without_case"], ["review", "setup"])
 
-    def test_no_results_folder(self) -> None:
+    def test_without_a_record_no_skill_is_measured(self) -> None:
         evals = self.evals()
-        self.assertIsNone(evals["results"])
+        self.assertEqual(evals["results"], {})
+        self.assertEqual(evals["no_gain"], [])
         self.assertEqual(evals["unmeasured"], [
             {"skill": "intake", "reason": "no recorded result"},
             {"skill": "quiet", "reason": "no recorded result"},
@@ -575,141 +576,123 @@ class EvalsTest(unittest.TestCase):
             {"skill": "tagged", "reason": "no recorded result"},
         ])
 
-    def test_results_file_and_changes_after_it(self) -> None:
-        git(self.root, "init", "-q")
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", "first", date="2026-01-10")
-        write(self.root / "plugins" / "one" / "skills" / "tagged" / "SKILL.md", skill_text("tagged", "Changed."))
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", "second", date="2026-03-01")
-        results = self.root / "docs" / "factory" / "evals"
-        write(results / "2026-02-01.json", "{}")
-        write(results / "2026-01-05-run.md", "old")
-        write(results / "README.md", "not dated")
-        write(results / "latest.json", "not dated")
-        now = dt.datetime(2026, 2, 11, 9, 0).astimezone()
-        evals = self.evals(now)
-        self.assertEqual(evals["results"], dict(
-            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=10,
-        ))
-        self.assertEqual(evals["no_gain"], [])
-        self.assertEqual(evals["unmeasured"], [
-            {"skill": "review", "reason": "no eval case"},
-            {"skill": "setup", "reason": "no eval case"},
-            {"skill": "tagged", "reason": "changed after the last recorded result"},
-        ])
 
-    def test_uncommitted_skill_without_git_counts_as_measured(self) -> None:
-        write(self.root / "docs" / "factory" / "evals" / "2026-02-01.json", "{}")
-        unmeasured = self.evals()["unmeasured"]
-        self.assertEqual([u["skill"] for u in unmeasured], ["review", "setup"])
+NO_DIFFERENCE = "no difference recorded: the run was cut short or had no baseline"
+CHANGED = "changed since it was measured"
 
 
-PLAIN_RESULTS = {
-    "cases_passed": None, "cases_total": None, "mean_delta": None,
-    "claude_version": None, "partial": None, "cases": [],
-}
-
-
-def eval_case(name: str, score: Any, delta: Any) -> Dict[str, Any]:
-    return {"name": name, "aggregates": {"score": score, "delta": delta}}
-
-
-class EvalResultsTest(unittest.TestCase):
+class EvalRecordsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "repo"
-        self.root.mkdir()
+        self.skills = self.root / "plugins" / "one" / "skills"
+        self.records = self.root / "docs" / "factory" / "evals"
         plugin_manifest(self.root, "one")
-        skills = self.root / "plugins" / "one" / "skills"
-        evals = self.root / "plugins" / "one" / "evals"
-        cases = {
-            "gain": ["gain-a", "gain-b"], "zero": ["zero-a"], "neg": ["neg-a"], "nulled": ["nulled-a"],
-            "missing": ["missing-a"], "partly": ["partly-a", "partly-b"], "nocase": [],
-        }
-        for skill, names in cases.items():
-            write(skills / skill / "SKILL.md", skill_text(skill, "Does %s." % skill))
-            for name in names:
-                write(evals / name / "prompt.md", "prompt\n")
-        self.results = self.root / "docs" / "factory" / "evals"
+        for skill, cases in (("alpha", ["alpha-a", "alpha-b"]), ("beta", ["beta-a"]), ("nocase", [])):
+            write(self.skills / skill / "SKILL.md", skill_text(skill, "Does %s." % skill))
+            for case in cases:
+                write(self.root / "plugins" / "one" / "evals" / case / "prompt.md", "prompt\n")
 
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+    def report(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
 
     def evals(self) -> Dict[str, Any]:
-        now = dt.datetime(2026, 2, 3, 9, 0).astimezone()
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+        return self.report()["evals"]
 
-    def test_json_results_document(self) -> None:
-        document = {
-            "schemaVersion": 1,
-            "claudeVersion": "2.1.400",
-            "partial": False,
-            "aggregates": {"casesPassed": 5, "casesTotal": 6, "meanDelta": 0.05},
-            "cases": [
-                eval_case("gain-a", 1.0, 0.3),
-                eval_case("gain-b", 1.0, 0),
-                eval_case("zero-a", 0.5, 0),
-                eval_case("neg-a", 0.2, -0.4),
-                eval_case("nulled-a", 0.9, None),
-                eval_case("partly-a", 0.9, -0.1),
-                {"name": "bare"},
-            ],
-        }
-        write(self.results / "2026-02-01.json", json.dumps(document))
+    def reasons(self) -> Dict[str, str]:
+        return {entry["skill"]: entry["reason"] for entry in self.evals()["unmeasured"]}
+
+    def case(self, name: str, delta: Any = 0.5) -> Dict[str, Any]:
+        hashes = {skill["name"]: skill["hash"] for skill in self.report()["skills"]}
+        skill = name.split("-")[0]
+        return {"name": name, "aggregates": {"score": 1.0, "delta": delta}, "skills": {skill: hashes[skill]}}
+
+    def record(self, day: str, *cases: Any) -> None:
+        write(self.records / (day + ".json"), json.dumps({"schemaVersion": 1, "cases": list(cases)}))
+
+    def test_one_case_with_a_difference_and_the_same_hash_measures_a_skill(self) -> None:
+        self.record("2026-02-01", self.case("alpha-b"), self.case("beta-a", 0))
+        self.assertEqual(self.reasons(), {"nocase": "no eval case"})
+
+    def test_a_skill_is_compared_by_its_content_and_not_by_a_date(self) -> None:
+        self.record("2999-01-01", self.case("alpha-a"), self.case("beta-a"))
+        script = self.skills / "beta" / "scripts" / "run.py"
+        write(script, "print(1)\n")
+        self.assertEqual(self.reasons(), {"beta": CHANGED, "nocase": "no eval case"})
+        script.unlink()
+        self.assertNotIn("beta", self.reasons())
+
+    def test_each_case_counts_by_the_newest_record_that_holds_it(self) -> None:
+        self.record("2026-02-01", self.case("alpha-a", 0.4), self.case("beta-a", 0.3))
+        self.record("2026-02-03", self.case("beta-a", -0.2))
+        write(self.records / "README.md", "No record.\n")
+        write(self.records / "latest.json", "No record either.\n")
         evals = self.evals()
         self.assertEqual(evals["results"], {
-            "file": "docs/factory/evals/2026-02-01.json", "date": "2026-02-01", "age_days": 2,
-            "cases_passed": 5, "cases_total": 6, "mean_delta": 0.05,
-            "claude_version": "2.1.400", "partial": False,
-            "cases": [
-                {"name": "gain-a", "score": 1.0, "delta": 0.3},
-                {"name": "gain-b", "score": 1.0, "delta": 0},
-                {"name": "zero-a", "score": 0.5, "delta": 0},
-                {"name": "neg-a", "score": 0.2, "delta": -0.4},
-                {"name": "nulled-a", "score": 0.9, "delta": None},
-                {"name": "partly-a", "score": 0.9, "delta": -0.1},
-                {"name": "bare", "score": None, "delta": None},
-            ],
+            "alpha-a": {"file": "docs/factory/evals/2026-02-01.json", "delta": 0.4},
+            "beta-a": {"file": "docs/factory/evals/2026-02-03.json", "delta": -0.2},
         })
-        self.assertEqual(evals["no_gain"], [
-            {"skill": "neg", "cases": ["neg-a"]},
-            {"skill": "zero", "cases": ["zero-a"]},
-        ])
-        self.assertEqual(evals["unmeasured"], [
-            {"skill": "missing", "reason": "not in the last recorded result"},
-            {"skill": "nocase", "reason": "no eval case"},
-        ])
+        self.assertEqual(evals["unmeasured"], [{"skill": "nocase", "reason": "no eval case"}])
+        self.assertEqual(evals["no_gain"], [{"skill": "beta", "cases": ["beta-a"]}])
+        self.record("2026-02-04", self.case("beta-a", None))
+        self.assertEqual(self.reasons()["beta"], NO_DIFFERENCE)
 
-    def test_missing_fields_become_null(self) -> None:
-        write(self.results / "2026-02-01.json", json.dumps({"schemaVersion": 1}))
-        evals = self.evals()
-        self.assertEqual(evals["results"], dict(
-            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=2,
-        ))
-        self.assertEqual(evals["no_gain"], [])
-        reasons = {u["skill"]: u["reason"] for u in evals["unmeasured"]}
-        self.assertEqual(reasons["gain"], "not in the last recorded result")
+    def test_what_measured_nothing_never_counts_and_the_reason_says_what_it_was(self) -> None:
+        case = self.case("beta-a")
+        unread = "no recorded result; docs/factory/evals/2026-02-01.json "
+        for content, reason in (
+            ("{ broken", unread + "is not valid JSON"),
+            ("[]", unread + "is not a record with schemaVersion 1"),
+            (json.dumps({"schemaVersion": 2, "cases": [case]}), unread + "is not a record with schemaVersion 1"),
+            (json.dumps({"schemaVersion": 1}), "no recorded result"),
+            (json.dumps({"schemaVersion": 1, "cases": {"beta-a": case}}), "no recorded result"),
+        ):
+            with self.subTest(content=content):
+                write(self.records / "2026-02-01.json", content)
+                self.assertTrue(self.reasons()["beta"].startswith(reason), self.reasons()["beta"])
+                self.assertEqual(self.evals()["no_gain"], [])
+        for changes, reason in (
+            ({"name": ["beta-a"]}, unread + "holds a case whose name is not text"),
+            ({"name": None}, unread + "holds a case whose name is not text"),
+            ({"aggregates": {"score": 0, "delta": None}}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0}}, NO_DIFFERENCE),
+            ({"aggregates": None}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0, "delta": "0.5"}}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0, "delta": float("nan")}}, NO_DIFFERENCE),
+            ({"skills": {}}, "no recorded result"),
+            ({"skills": None}, "no recorded result"),
+            ({"skills": {"beta": ["a list"]}}, CHANGED),
+        ):
+            with self.subTest(changes=changes):
+                self.record("2026-02-01", dict(case, **changes), "not an object")
+                self.assertIn(reason, self.reasons()["beta"])
+                self.assertEqual(self.evals()["no_gain"], [])
 
-    def test_plain_shape_for_other_results_files(self) -> None:
-        documents = {
-            "2026-02-01.md": "# Not JSON\n",
-            "2026-02-01.json": "{ broken",
-            "2026-02-01-v2.json": json.dumps({"schemaVersion": 2, "cases": [eval_case("neg-a", 0, -1)]}),
-        }
-        for name, content in documents.items():
-            with self.subTest(file=name):
-                for old in self.results.glob("*") if self.results.is_dir() else []:
-                    old.unlink()
-                write(self.results / name, content)
-                evals = self.evals()
-                self.assertEqual(evals["results"], dict(
-                    PLAIN_RESULTS, file="docs/factory/evals/" + name, date="2026-02-01", age_days=2,
-                ))
-                self.assertEqual(evals["no_gain"], [])
-                self.assertEqual(evals["unmeasured"], [{"skill": "nocase", "reason": "no eval case"}])
+    def test_a_record_that_cannot_be_read_does_not_hide_an_older_one(self) -> None:
+        self.record("2026-02-01", self.case("alpha-a"))
+        write(self.records / "2026-02-02.json", "<<<<<<< HEAD\n")
+        reasons = self.reasons()
+        self.assertNotIn("alpha", reasons)
+        self.assertIn("2026-02-02.json is not valid JSON", reasons["beta"])
 
-    def test_no_results_file_gives_empty_no_gain(self) -> None:
+    def test_two_cases_that_fail_in_two_ways_give_two_reasons(self) -> None:
+        outdated = dict(self.case("alpha-a"), skills={"alpha": "0" * 64})
+        self.record("2026-02-01", outdated, self.case("alpha-b", None))
+        self.assertEqual(self.reasons()["alpha"], "%s; %s" % (CHANGED, NO_DIFFERENCE))
+
+    def test_no_gain_needs_a_measured_difference_of_zero_or_less_in_every_case(self) -> None:
+        for second, expected in (
+            (self.case("alpha-b", -0.3), [{"skill": "alpha", "cases": ["alpha-a", "alpha-b"]}]),
+            (self.case("alpha-b", 0.1), []),
+            (self.case("alpha-b", None), []),
+            (dict(self.case("alpha-b", -0.3), skills={"alpha": "0" * 64}), []),
+        ):
+            with self.subTest(second=second):
+                self.record("2026-02-01", self.case("alpha-a", 0), second)
+                self.assertEqual(self.evals()["no_gain"], expected)
+                self.assertNotIn("alpha", self.reasons())
+        self.record("2026-02-01", self.case("alpha-a", 0))
         self.assertEqual(self.evals()["no_gain"], [])
 
 

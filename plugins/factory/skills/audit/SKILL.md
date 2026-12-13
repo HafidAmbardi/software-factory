@@ -31,11 +31,11 @@ Report each of these as a finding:
 - a skill whose recorded eval run shows no gain over running without it (`evals.no_gain`), with the verdict `remove` or `replace`;
 - a skill that `/skill-doctor` shows as never used, when that report is available.
 
-Put every skill in `evals.unmeasured` into one finding, each with its reason and the command that measures it (`scripts/run_evals.py` in the factory repo). The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage, so run the evals only when the user or an improvement cycle asks for it.
+Put every skill in `evals.unmeasured` into one finding, each with its reason, and give the command (`scripts/run_evals.py` in the factory repo). The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage, so run it only when they or an improvement cycle ask for it.
 
 ## 5. Prompt text
 
-`prompt_budget` counts the text this repository loads into every session, needed or not. What upstream plugins add is not in it: `/context` shows that in a live session. Report every sentence in `over`, and every pair in `similar_descriptions`, because skills that read alike get mixed up. Propose the first of these that works: delete it, move it to a file read on demand, let only the user start the skill, shorten it.
+`prompt_budget` counts the text this repository loads into every session, needed or not. `/context` in a live session shows what upstream plugins add. Report every sentence in `over`, and every pair in `similar_descriptions`, because skills that read alike get mixed up. Propose the first of these that works: delete it, move it to a file read on demand, let only the user start the skill, shorten it.
 
 ## 6. Staleness and quiet changes
 

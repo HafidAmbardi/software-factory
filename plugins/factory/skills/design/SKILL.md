@@ -1,0 +1,80 @@
+---
+name: design
+description: Design a new or reshaped screen in seven checked stages before and after it is built, and keep the design record. Started by the owner, or by the full lane when the owner agrees. Not for a small visual change or a bug.
+disable-model-invocation: true
+argument-hint: <what to design, or the slug of a record to resume>
+---
+
+# Design
+
+The design flow takes one piece of user interface work from the problem to checked, built screens. It writes a design record in `docs/design/<slug>/`, one file per stage. Every item in the record has an id and cites the earlier items it rests on. A script checks that, so the strictness does not depend on anyone's care.
+
+When the full lane read this file instead of the owner starting the skill, `${CLAUDE_SKILL_DIR}` means the folder this file is in.
+
+## When not to use it
+
+- The change adds no screen, no state and no step to a flow, and uses components and design tokens that exist. That is the fast lane.
+- Something that worked is broken. That is the bug lane.
+- The owner said to skip it. Go on with the full lane and do not offer it again for this work.
+- The repository has no user interface.
+
+## Size
+
+Count from the request and the code, and write the size in the front matter of `1-frame.md`. When two sizes fit, take the larger.
+
+| Size | The checkable fact | What it adds or may shorten |
+|---|---|---|
+| medium | One or two screens are added or reshaped, inside one flow that exists | Stage 2 may rest on repo, owner and desk facts. Stage 4 records one structure. |
+| large | Three or more screens, or a flow that has no entry in the navigation yet | Stage 4 compares two structures and records the choice. The check wants a DECISION by stage 5. |
+| xlarge | A new product, or a flow that every session passes through is redone | As large. Stage 2 asks the owner once for facts of class `users` or `data`. If there are none, stage 3 says so before the owner answers. |
+
+## Stages
+
+Read a stage file only when that stage starts. Copy its template from `${CLAUDE_SKILL_DIR}/templates/` into the record and fill it. Never change a table's header row, because the check reads the columns by name. Delete a template row you do not fill.
+
+| # | Stage file | It produces | Who decides | What must pass |
+|---|---|---|---|---|
+| 1 | [stages/1-frame.md](stages/1-frame.md) | The problem, the people, the outcome, the limits: BRIEF | owner | check `--stage 1` |
+| 2 | [stages/2-evidence.md](stages/2-evidence.md) | Facts with a class and a source, beliefs with a test: FACT, ASSUME | flow | check `--stage 2` |
+| 3 | [stages/3-define.md](stages/3-define.md) | Requirements and settled trade-offs: REQ, DECISION | owner | check `--stage 3` |
+| 4 | [stages/4-structure.md](stages/4-structure.md) | Flows, step by step, and the screens they need: STEP | flow | check `--stage 4` |
+| 5 | [stages/5-skeleton.md](stages/5-skeleton.md) | Every state of every screen, with its real words, and one inspection: STATE, ISSUE | flow | check `--stage 5` |
+| 6 | [stages/6-surface.md](stages/6-surface.md) | The visual direction, the design tokens, the specification: DECISION, SPEC | owner picks the direction | check `--stage 6` |
+| 7 | [stages/7-qa.md](stages/7-qa.md) | Proof that each specification was built, and a plan to try it on people: CHECK | flow; the owner sees the screenshots | check `--stage 7` |
+
+The check is one command. Run it from the repository root and read its output:
+
+`python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage <n>`
+
+Exit status 0 means the stage passed. Its module docstring lists every rule. Add `--json` for the summary that stage 7 puts in the pull request.
+
+## Rules that hold in every stage
+
+- A stage starts only when the check of the stage before it exits 0.
+- When the check fails, repair the record's content: add the missing fact, state or check, or drop the item that has no ground. Never add a citation to an item it does not rest on, never mark something `synthetic` as another class, and never edit the check or skip a stage.
+- When a later stage shows that an earlier item is wrong, change the earlier file first, then rerun the check for every stage from that file onward.
+- The owner answers at three points: the frame in stage 1, the trade-offs in stage 3, the visual direction in stage 6. Ask one question at a time, each with a recommended answer and the reason for it in one sentence. Everything else the flow decides, and writes as a DECISION row with `By` set to `agent`, so the owner can see it and overrule it.
+- A DECISION has a type. `evidence` cites a FACT or an ISSUE. `assumption` cites an ASSUME. `constraint` cites the limit that forces it. `direction` is a choice of taste, and only the owner makes one.
+- Text a model wrote about imagined users is a FACT of class `synthetic`. It may suggest a question. It never supports a requirement alone.
+- Severity runs from 0 to 4. A 3 stops some people from finishing a task and a 4 stops everyone. The check fails while a 3 or 4 is open. Fix a finding only when it names a concrete failure; mark the rest `accepted` with the reason in the Finding cell.
+- Write a persona, an empathy map, a journey map, a list of "how might we" questions or a table of named laws only when it changes a REQ, and then cite it as a FACT. Do not limit a list to seven items on the strength of Miller's number: it describes about four chunks held in memory, not what a menu may hold.
+- One tool owns each craft job. The stage file names it. Use it and do not restate its method here or in the record.
+
+## Resuming a record
+
+Run the check without `--stage`. It checks up to the highest stage whose file exists. If it exits 0, start the next stage. If not, fix the problems it lists, earliest file first. A file that holds only its template counts as not started: delete it and start that stage again.
+
+## Working with the full lane
+
+With the flow on, the full lane's steps and the stages interleave in this order.
+
+1. Stages 1 to 5. They take the place of the lane's clarify step. The interview in stages 1 and 3 is `mattpocock-skills:grilling`, used as a technique inside the flow.
+2. The lane's design check step. It comes after the skeleton because a flow can force a change to the data model, and the look should wait for that. If it changes a flow or a state, amend stages 4 and 5 and rerun their checks before going on.
+3. Stage 6.
+4. The lane's size and build steps and its verify step. The build reads `6-surface.md` as its specification and the `Done when` column of `3-define.md` for its tests. When the work needs more than one session, the record is the input to the specification the lane asks the owner to start.
+5. Stage 7.
+6. The lane's review, pull request and findings steps.
+
+When the owner started this skill directly, the work still takes the full lane. Use the `factory:intake` skill first, with the flow already chosen, then follow this order.
+
+Done when the check exits 0 at stage 7 and the pull request holds what stage 7 lists.

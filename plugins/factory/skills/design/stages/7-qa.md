@@ -1,0 +1,30 @@
+# Stage 7: QA
+
+Show that what was specified is what was built, look at it once more with fresh eyes, and leave the owner a plan for trying it on real people.
+
+## Builds on
+
+SPEC rows and the built product. The lane's verify step has passed; accessibility scans, performance and behaviour tests belong to the verify command and are not repeated here.
+
+## Steps
+
+1. Copy `templates/7-qa.md` into the record.
+2. Run the product with the built-in `run` skill and reach every state in `5-skeleton.md`, using the built-in `verify` skill or the repository's own `verify-*` skill to drive it. Save one screenshot per state and width under `shots/`, at the widths in the frame's limits.
+3. Write at least one CHECK row per SPEC. `Check` says what was compared. `Evidence` starts with the path of the screenshot or the test that shows it. `Result` is `pass`, `fail` or `not-run`. Compare what is on the screenshot with the rule in the SPEC, token by token and word by word; do not mark a row `pass` from the code alone.
+4. A `fail` goes back to the build, not to the specification, unless the build showed the specification to be wrong. Then amend `6-surface.md` first.
+5. Run the critic on the built screenshots: [../critic.md](../critic.md). Write its findings as ISSUE rows; an ISSUE may cite the CHECK whose screenshot shows it. Fix severity 3 and 4 once, take new screenshots under new names, and keep the earlier ones.
+6. Fill the plan for trying the result on people: who, which tasks from `4-structure.md`, and which result would change the design. Take the tests from the open ASSUME rows. The plan is the owner's to run. It blocks nothing, and nothing in the record may say it was run unless it was.
+7. Run the check with `--json`. Put in the pull request body: the screenshots of the `default` state of each screen at each width, the summary's open assumptions and unvalidated requirements, every ISSUE marked `accepted`, and the plan.
+
+## Limits
+
+- A CHECK whose evidence is a screenshot taken before the last change to that screen is `not-run`.
+- One critic round. A second round is the owner's call after seeing the pull request.
+
+## Done when
+
+- Every state has a screenshot at every width, and each `Evidence` path exists.
+- No CHECK is `fail` or `not-run`.
+- `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage 7` exits 0, which also means every SPEC is cited by a CHECK.
+
+Then hand over to the full lane's review step, as `SKILL.md` describes.

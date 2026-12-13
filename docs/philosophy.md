@@ -28,6 +28,8 @@ Agents treat comments as facts. A wrong or stale comment misleads them more than
 
 A setup that edits itself on every hunch drifts, grows and overfits. The factory changes itself only when there is evidence of a problem, one small change at a time, with the test and the rule for deciding written before the change is made. Most cycles end with "no change", and after three of those in a row the loop pauses itself. See [decision 0010](adr/0010-measured-improvement-with-stop-rules.md).
 
+What you ask for is handled differently. A capability you request is built as a release, with a decision record and eval cases, and then has to earn its place in the same audit as everything else. See [decision 0014](adr/0014-owner-requests-enter-as-releases.md).
+
 ## 7. Keep dangerous things out of reach
 
 Every published case of an agent destroying data had the same cause: the agent could reach a credential that could do the damage. Instructions did not stop any of them. So the protection is what an agent can reach: a local database, a throwaway branch, a read-only role. The command guard is a seatbelt on top. See [decision 0013](adr/0013-data-safety-by-reach.md).

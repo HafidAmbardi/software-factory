@@ -86,6 +86,10 @@ _Avoid_: optimisation run, self-improvement pass
 The file an **Improvement cycle** leaves behind, whatever its verdict.
 _Avoid_: test log, trial
 
+**Release**:
+A version of the **Factory** that adds what the owner asked for. It arrives with **Decision records** and eval cases, and ends with a baseline **Experiment record**.
+_Avoid_: upgrade, rollout
+
 **Metrics snapshot**:
 A dated file of delivery numbers for the last 30 days.
 _Avoid_: report, dashboard

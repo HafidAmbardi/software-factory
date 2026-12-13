@@ -27,6 +27,10 @@ The `factory:improve` skill follows these rules. They exist so that the loop sto
 
 The numbers behind rules 2, 8, 9 and 10 are in `.factory/config.json` under `improve`. [Decision 0010](../../adr/0010-measured-improvement-with-stop-rules.md) has the reasons.
 
+## What the loop does not cover
+
+A capability the owner asks for is a release, not a cycle. It takes the full lane and arrives with a decision record and an eval case for each new skill, and the release ends with a baseline record in this folder. The audit then judges it like any other part: it reports a skill whose eval run shows no gain over running without it, and that verdict can start a cycle. [Decision 0014](../../adr/0014-owner-requests-enter-as-releases.md) has the reasons.
+
 ## Three levels of evidence
 
 | Level | The question it answers | How | When |

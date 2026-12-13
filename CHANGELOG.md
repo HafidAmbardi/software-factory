@@ -2,6 +2,10 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change in behaviour are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+- **Records.** A capability the owner asks for is recorded as a release: a decision record and eval cases on entry, then the audit and the loop judge it like any other part. See decision 0014.
+
 ## 0.1.0 (2026-12-14)
 
 First version.

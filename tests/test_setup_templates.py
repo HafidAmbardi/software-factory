@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,12 +12,15 @@ from pathlib import Path
 from typing import List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATES = ROOT / "plugins" / "factory" / "skills" / "setup" / "templates"
+SETUP = ROOT / "plugins" / "factory" / "skills" / "setup"
+TEMPLATES = SETUP / "templates"
 DASH = "/bin/dash"
 GIT = shutil.which("git") or "git"
 SECRET = "api_key = live-1234\n"
 NOT_CONFIGURED = "no quick checks are configured yet"
 NO_SCAN = "pushes without a secret scan"
+SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ -[^`\n]*")
+SCAN_FLAGS = " --redact --ignore-gitleaks-allow --report-format json --report-path -"
 
 # Reads commits only, takes the range from --log-opts and exits with 1 on a hit, as Betterleaks 1.10.1 does.
 FAKE_BETTERLEAKS = r"""#!/bin/sh
@@ -232,6 +236,17 @@ class PushScanTest(unittest.TestCase):
 @unittest.skipUnless(os.access(DASH, os.X_OK), "dash is not installed")
 class PushScanUnderDashTest(PushScanTest):
     shell = DASH
+
+
+class ScanCommandTest(unittest.TestCase):
+    def test_every_scan_prints_the_redacted_report_and_no_source_line(self) -> None:
+        sources = sorted((SETUP / "playbooks").glob("*.md")) + [TEMPLATES / "scripts" / "pre-push"]
+        commands = [(path.name, found) for path in sources for found in SCAN_COMMAND.findall(path.read_text(encoding="utf-8"))]
+        self.assertEqual({name for name, _ in commands}, {"git-github.md", "python.md", "typescript.md", "pre-push"})
+        for name, command in commands:
+            with self.subTest(source=name, command=command):
+                self.assertIn(SCAN_FLAGS, command)
+                self.assertNotRegex(command, r" (?:-v|--verbose)\b")
 
 
 if __name__ == "__main__":

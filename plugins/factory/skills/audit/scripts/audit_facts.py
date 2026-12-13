@@ -34,6 +34,7 @@ from urllib.parse import unquote
 DESCRIPTION_LIMIT = 1536
 INSTRUCTION_LINE_BUDGET = 150
 CHANGED_PATHS_LIMIT = 50
+GITHUB_COMPARE_FILES_LIMIT = 300
 GH_TIMEOUT_SECONDS = 20
 GIT_TIMEOUT_SECONDS = 20
 OFFICIAL_MARKETPLACE_ARGS = [
@@ -446,6 +447,11 @@ def upstream_facts(
                         if isinstance(f, dict) and isinstance(f.get("filename"), str)
                     ]
                     facts["changed_paths"] = [n for n in names if within_paths(n, paths)][:CHANGED_PATHS_LIMIT]
+                    if len(files) >= GITHUB_COMPARE_FILES_LIMIT:
+                        errors.append(
+                            "compare: GitHub names only the first %d changed files, so changed_paths can miss some. "
+                            "Read each of the entry's paths at both commits" % GITHUB_COMPARE_FILES_LIMIT
+                        )
                 except _GhError as exc:
                     errors.append("compare: %s" % exc)
         elif head:

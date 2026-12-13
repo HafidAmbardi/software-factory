@@ -268,6 +268,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read. A `playbook` entry has none.
   - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
+  - GitHub's comparison names at most 300 changed files. When it reaches that number, `error` says so, because `changed_paths` can then miss some.
   - Several problems in one entry are joined with `; ` in `error`.
 - `jobs`: `duplicates`, a list of `{ "job", "tools" }` for each job claimed by more than one tool across `upstream`, `builtin` and `local`.
 - `skills`: for each `SKILL.md` under `plugins/*/skills/` and `.claude/skills/`, outside any `templates/` folder: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`).

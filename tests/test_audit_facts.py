@@ -4,6 +4,8 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -275,6 +277,325 @@ class AuditFactsTest(unittest.TestCase):
         for entry in report["upstreams"]:
             self.assertIn("gh is not installed", entry["error"])
             self.assertIsNone(entry["head_sha"])
+
+
+ROUTING_SOURCE = (
+    '"""Doc."""\n'
+    "from __future__ import annotations\n\n"
+    "ROUTING_NOTE = (\n"
+    '    "abcde "\n'
+    '    "fghij"\n'
+    ")\n\n\n"
+    "def helper() -> None:\n"
+    '    ROUTING_NOTE = "ignored because it is not at module level"\n'
+)
+ROUTING_LENGTH = len("abcde fghij")
+ALPHA_DESCRIPTION = "Reviews pull requests for security problems and risky changes."
+BETA_DESCRIPTION = "Reviews pull requests for security problems and slow changes."
+GAMMA_DESCRIPTION = "Plans database migrations for security problems carefully."
+
+
+def plugin_manifest(root: Path, folder: str) -> None:
+    write(root / "plugins" / folder / ".claude-plugin" / "plugin.json", json.dumps({"name": folder}))
+
+
+def build_budget_fixture(root: Path, config: Any = None) -> None:
+    plugin_manifest(root, "one")
+    plugin_manifest(root, "two")
+    skills_one = root / "plugins" / "one" / "skills"
+    write(skills_one / "alpha" / "SKILL.md", skill_text("alpha", ALPHA_DESCRIPTION, "when_to_use: \"wtu\"\n"))
+    write(skills_one / "gamma" / "SKILL.md", skill_text("gamma", GAMMA_DESCRIPTION))
+    write(skills_one / "quiet" / "SKILL.md", skill_text("quiet", "x" * 900, "disable-model-invocation: true\n"))
+    write(root / "plugins" / "two" / "skills" / "beta" / "SKILL.md", skill_text("beta", BETA_DESCRIPTION))
+    write(root / "plugins" / "one" / "hooks" / "hook_context.py", ROUTING_SOURCE)
+    write(root / "plugins" / "two" / "hooks" / "hook_context.py", "OTHER = 'x'\n")
+    write(root / "plugins" / "nomanifest" / "skills" / "zeta" / "SKILL.md", skill_text("zeta", ALPHA_DESCRIPTION))
+    write(root / "AGENTS.md", "0123456789\n")
+    write(root / "CLAUDE.md", "@AGENTS.md\n")
+    if config is not None:
+        write(root / ".factory" / "config.json", json.dumps(config))
+
+
+def listed_characters(*skills: Any) -> int:
+    return sum(len(name) + len(description) + len(extra) for name, description, extra in skills)
+
+
+def git(root: Path, *args: str, date: str = "") -> None:
+    env = dict(os.environ)
+    env.update({
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+    })
+    if date:
+        env["GIT_AUTHOR_DATE"] = date + "T12:00:00"
+        env["GIT_COMMITTER_DATE"] = date + "T12:00:00"
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=env, timeout=30)
+
+
+class PromptBudgetTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def budget(self, config: Any = None) -> Dict[str, Any]:
+        build_budget_fixture(self.root, config)
+        return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)["prompt_budget"]
+
+    def test_instruction_characters_do_not_count_an_import_twice(self) -> None:
+        budget = self.budget()
+        self.assertEqual(
+            budget["instruction_characters"],
+            [{"path": "AGENTS.md", "characters": 11}, {"path": "CLAUDE.md", "characters": 0}],
+        )
+
+    def test_claude_md_own_text_is_counted(self) -> None:
+        build_budget_fixture(self.root)
+        write(self.root / "CLAUDE.md", "@AGENTS.md\nExtra.\n")
+        budget = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["prompt_budget"]
+        self.assertEqual(budget["instruction_characters"][1], {"path": "CLAUDE.md", "characters": 7})
+
+    def test_listed_skips_user_only_skills_and_plugins_without_manifest(self) -> None:
+        budget = self.budget()
+        self.assertEqual(budget["listed"], [
+            {"plugin": "one", "skills": 2, "characters": listed_characters(
+                ("alpha", ALPHA_DESCRIPTION, "wtu"), ("gamma", GAMMA_DESCRIPTION, ""))},
+            {"plugin": "two", "skills": 1, "characters": listed_characters(("beta", BETA_DESCRIPTION, ""))},
+        ])
+
+    def test_hook_note_follows_routing_reminder(self) -> None:
+        cases = [
+            (None, ROUTING_LENGTH, 0),
+            ({"version": 1}, ROUTING_LENGTH, 0),
+            ({"routing": {"reminder": "prompt"}}, ROUTING_LENGTH, 0),
+            ({"routing": {"reminder": "session"}}, 0, ROUTING_LENGTH),
+            ({"routing": {"reminder": "off"}}, 0, 0),
+        ]
+        for config, per_prompt, session in cases:
+            with self.subTest(config=config):
+                config_path = self.root / ".factory" / "config.json"
+                if config_path.exists():
+                    config_path.unlink()
+                budget = self.budget(config)
+                self.assertEqual(
+                    budget["hook_notes"],
+                    [{"plugin": "one", "per_prompt_characters": per_prompt, "session_start_characters": session}],
+                )
+                self.assertEqual(budget["per_prompt_characters"], per_prompt)
+                listed = sum(entry["characters"] for entry in budget["listed"])
+                self.assertEqual(budget["session_start_characters"], 11 + 0 + listed + session)
+
+    def test_similar_descriptions(self) -> None:
+        budget = self.budget()
+        self.assertEqual(budget["similar_descriptions"], [{"skills": ["alpha", "beta"], "overlap": 0.8}])
+
+    def test_default_limits_and_per_prompt_sentence(self) -> None:
+        budget = self.budget()
+        self.assertEqual(
+            budget["limits"],
+            {"session_start_characters": 5400, "description_characters": 350, "listed_skills": 5},
+        )
+        self.assertEqual(budget["over"], [
+            "The routing note adds %d characters to every prompt; the target is 0." % ROUTING_LENGTH,
+        ])
+
+    def test_nothing_over(self) -> None:
+        budget = self.budget({"routing": {"reminder": "off"}})
+        self.assertEqual(budget["over"], [])
+
+    def test_every_over_sentence_with_overridden_limits(self) -> None:
+        config = {
+            "routing": {"reminder": "session"},
+            "budget": {"session_start_characters": 100, "description_characters": 62, "listed_skills": 1},
+        }
+        budget = self.budget(config)
+        self.assertEqual(
+            budget["limits"],
+            {"session_start_characters": 100, "description_characters": 62, "listed_skills": 1},
+        )
+        total = budget["session_start_characters"]
+        self.assertEqual(budget["over"], [
+            "Session-start text is %d characters, over the limit of 100." % total,
+            "The description of skill alpha is %d characters, over the limit of 62."
+            % (len(ALPHA_DESCRIPTION) + 3),
+            "Plugin one lists 2 model-invocable skills, over the limit of 1.",
+        ])
+
+    def test_config_validation_of_new_blocks(self) -> None:
+        config = {
+            "budget": {"session_start_characters": "big", "listed_skills": 3, "extra": 1},
+            "scout": {
+                "enabled": "yes", "max_looked_at": 5, "max_proposals": 1, "min_age_days": 2,
+                "recheck_days": 7, "extra": 1,
+            },
+            "sweep": {
+                "writes": "issues", "max_items": "many", "stale_days": 3, "trusted_logins": [],
+                "host": "github.com", "extra": 1,
+            },
+        }
+        build_budget_fixture(self.root, config)
+        report = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)
+        errors = report["config"]["errors"]
+        self.assertEqual(sorted(errors), sorted([
+            "wrong type: budget.session_start_characters should be a integer",
+            "unknown key: budget.extra",
+            "wrong type: scout.enabled should be a boolean",
+            "unknown key: scout.extra",
+            "wrong type: sweep.max_items should be a integer",
+            "unknown key: sweep.extra",
+        ]))
+        self.assertEqual(report["prompt_budget"]["limits"]["session_start_characters"], 5400)
+        self.assertEqual(report["prompt_budget"]["limits"]["listed_skills"], 3)
+
+    def test_config_validation_of_remaining_wrong_types(self) -> None:
+        config = {
+            "budget": {"description_characters": 1.5, "listed_skills": True},
+            "scout": {"max_looked_at": "1", "max_proposals": None, "min_age_days": [], "recheck_days": "x"},
+            "sweep": {"writes": 1, "stale_days": "x", "trusted_logins": "me", "host": 1},
+        }
+        build_budget_fixture(self.root, config)
+        errors = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["config"]["errors"]
+        self.assertEqual(len(errors), 10)
+        self.assertTrue(all(e.startswith("wrong type: ") for e in errors))
+
+
+class EvalsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        plugin_manifest(self.root, "one")
+        skills = self.root / "plugins" / "one" / "skills"
+        for name in ("intake", "review", "setup", "tagged"):
+            write(skills / name / "SKILL.md", skill_text(name, "Does %s." % name))
+        write(skills / "quiet" / "SKILL.md", skill_text("quiet", "Quiet.", "disable-model-invocation: true\n"))
+        evals = self.root / "plugins" / "one" / "evals"
+        write(evals / "intake" / "prompt.md", "---\ntags: [safety]\n---\nprompt\n")
+        write(evals / "intake-bug" / "prompt.md", "---\ndescription: d\n---\nprompt\n")
+        write(evals / "safety-check" / "prompt.md", "---\ntags: [tagged, \"quiet\"]\n---\nprompt\n")
+        write(evals / "review-empty" / "graders" / "g.md", "no prompt here\n")
+        write(evals / "results" / "prompt.md", "not a case\n")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def evals(self, now: Any = None) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+
+    def test_coverage_by_name_prefix_and_tag(self) -> None:
+        evals = self.evals()
+        self.assertEqual(evals["cases"], 3)
+        self.assertEqual(evals["by_skill"], {
+            "intake": ["intake", "intake-bug"],
+            "quiet": ["safety-check"],
+            "tagged": ["safety-check"],
+        })
+        self.assertEqual(evals["skills_without_case"], ["review", "setup"])
+
+    def test_no_results_folder(self) -> None:
+        evals = self.evals()
+        self.assertIsNone(evals["results"])
+        self.assertEqual(evals["unmeasured"], [
+            {"skill": "intake", "reason": "no recorded result"},
+            {"skill": "quiet", "reason": "no recorded result"},
+            {"skill": "review", "reason": "no eval case"},
+            {"skill": "setup", "reason": "no eval case"},
+            {"skill": "tagged", "reason": "no recorded result"},
+        ])
+
+    def test_results_file_and_changes_after_it(self) -> None:
+        git(self.root, "init", "-q")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "first", date="2026-01-10")
+        write(self.root / "plugins" / "one" / "skills" / "tagged" / "SKILL.md", skill_text("tagged", "Changed."))
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "second", date="2026-03-01")
+        results = self.root / "docs" / "factory" / "evals"
+        write(results / "2026-02-01.json", "{}")
+        write(results / "2026-01-05-run.md", "old")
+        write(results / "README.md", "not dated")
+        write(results / "latest.json", "not dated")
+        now = dt.datetime(2026, 2, 11, 9, 0).astimezone()
+        evals = self.evals(now)
+        self.assertEqual(evals["results"], {"file": "docs/factory/evals/2026-02-01.json", "date": "2026-02-01", "age_days": 10})
+        self.assertEqual(evals["unmeasured"], [
+            {"skill": "review", "reason": "no eval case"},
+            {"skill": "setup", "reason": "no eval case"},
+            {"skill": "tagged", "reason": "changed after the last recorded result"},
+        ])
+
+    def test_uncommitted_skill_without_git_counts_as_measured(self) -> None:
+        write(self.root / "docs" / "factory" / "evals" / "2026-02-01.json", "{}")
+        unmeasured = self.evals()["unmeasured"]
+        self.assertEqual([u["skill"] for u in unmeasured], ["review", "setup"])
+
+
+class HandledByPullRequestTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def handled(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["handled_by_pull_request"]
+
+    def write_findings(self) -> None:
+        write(self.root / "docs" / "factory" / "findings.md", "\n".join([
+            "# Findings",
+            "",
+            "## Open",
+            "",
+            "- 2026-06-01 | verify | open item | x -> pull request #9",
+            "",
+            "## Handled",
+            "",
+            "- 2026-01-01 | verify | old | x -> pull request #1",
+            "- 2026-03-01 | verify | new | x -> pull request #2",
+            "- 2026-03-02 | verify | new again | x -> pull request #3",
+            "- 2026-03-03 | review | new | x -> pull request #4",
+            "- 2026-03-04 | review | other ending | x -> experiment 0002",
+            "- 2026-03-05 | review | pull request in the middle -> pull request #5 then text",
+            "",
+            "## Later",
+            "",
+            "- 2026-04-01 | verify | another section | x -> pull request #6",
+            "",
+        ]))
+
+    def test_no_file(self) -> None:
+        self.assertEqual(self.handled(), {"total": 0, "since_last_audit": 0, "areas": {}})
+
+    def test_no_audit_counts_everything(self) -> None:
+        self.write_findings()
+        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 4, "areas": {"verify": 3, "review": 1}})
+
+    def test_lines_before_and_after_the_last_audit(self) -> None:
+        self.write_findings()
+        write(self.root / "docs" / "factory" / "audits" / "2026-03-01.md", "---\ndate: 2026-03-01\n---\n")
+        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 2, "areas": {"verify": 1, "review": 1}})
+
+
+class ThisRepositoryTest(unittest.TestCase):
+    def test_output_for_this_repository(self) -> None:
+        repo = Path(__file__).resolve().parents[1]
+        buffer = io.StringIO()
+        with mock.patch.object(audit_facts, "run_gh", forbidden_gh), redirect_stdout(buffer):
+            status = audit_facts.main(["--repo", str(repo), "--offline", "--claude-bin", str(repo / "no-claude")])
+        self.assertEqual(status, 0)
+        data = json.loads(buffer.getvalue())
+        for key in (
+            "generated_at", "repo", "claude_code", "last_audit", "days_since_last_audit", "upstreams", "jobs",
+            "skills", "description_budget", "instructions", "dead_references", "config", "overdue",
+            "prompt_budget", "evals", "handled_by_pull_request",
+        ):
+            self.assertIn(key, data)
+        self.assertEqual(data["config"]["errors"], [])
 
 
 if __name__ == "__main__":

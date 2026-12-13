@@ -368,8 +368,8 @@ class PromptBudgetTest(unittest.TestCase):
 
     def test_hook_note_follows_routing_reminder(self) -> None:
         cases = [
-            (None, ROUTING_LENGTH, 0),
-            ({"version": 1}, ROUTING_LENGTH, 0),
+            (None, 0, 0),
+            ({"version": 1}, 0, ROUTING_LENGTH),
             ({"routing": {"reminder": "prompt"}}, ROUTING_LENGTH, 0),
             ({"routing": {"reminder": "session"}}, 0, ROUTING_LENGTH),
             ({"routing": {"reminder": "off"}}, 0, 0),
@@ -393,7 +393,7 @@ class PromptBudgetTest(unittest.TestCase):
         self.assertEqual(budget["similar_descriptions"], [{"skills": ["alpha", "beta"], "overlap": 0.8}])
 
     def test_default_limits_and_per_prompt_sentence(self) -> None:
-        budget = self.budget()
+        budget = self.budget({"routing": {"reminder": "prompt"}})
         self.assertEqual(
             budget["limits"],
             {"session_start_characters": 5400, "description_characters": 350, "listed_skills": 5},

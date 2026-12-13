@@ -64,7 +64,7 @@ Adopt when all sixteen are asked about, all shapes that must pass do pass, the r
 
 The change was called adopted too early. The first version was two regular expressions, and its tests held few of the shapes that must pass. Three reviewers then ran ordinary commands through it. It missed a push behind `if !` or `timeout`, in a command that spans lines, and after `git checkout main` in the same command. It asked about a commit message that quotes one of the shapes. It stayed silent about `git push origin main` when git gave no answer, and it needed more than its time limit for some long commands. By the decision rule that was a rejection. It had not been released, so the two rules were written again instead of reverted: the guard now splits a command as a shell would. The same measures were then taken again.
 
-A second review of the rewritten guard found seven smaller gaps, such as `git checkout -b fix` when `fix` exists already: git stays on `main`, and the push that follows went unasked. Five are closed, each with a test that failed before. The other two, a `cd` that fails and three rare spellings, are on the list of known misses. The numbers below are those of the guard after that.
+A second review of the rewritten guard found seven smaller gaps, such as `git checkout -b fix` when `fix` exists already: git stays on `main`, and the push that follows went unasked. Six are closed, each with a test that failed before. The seventh, three rare spellings, is on the list of known misses, and so is a `cd` that fails. The numbers below are those of the guard after that.
 
 | What | Before | First version | Final version | Rule |
 |---|---|---|---|---|

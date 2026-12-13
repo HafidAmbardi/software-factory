@@ -398,7 +398,7 @@ def upstream_facts(
     if tracking == "pinned":
         facts["marketplace_pin"] = plugin_sha(find_plugin_entry(local_marketplace, name))
         facts["pin_mismatch"] = facts["marketplace_pin"] != pinned
-    elif tracking != "official-marketplace":
+    elif tracking not in ("official-marketplace", "playbook"):
         errors.append("unknown tracking value")
     if offline:
         facts["error"] = "; ".join(errors) or None

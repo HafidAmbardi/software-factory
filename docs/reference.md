@@ -108,9 +108,9 @@ Every tool the factory relies on, the jobs it does, where it comes from and the 
 }
 ```
 
-`upstream` lists tools maintained by someone else and installed as plugins. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
+`upstream` lists tools maintained by someone else: plugins, and the command-line tools that a setup playbook installs in a product repo. Linters such as Ruff, ESLint and their plugins get no entry, because the lockfile of the product pins them. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
 
-`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit) or `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`).
+`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit), `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
 
 ## 4. Hooks (`plugins/factory/hooks/`)
 
@@ -265,7 +265,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
-  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read. A `playbook` entry has none.
   - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - Several problems in one entry are joined with `; ` in `error`.
@@ -374,7 +374,7 @@ All subprocesses run with the current Python interpreter and a 120-second limit.
 | `experiment-index` | `docs/factory/experiments/README.md` | Table `\| # \| Experiment \| Status \| Opened \| Closed \|` from the front matter keys `id`, `title`, `status`, `opened`, `closed` of each `docs/factory/experiments/NNNN-*.md`, sorted by number, the number (`id`, else the file number) linked to the file. With no records, the single line `No experiments recorded yet.` |
 | `toolbox-tools` | `docs/toolbox.md` | Table `\| Tool \| Kind \| What it is \| Jobs \|`, one row per `toolbox.json` entry in file order (`upstream`, `builtin`, `local`). Tool is the name in backticks, Kind is `upstream`, `built-in` or `local`, What it is is `what` (empty when absent), Jobs are joined with `, `. |
 | `toolbox-upstreams` | `docs/toolbox.md` | Table `\| Upstream \| Source \| Version tracking \| Reviewed pin \| Licence \| Required \| Last reviewed \|`. Source is `repo`, Reviewed pin is the first 7 characters of `pinned_sha` in backticks, Required is `yes` or `no`. |
-| `upstream-plugins` | `plugins/factory/skills/setup/upstream-plugins.md` | Table `\| Plugin \| Needed \| Install command \| Used for \|`: every `upstream` entry (Needed is `required` or `optional`), then every `builtin` entry with an `install` key (Needed is `recommended`). The install command is in backticks; Used for is the jobs joined with `, `. |
+| `upstream-plugins` | `plugins/factory/skills/setup/upstream-plugins.md` | Table `\| Plugin \| Needed \| Install command \| Used for \|`: every `upstream` entry (Needed is `required` or `optional`) except those with `tracking` `playbook`, which are not plugins, then every `builtin` entry with an `install` key (Needed is `recommended`). The install command is in backticks; Used for is the jobs joined with `, `. |
 
 - `|` inside cell text is escaped as `\|` and runs of whitespace become one space. Output is deterministic.
 - A missing target file, a target without its marker pair, or a missing or unreadable `toolbox.json` is a problem. It is printed as `path: problem` and the exit status is 1 in both modes.

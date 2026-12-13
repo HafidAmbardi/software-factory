@@ -6,6 +6,7 @@ Every improvement cycle leaves one record here, including the cycles that change
 | # | Experiment | Status | Opened | Closed |
 |---|---|---|---|---|
 | [0001](0001-baseline.md) | Baseline for version 0.1.0 | no-change | 2026-12-14 | 2026-12-14 |
+| [0002](0002-guard-default-branch-and-merges.md) | Ask before a push to the default branch or a merge | running | 2026-12-14 |  |
 <!-- generated:experiment-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record. The record format is in [the reference](../../reference.md), and the template is `plugins/factory/skills/improve/experiment-template.md`.

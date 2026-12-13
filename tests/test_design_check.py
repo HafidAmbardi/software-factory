@@ -17,7 +17,7 @@ from unittest import mock
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
-    / "plugins" / "design-track" / "skills" / "design" / "scripts" / "design_check.py"
+    / "plugins" / "factory" / "skills" / "design" / "scripts" / "design_check.py"
 )
 
 STAGE_NAMES: Dict[int, str] = {

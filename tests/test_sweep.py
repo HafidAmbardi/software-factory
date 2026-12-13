@@ -27,10 +27,6 @@ NO_FIXTURE = 501
 PLAN_KEYS = {
     "host", "repo", "viewer", "can_write", "enabled", "writes", "generated_at", "limits", "counts", "items", "notes",
 }
-ITEM_KEYS = {
-    "number", "kind", "url", "author", "author_class", "created_at", "updated_at", "age_days", "labels", "row",
-    "action", "allowed", "reason", "flags",
-}
 REPORT_SECTIONS = ["Needs you", "Will do", "Ready for the queue", "Deferred"]
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 FAKE_HOST_PROGRAM = r"""#!/bin/sh
@@ -1032,7 +1028,8 @@ class IssueRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.issue(5, labels=["bug", "agent", "risk:high"])
         item = world.item(5)
-        self.assertEqual((item["row"], item["action"], item["deferred"]), ("issue-new-trusted", "judge-readiness", False))
+        self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
+        self.assertNotIn("deferred", item)
         self.assertEqual([call for call in world.requested() if "/issues/5" in call], [])
 
     def test_new_issue_from_an_untrusted_author_or_a_bot_goes_to_triage(self) -> None:
@@ -1150,7 +1147,8 @@ class PullRowsTest(unittest.TestCase):
         world.settings(risk_paths=[])
         world.checks(world.pull(9), check("build"))
         item = world.item(9)
-        self.assertEqual((item["row"], item["flags"]), ("pr-owner", []))
+        self.assertEqual(item["row"], "pr-owner")
+        self.assertNotIn("flags", item)
         self.assertNotIn("GET repos/octo/widgets/pulls/9/files", world.requested())
 
     def test_agent_pull_request_handed_to_the_owner_is_left_alone(self) -> None:
@@ -1225,7 +1223,7 @@ class PullRowsTest(unittest.TestCase):
         item = item_of(plan, 9)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("pr-agent", "report", True))
         self.assertEqual(item["reason"], "checks passed; it waits for you to merge it")
-        self.assertEqual((item["checks"], item["review_comments_waiting"], item["flags"]), ("passing", 0, []))
+        self.assertEqual((item["checks"], item["review_comments_waiting"]), ("passing", 0))
         self.assertEqual(plan["counts"]["by_action"], {"report": 1})
         sections = report_sections(world.report())
         self.assertEqual({name: numbers(lines) for name, lines in sections.items()},
@@ -1283,10 +1281,10 @@ class PullRowsTest(unittest.TestCase):
             world.pushed(number, age=2)
             world.review_comments(number)
         plan = world.plan()
-        self.assertEqual([(item["row"], item["action"], item["reason"]) for item in plan["items"]],
-                         [("pr-agent", "none", "")] * 2)
-        self.assertEqual([(item["checks"], item["flags"]) for item in plan["items"]],
-                         [("passing", ["draft"]), ("none", [])])
+        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]], [("pr-agent", "none")] * 2)
+        self.assertEqual([(item["checks"], item.get("flags")) for item in plan["items"]],
+                         [("passing", ["draft"]), ("none", None)])
+        self.assertEqual([item for item in plan["items"] if "reason" in item], [])
         self.assertEqual([call for call in world.requested() if "/reviews" in call or "head=" in call], [])
         self.assertEqual(report_sections(world.report())["Needs you"], [])
 
@@ -1410,7 +1408,7 @@ class PullRowsTest(unittest.TestCase):
                          [("pr-owner", "report"), ("pr-owner", "report"), ("pr-owner", "none")])
         self.assertIn("build", item_of(plan, 9)["reason"])
         self.assertIn("20 days", item_of(plan, 10)["reason"])
-        self.assertEqual([item["flags"] for item in plan["items"]], [[], [], ["draft"]])
+        self.assertEqual([item.get("flags") for item in plan["items"]], [None, None, ["draft"]])
         self.assertIn("title", item_of(plan, 9))
 
     def test_check_states(self) -> None:
@@ -1522,7 +1520,7 @@ class SecurityTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"], item["allowed"]),
                                  ("pr-foreign", "set-label:needs-triage", True))
-                self.assertEqual(item["flags"], [])
+                self.assertNotIn("flags", item)
         self.assertEqual([call for call in world.requested() if "/files" in call or "/commits/" in call], [])
         self.assertNotIn("GET repos/octo/widgets/pulls/4", world.requested())
 
@@ -1652,7 +1650,7 @@ class DeferralTest(unittest.TestCase):
         plan = self.world(2).plan()
         judged = [item for item in plan["items"] if item["action"] == "judge-readiness"]
         self.assertEqual([item["number"] for item in judged], [1, 2, 3, 4])
-        self.assertEqual([item["deferred"] for item in judged], [True, False, True, False])
+        self.assertEqual([item.get("deferred") for item in judged], [True, None, True, None])
         self.assertEqual([item["allowed"] for item in judged], [False, True, False, True])
         self.assertEqual(plan["counts"]["deferred"], 2)
         self.assertNotIn("deferred", item_of(plan, 5))
@@ -1683,28 +1681,60 @@ class PlanOutputTest(unittest.TestCase):
         self.assertEqual(set(plan["limits"]), {"max_items", "stale_days"})
         self.assertEqual(set(plan["counts"]), {"issues", "pull_requests", "untrusted", "bots", "deferred", "by_action"})
 
-    def test_item_shape_depends_on_the_author_class(self) -> None:
+    def test_item_holds_what_is_known_and_nothing_empty_but_allowed(self) -> None:
         world = GitHubWorld(self)
         world.issue(1, title="Add dark mode", body="Use the system setting.", labels=["bug"], age=3.5, idle=2)
-        world.issue(2, author="carol", association="NONE", title="Hello", body="World!")
-        world.pull(3, author="carol", association="NONE", body=None)
-        world.issue(4, body=None)
-        plan = world.plan()
-        trusted = item_of(plan, 1)
-        self.assertEqual(set(trusted), ITEM_KEYS | {"title", "body", "deferred"})
-        self.assertEqual(
-            {key: trusted[key] for key in ("number", "kind", "url", "author", "author_class", "age_days", "labels")},
-            {"number": 1, "kind": "issue", "url": "https://github.com/octo/widgets/issues/1", "author": "owner",
-             "author_class": "trusted", "age_days": 3, "labels": ["bug"]},
-        )
-        self.assertEqual((trusted["created_at"], trusted["updated_at"]), (days_ago(3.5), days_ago(2)))
-        self.assertEqual((trusted["title"], trusted["body"]), ("Add dark mode", "Use the system setting."))
-        untrusted = item_of(plan, 2)
-        self.assertEqual(set(untrusted), ITEM_KEYS | {"text_chars"})
-        self.assertEqual(untrusted["text_chars"], 11)
-        self.assertEqual(item_of(plan, 3)["url"], "https://github.com/octo/widgets/pull/3")
-        self.assertEqual(item_of(plan, 3)["text_chars"], len("A title"))
-        self.assertEqual(item_of(plan, 4)["body"], "")
+        world.issue(2, author="carol", association="NONE", title="Hello", body="World!", age=0.5)
+        world.checks(world.pull(3, draft=True, title="Add the footer"), check("build"))
+        world.issue(4, body=None, title="No text")["user"] = None
+        self.assertEqual(world.plan()["items"], [
+            {"number": 1, "kind": "issue", "author": "owner", "author_class": "trusted", "age_days": 3, "labels": ["bug"],
+             "row": "issue-new-trusted", "action": "judge-readiness", "allowed": False,
+             "reason": "new issue from a person with write access",
+             "title": "Add dark mode", "body": "Use the system setting."},
+            {"number": 2, "kind": "issue", "author": "carol", "author_class": "untrusted", "age_days": 0,
+             "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
+             "reason": "new issue from an account without write access", "text_chars": 11},
+            {"number": 3, "kind": "pull_request", "author": "owner", "author_class": "trusted", "age_days": 1,
+             "row": "pr-owner", "action": "none", "allowed": True, "flags": ["draft"], "checks": "passing",
+             "title": "Add the footer"},
+            {"number": 4, "kind": "issue", "author_class": "untrusted", "age_days": 1,
+             "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
+             "reason": "new issue from an account without write access", "text_chars": 7},
+        ])
+
+    def test_body_is_printed_only_where_a_step_reads_it(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(1, title="Judge this", body="Body 1")
+        world.issue(2, title="Build this", body="Body 2", labels=["ready-for-agent"])
+        world.events(2, labeled("ready-for-agent", "owner"))
+        world.issue(3, title="Decide this", body="Body 3", labels=["ready-for-human"], age=40, idle=20)
+        world.issue(4, title="Leave this", body="Body 4", labels=["needs-triage"])
+        world.green_agent_pull(5, title="Merge this", body="Body 5")
+        items = world.plan()["items"]
+        self.assertEqual([(item["action"], item["title"], item.get("body")) for item in items], [
+            ("judge-readiness", "Judge this", "Body 1"),
+            ("queue", "Build this", "Body 2"),
+            ("report", "Decide this", None),
+            ("none", "Leave this", None),
+            ("report", "Merge this", None),
+        ])
+
+    def test_every_item_is_printed_on_one_line(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(1, title="Add dark mode", body="First.\n\nSecond.\r\n")
+        world.issue(2, author="carol", association="NONE")
+        world.issue(3, labels=["needs-triage"])
+        for items in (3, 0):
+            with self.subTest(items=items):
+                status, out, _ = world.run("plan")
+                lines = out.split("\n")
+                plan = json.loads(out)
+                self.assertEqual((status, len(plan["items"])), (0, items))
+                self.assertEqual([json.loads(line.rstrip(",")) for line in lines if line.startswith('{"number"')], plan["items"])
+                self.assertLessEqual(len(lines), items + 4)
+                self.assertEqual(lines[-1], "")
+            world.entries.clear()
 
     def test_counts_and_order(self) -> None:
         world = GitHubWorld(self)
@@ -2067,7 +2097,6 @@ class GitLabTest(unittest.TestCase):
         self.assertEqual((trusted["kind"], trusted["author"], trusted["author_class"]), ("issue", "dev", "trusted"))
         self.assertEqual((trusted["row"], trusted["action"], trusted["age_days"]), ("issue-new-trusted", "judge-readiness", 3))
         self.assertEqual((trusted["title"], trusted["body"]), ("Add dark mode", "Use the system setting."))
-        self.assertEqual(trusted["url"], "https://gitlab.com/group/sub/widgets/-/issues/1")
         self.assertEqual((untrusted["author_class"], untrusted["row"], untrusted["action"]),
                          ("untrusted", "issue-new-untrusted", "set-label:needs-triage"))
         self.assertEqual(untrusted["text_chars"], len("zq-title") + len("zq-body"))
@@ -2151,7 +2180,6 @@ class GitLabTest(unittest.TestCase):
         item = world.item(11)
         self.assertEqual((item["kind"], item["number"], item["row"]), ("pull_request", 11, "pr-owner"))
         self.assertEqual((item["action"], item["checks"]), ("report", "failing"))
-        self.assertEqual(item["url"], "https://gitlab.com/group/sub/widgets/-/merge_requests/11")
         self.assertIn("GET projects/group%2Fsub%2Fwidgets/merge_requests/11", world.requested())
 
     def test_pipeline_states(self) -> None:

@@ -25,6 +25,8 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0016](0016-budget-for-always-loaded-text.md) | Hold always-loaded text to a budget | accepted |
 | [0017](0017-scout-by-job-and-let-candidates-wait.md) | Scout for tools by job, and let candidates wait | accepted |
 | [0018](0018-sweep-the-tracker-with-a-script.md) | Sweep the tracker with a script, and keep strangers' text away from the model | accepted |
+| [0019](0019-design-flow-inside-the-factory.md) | The design flow is a user-only skill in the factory plugin, and the interview is a technique inside it | accepted |
+| [0020](0020-every-design-item-cites-its-ground.md) | Every design item cites its ground, a script checks it, and the look has an owner | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

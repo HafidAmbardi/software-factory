@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -414,18 +415,11 @@ class PromptBudgetTest(unittest.TestCase):
         build_budget_fixture(self.root, config)
         return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)["prompt_budget"]
 
-    def test_instruction_characters_do_not_count_an_import_twice(self) -> None:
-        budget = self.budget()
+    def test_a_file_and_the_file_it_imports_count_with_all_their_text(self) -> None:
         self.assertEqual(
-            budget["instruction_characters"],
-            [{"path": "AGENTS.md", "characters": 11}, {"path": "CLAUDE.md", "characters": 0}],
+            self.budget()["instruction_characters"],
+            [{"path": "CLAUDE.md", "characters": 11}, {"path": "AGENTS.md", "characters": 11}],
         )
-
-    def test_claude_md_own_text_is_counted(self) -> None:
-        build_budget_fixture(self.root)
-        write(self.root / "CLAUDE.md", "@AGENTS.md\nExtra.\n")
-        budget = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["prompt_budget"]
-        self.assertEqual(budget["instruction_characters"][1], {"path": "CLAUDE.md", "characters": 7})
 
     def test_listed_skips_user_only_skills_and_plugins_without_manifest(self) -> None:
         budget = self.budget()
@@ -455,7 +449,7 @@ class PromptBudgetTest(unittest.TestCase):
                 )
                 self.assertEqual(budget["per_prompt_characters"], per_prompt)
                 listed = sum(entry["characters"] for entry in budget["listed"])
-                self.assertEqual(budget["session_start_characters"], 11 + 0 + listed + session)
+                self.assertEqual(budget["session_start_characters"], 11 + 11 + listed + session)
 
     def test_similar_descriptions(self) -> None:
         budget = self.budget()
@@ -529,6 +523,115 @@ class PromptBudgetTest(unittest.TestCase):
         errors = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["config"]["errors"]
         self.assertEqual(len(errors), 10)
         self.assertTrue(all(e.startswith("wrong type: ") for e in errors))
+
+
+class SessionStartTextTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        self.claude = self.root / ".claude"
+        self.claude.mkdir(parents=True)
+
+    def report(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
+
+    def loaded(self) -> Dict[str, int]:
+        return {entry["path"]: entry["characters"] for entry in self.report()["prompt_budget"]["instruction_characters"]}
+
+    def test_agents_md_loads_only_when_there_is_no_claude_md(self) -> None:
+        names = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/AGENTS.md"]
+        for name in names:
+            write(self.root / name, "0123456789")
+        for removed, loaded in (([], names[:3]), (names[:2], names[2:3]), (names[2:3], names[3:]), (names[3:], [])):
+            for name in removed:
+                (self.root / name).unlink()
+            with self.subTest(loaded=loaded):
+                self.assertEqual(self.loaded(), {name: 10 for name in loaded})
+
+    def test_imports_count_once_each_and_up_to_four_hops_away(self) -> None:
+        docs = self.root / "docs"
+        write(self.root / "CLAUDE.md", "\n".join([
+            "See @docs/one.md and again @docs/one.md",
+            "`@docs/code.md` \"@docs/quoted.md\" me@docs/mail.md @docs @docs/missing.md @../outside.md",
+            "```",
+            "@docs/fenced.md",
+            "```",
+            "@docs/a\\ space.md @%s" % (docs / "absolute.md"),
+        ]))
+        imported = {
+            "one.md": "@two.md @../CLAUDE.md", "two.md": "@sub/three.md", "sub/three.md": "@../four.md",
+            "four.md": "@five.md", "a space.md": "x", "absolute.md": "x",
+        }
+        for name, content in imported.items():
+            write(docs / name, content)
+        for name in ("five.md", "code.md", "quoted.md", "mail.md", "fenced.md"):
+            write(docs / name, "x")
+        write(self.root.parent / "outside.md", "x")
+        loaded = self.loaded()
+        self.assertGreater(loaded.pop("CLAUDE.md"), 100)
+        self.assertEqual(loaded, {"docs/" + name: len(content) for name, content in imported.items()})
+
+    def test_a_linked_file_counts_once(self) -> None:
+        write(self.root / "AGENTS.md", "x" * 1000)
+        (self.root / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.assertEqual(self.loaded(), {"AGENTS.md": 1000})
+
+    def test_rules_count_unless_they_are_limited_to_paths(self) -> None:
+        rules = self.claude / "rules"
+        write(rules / "always.md", "Always.\n")
+        write(rules / "api" / "errors.md", "---\nowner: me\n---\nErrors. @../../../docs/codes.md\n")
+        write(rules / "api" / "scoped.md", "---\npaths:\n  - \"src/**\"\n---\nScoped.\n")
+        write(rules / "notes.txt", "Notes.\n")
+        write(self.root / "docs" / "codes.md", "Codes.\n")
+        write(self.root / "CLAUDE.md", "@.claude/rules/always.md\n")
+        self.assertEqual(self.loaded(), {
+            "CLAUDE.md": 25, ".claude/rules/always.md": 8, ".claude/rules/api/errors.md": 32, "docs/codes.md": 7,
+        })
+
+    def test_html_comments_on_lines_of_their_own_do_not_count(self) -> None:
+        write(self.root / "CLAUDE.md", "<!-- A note\n@docs/more.md -->\nText <!-- here -->\n")
+        write(self.root / "docs" / "more.md", "x")
+        self.assertEqual(self.loaded(), {"CLAUDE.md": len("Text <!-- here -->\n")})
+
+    def test_the_own_skills_and_commands_of_the_project_are_listed(self) -> None:
+        skills, commands = self.claude / "skills", self.claude / "commands"
+        write(skills / "deploy" / "SKILL.md", skill_text("deploy", "Ships it.", "when_to_use: \"On request.\"\n"))
+        write(skills / "first-line" / "SKILL.md", "---\nname: first-line\n---\n\nThe first line.\nMore.\n")
+        write(skills / "long" / "SKILL.md", skill_text("long", "x" * 2000))
+        write(skills / "quiet" / "SKILL.md", skill_text("quiet", "Quiet.", "disable-model-invocation: 1\n"))
+        write(skills / "group" / "inner" / "SKILL.md", skill_text("inner", "Claude Code does not look here."))
+        write(self.root / "shared" / "linked" / "SKILL.md", skill_text("linked", "Linked."))
+        for name in ("linked", "linked-again"):
+            (skills / name).symlink_to("../../shared/linked")
+        write(commands / "tidy.md", "---\ndescription: Tidies.\n---\nGo.\n")
+        write(commands / "web" / "check.md", "Checks the web.\n")
+        write(commands / "deploy.md", "The skill of the same name hides this.\n")
+        write(commands / "manual.md", "---\ndisable-model-invocation: true\n---\nManual.\n")
+        budget = self.report()["prompt_budget"]
+        characters = listed_characters(
+            ("deploy", "Ships it.", "On request."), ("first-line", "The first line.", ""), ("long", "x" * 1536, ""),
+            ("linked", "Linked.", ""), ("tidy", "Tidies.", ""), ("web:check", "Checks the web.", ""),
+        )
+        self.assertEqual(budget["listed"], [{"plugin": None, "skills": 6, "characters": characters}])
+        self.assertEqual(budget["session_start_characters"], characters)
+
+    def test_the_own_skills_of_the_project_are_held_to_the_description_limit_and_compared(self) -> None:
+        build_budget_fixture(self.root, {"budget": {"description_characters": 62, "listed_skills": 1}})
+        shutil.rmtree(self.root / "plugins" / "one")
+        for name in ("own", "other"):
+            write(self.claude / "skills" / name / "SKILL.md", skill_text(name, ALPHA_DESCRIPTION, "when_to_use: wtu\n"))
+        budget = self.report()["prompt_budget"]
+        length = len(ALPHA_DESCRIPTION) + 3
+        self.assertEqual(budget["over"], [
+            "The description of skill %s is %d characters, over the limit of 62." % (name, length)
+            for name in ("other", "own")
+        ])
+        self.assertEqual(budget["similar_descriptions"], [
+            {"skills": ["other", "own"], "overlap": 1.0},
+            {"skills": ["beta", "other"], "overlap": 0.8},
+            {"skills": ["beta", "own"], "overlap": 0.8},
+        ])
 
 
 class EvalsTest(unittest.TestCase):

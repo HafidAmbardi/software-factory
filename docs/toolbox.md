@@ -41,7 +41,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 <!-- generated:toolbox-upstreams:start -->
 | Upstream | Source | Version tracking | Reviewed pin | Licence | Required | Last reviewed |
 |---|---|---|---|---|---|---|
-| mattpocock-skills | mattpocock/skills | pinned | `49dd158` | MIT | yes | 2026-12-13 |
+| mattpocock-skills | mattpocock/skills | pinned | `49dd158` | MIT | yes | 2026-12-14 |
 | pstack | cursor/plugins | pinned | `67f6abc` | MIT | no | 2026-12-13 |
 | security-audit | cloudflare/security-audit-skill | pinned | `b76cf16` | MIT | no | 2026-12-13 |
 | betterleaks | betterleaks/betterleaks | playbook | `39d5bdc` | MIT | no | 2026-12-14 |

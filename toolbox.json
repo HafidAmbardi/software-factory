@@ -27,8 +27,8 @@
         "prototype",
         "tracker-conventions"
       ],
-      "last_reviewed": "2026-12-13",
-      "review_scope": "Front matter of 27 skills at head 7dd7987; full text of ask-matt, grill-with-docs, to-spec, to-tickets, implement, retro, code-review and domain-modeling. Scripts and remaining skills not read."
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At the pin: all 190 files in full, except the lock file of its own build, where only the sources, the hashes and the install scripts were checked. No hook, server or program loads with it. Nothing was run or installed."
     },
     {
       "name": "pstack",

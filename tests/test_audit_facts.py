@@ -590,9 +590,10 @@ class SessionStartTextTest(unittest.TestCase):
         })
 
     def test_html_comments_on_lines_of_their_own_do_not_count(self) -> None:
-        write(self.root / "CLAUDE.md", "<!-- A note\n@docs/more.md -->\nText <!-- here -->\n")
+        kept = "Text <!-- here -->\n```html\n<!-- An example -->\n```\n"
+        write(self.root / "CLAUDE.md", "<!-- A note\n@docs/more.md -->\n" + kept)
         write(self.root / "docs" / "more.md", "x")
-        self.assertEqual(self.loaded(), {"CLAUDE.md": len("Text <!-- here -->\n")})
+        self.assertEqual(self.loaded(), {"CLAUDE.md": len(kept)})
 
     def test_the_own_skills_and_commands_of_the_project_are_listed(self) -> None:
         skills, commands = self.claude / "skills", self.claude / "commands"
@@ -615,6 +616,13 @@ class SessionStartTextTest(unittest.TestCase):
         )
         self.assertEqual(budget["listed"], [{"plugin": None, "skills": 6, "characters": characters}])
         self.assertEqual(budget["session_start_characters"], characters)
+
+    def test_a_plugin_skill_linked_into_the_project_counts_once(self) -> None:
+        build_budget_fixture(self.root)
+        (self.claude / "skills").mkdir()
+        (self.claude / "skills" / "beta").symlink_to("../../plugins/two/skills/beta")
+        listed = self.report()["prompt_budget"]["listed"]
+        self.assertEqual([entry["plugin"] for entry in listed], ["one", "two"])
 
     def test_the_own_skills_of_the_project_are_held_to_the_description_limit_and_compared(self) -> None:
         build_budget_fixture(self.root, {"budget": {"description_characters": 62, "listed_skills": 1}})

@@ -6,10 +6,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "scripts" / "verify"
+DASH = "/bin/dash"
 
 
 def plugin_directories() -> List[str]:
@@ -20,6 +21,8 @@ def plugin_directories() -> List[str]:
 
 
 class ManifestStepTest(unittest.TestCase):
+    shell: Optional[str] = None
+
     def setUp(self) -> None:
         self.scratch = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
@@ -29,12 +32,18 @@ class ManifestStepTest(unittest.TestCase):
         assert dirname is not None
         os.symlink(dirname, self.path_without_claude / "dirname")
 
-    def fake_claude(self, name: str, exit_code: int = 0) -> Path:
-        script = self.scratch / name
-        script.write_text(
-            '#!/bin/sh\necho "$@" >> "%s.log"\nexit %d\n' % (script, exit_code),
-            encoding="utf-8",
-        )
+    def fake_claude(self, name: str, exit_code: int = 0, fails_for: str = "") -> Path:
+        return self.write_fake(self.scratch / name, exit_code, fails_for)
+
+    def claude_on_path(self) -> Path:
+        return self.write_fake(self.path_without_claude / "claude", 0, "")
+
+    def write_fake(self, script: Path, exit_code: int, fails_for: str) -> Path:
+        lines = ["#!/bin/sh", 'echo "$@" >> "%s.log"' % script]
+        if fails_for:
+            lines.append('case "$*" in *"%s"*) exit 1 ;; esac' % fails_for)
+        lines.append("exit %d" % exit_code)
+        script.write_text("\n".join(lines) + "\n", encoding="utf-8")
         script.chmod(0o755)
         return script
 
@@ -45,8 +54,11 @@ class ManifestStepTest(unittest.TestCase):
     def run_manifests(self, extra: Dict[str, str]) -> "subprocess.CompletedProcess[str]":
         env = {"PATH": str(self.path_without_claude)}
         env.update(extra)
+        command = [str(VERIFY), "--manifests"]
+        if self.shell:
+            command.insert(0, self.shell)
         return subprocess.run(
-            [str(VERIFY), "--manifests"],
+            command,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -78,13 +90,28 @@ class ManifestStepTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.calls(running))
 
+    def test_the_running_claude_code_wins_over_the_path(self) -> None:
+        running = self.fake_claude("claude-b")
+        on_path = self.claude_on_path()
+        result = self.run_manifests({"CLAUDE_CODE_EXECPATH": str(running)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.calls(running))
+        self.assertEqual(self.calls(on_path), [])
+
     def test_a_stale_execpath_falls_through_to_the_path(self) -> None:
-        on_path = self.path_without_claude / "claude"
-        on_path.write_text('#!/bin/sh\necho "$@" >> "%s.log"\n' % on_path, encoding="utf-8")
-        on_path.chmod(0o755)
+        on_path = self.claude_on_path()
         result = self.run_manifests({"CLAUDE_CODE_EXECPATH": str(self.scratch / "gone")})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.calls(on_path))
+
+    def test_an_execpath_that_cannot_run_falls_through_to_the_path(self) -> None:
+        on_path = self.claude_on_path()
+        not_executable = self.scratch / "claude-plain-file"
+        not_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        for stale in (not_executable, self.scratch):
+            result = self.run_manifests({"CLAUDE_CODE_EXECPATH": str(stale)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls(on_path)), 2 * (1 + len(plugin_directories())))
 
     def test_fails_when_no_claude_command_exists(self) -> None:
         result = self.run_manifests({})
@@ -100,10 +127,26 @@ class ManifestStepTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.calls(running), [])
 
-    def test_fails_when_a_manifest_is_invalid(self) -> None:
+    def test_fails_when_claude_bin_cannot_run(self) -> None:
+        not_executable = self.scratch / "claude-plain-file"
+        not_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        for broken in (not_executable, self.scratch):
+            result = self.run_manifests({"CLAUDE_BIN": str(broken)})
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("Set CLAUDE_BIN", result.stderr)
+
+    def test_fails_when_the_marketplace_is_invalid(self) -> None:
         claude = self.fake_claude("claude-a", exit_code=1)
         result = self.run_manifests({"CLAUDE_BIN": str(claude)})
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(claude), ["plugin validate . --strict"])
+
+    def test_fails_when_one_plugin_is_invalid(self) -> None:
+        last = plugin_directories()[-1]
+        claude = self.fake_claude("claude-a", fails_for=last)
+        result = self.run_manifests({"CLAUDE_BIN": str(claude)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(claude)[-1], "plugin validate %s --strict" % last)
 
     def test_unknown_option_prints_usage(self) -> None:
         result = self.run_manifests({"CLAUDE_BIN": str(self.fake_claude("claude-a"))})
@@ -113,6 +156,11 @@ class ManifestStepTest(unittest.TestCase):
         )
         self.assertEqual(usage.returncode, 2)
         self.assertIn("--manifests", usage.stderr)
+
+
+@unittest.skipUnless(os.access(DASH, os.X_OK), "dash is not installed")
+class ManifestStepUnderDashTest(ManifestStepTest):
+    shell = DASH
 
 
 if __name__ == "__main__":

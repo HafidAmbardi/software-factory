@@ -38,8 +38,9 @@ no mention and no "<!--"; needs-info and handback need one and ready takes none.
 Exit status: 0 done; 1 refused by a guard, with one line on stderr and nothing
 written; 2 usage or environment error (not a git repository, no origin remote,
 unsupported host, host program missing, or a failed call). In a plan, a failed
-call about one item only makes that item a report. --now exists for tests; the
-default is the current time.
+call about one item only makes that item a report, unless the host answers that
+there were too many requests. --now exists for tests; the default is the current
+time.
 
 Host: the origin remote, as https://host/owner/name(.git),
 git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is read
@@ -539,6 +540,8 @@ class Tracker:
             try:
                 self.access[login] = self.has_write_access(account)
             except ApiFailure as failure:
+                if ends_the_run(failure):
+                    raise ApiFailure("the lookup of an account", failure.status) from failure
                 raise Unread("the write access of an account could not be read") from failure
         return "trusted" if self.access[login] else "untrusted"
 
@@ -1116,6 +1119,8 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = Tr
         author_class = tracker.classify(entry.author)
         decision = decide(tracker, entry, author_class, now, room)
     except SweepError as problem:
+        if ends_the_run(problem):
+            raise
         reason = str(problem) if isinstance(problem, Unread) else "the details could not be read"
         decision, entry.vouched = Decision(row_of(entry, "unread"), "report", reason), False
     if decision.action == JUDGE and not room:

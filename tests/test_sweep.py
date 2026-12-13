@@ -3133,7 +3133,7 @@ class ExitStatusTest(unittest.TestCase):
         for status in (403, 429):
             for call, reason in (
                 ("QUERY 1", "POST graphql"),
-                ("GET repos/octo/widgets/collaborators/dave/permission", "GET repos/octo/widgets/collaborators/dave/permission"),
+                ("GET repos/octo/widgets/collaborators/dave/permission", "the lookup of an account"),
             ):
                 with self.subTest(status=status, call=call):
                     world = GitHubWorld(self)

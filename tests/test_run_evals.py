@@ -21,11 +21,15 @@ FAKE_CLAUDE = r"""#!/bin/sh
 printf '%s\n' "$@" > "$0.args"
 pwd > "$0.cwd"
 for word in "$@"; do
-  [ "$previous" = --json ] && result_file="$word"
+  [ "$previous" = --output-dir ] && folder="$word"
   previous="$word"
 done
 . "$0.behaviour"
-[ -f "$0.result" ] && /bin/cat "$0.result" > "$result_file"
+if [ -f "$0.result" ] && [ -n "$folder" ]; then
+  /bin/mkdir -p "$folder"
+  /bin/cat "$0.result" > "$folder/aggregate-result.json"
+  echo "<html>" > "$folder/report.html"
+fi
 . "$0.ending"
 """
 
@@ -74,6 +78,7 @@ class RunEvalsTestCase(unittest.TestCase):
         self.script = self.repo / "scripts" / "run_evals.py"
         self.script.parent.mkdir(parents=True)
         shutil.copy(str(SCRIPT), str(self.script))
+        (self.repo / "plugins" / "factory" / "evals").mkdir(parents=True)
 
     def write_fake(self, path: Path, result: Any = None, behaviour: str = ":", ending: str = "exit 0") -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,6 +122,9 @@ class RunEvalsTestCase(unittest.TestCase):
     def was_run(self, fake: Path) -> bool:
         return beside(fake, "args").exists()
 
+    def arguments(self) -> List[str]:
+        return self.noted(self.claude, "args").splitlines()
+
     def record_path(self) -> Path:
         records = list((self.repo / "docs" / "factory" / "evals").glob("*"))
         self.assertEqual(len(records), 1, records)
@@ -125,17 +133,20 @@ class RunEvalsTestCase(unittest.TestCase):
     def record(self) -> Dict[str, Any]:
         return json.loads(self.record_path().read_text(encoding="utf-8"))
 
-    def contents(self) -> Dict[str, str]:
+    def visible_to_git(self) -> Dict[str, str]:
         return {
             path.relative_to(self.repo).as_posix(): path.read_text(encoding="utf-8") if path.is_file() else ""
-            for path in self.repo.rglob("*")
+            for path in self.repo.rglob("*") if "results" not in path.relative_to(self.repo).parts
         }
+
+    def counts(self, completed: "subprocess.CompletedProcess[str]") -> str:
+        return completed.stdout.splitlines()[-2]
 
     def assert_one_line_on_stderr(
         self, completed: "subprocess.CompletedProcess[str]", status: int, *words: str
     ) -> None:
         self.assertEqual(completed.returncode, status, completed.stderr)
-        self.assertEqual(completed.stdout, "")
+        self.assertNotIn("cases:", completed.stdout)
         self.assertEqual(len(completed.stderr.splitlines()), 1, completed.stderr)
         for word in words:
             self.assertIn(word, completed.stderr)
@@ -145,16 +156,13 @@ class CommandTest(RunEvalsTestCase):
     def test_passes_exactly_these_arguments_by_default(self) -> None:
         completed = self.record_result(eval_result(eval_case("intake-bug")))
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        arguments = self.noted(self.claude, "args").splitlines()
-        result_file = arguments[5]
+        arguments = self.arguments()
+        folder = arguments[5]
         self.assertEqual(
             arguments,
-            ["plugin", "eval", "plugins/factory", "--no-publish", "--json", result_file, "--max-cost-usd", "5"],
+            ["plugin", "eval", "./plugins/factory", "--no-publish", "--output-dir", folder, "--max-cost-usd", "5"],
         )
-        self.assertTrue(result_file.endswith(".json"), result_file)
-        self.assertTrue(os.path.isabs(result_file))
-        self.assertNotIn(self.repo, Path(result_file).parents)
-        self.assertFalse(os.path.exists(os.path.dirname(result_file)))
+        self.assertRegex(folder, r"^\./plugins/factory/evals/results/\d{4}-\d{2}-\d{2}T[0-9-]+Z$")
 
     def test_passes_the_optional_flags_when_given(self) -> None:
         completed = self.record_result(
@@ -162,12 +170,62 @@ class CommandTest(RunEvalsTestCase):
             "--runs", "1", "--case", "intake-*", "--max-cost-usd", "0.50", "--plugin", "plugins/other",
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        arguments = self.noted(self.claude, "args").splitlines()
+        arguments = self.arguments()
         self.assertEqual(
             arguments,
-            ["plugin", "eval", "plugins/other", "--no-publish", "--json", arguments[5],
+            ["plugin", "eval", "./plugins/other", "--no-publish", "--output-dir", arguments[5],
              "--max-cost-usd", "0.50", "--case", "intake-*", "--runs", "1"],
         )
+
+    def test_the_plugin_is_always_passed_as_a_path(self) -> None:
+        elsewhere = str(self.scratch / "other")
+        for given, passed in (
+            ("factory", "./factory"),
+            ("factory@marketplace", "./factory@marketplace"),
+            ("--trust-plugin", "./--trust-plugin"),
+            ("./plugins/other", "./plugins/other"),
+            ("../other", "../other"),
+            (elsewhere, elsewhere),
+        ):
+            with self.subTest(given=given):
+                completed = self.record_result(eval_result(), "--plugin=%s" % given)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                arguments = self.arguments()
+                self.assertEqual(arguments[2], passed)
+                self.assertEqual(os.path.dirname(arguments[5]), passed + "/evals/results")
+
+    def test_every_run_keeps_its_full_result_in_a_folder_of_its_own(self) -> None:
+        kept = {}
+        for score in (0.1, 0.2, 0.3):
+            result = eval_result(eval_case("intake-bug", score=score), transcript=LOCAL_PATH)
+            self.record_result(result)
+            kept[self.repo / self.arguments()[5] / "aggregate-result.json"] = result
+        self.assertEqual(len(kept), 3)
+        for path, result in kept.items():
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), result)
+
+    def test_an_earlier_result_is_not_taken_for_the_result_of_this_run(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug")))
+        before = self.visible_to_git()
+        self.assert_one_line_on_stderr(self.record_result(None, ending="exit 1"), 1, "nothing was recorded")
+        self.assertEqual(self.visible_to_git(), before)
+
+    def test_prints_the_path_of_the_report_when_there_is_one(self) -> None:
+        for given in ("plugins/factory", str(self.scratch / "other")):
+            for result, status in ((eval_result(), 0), (eval_result(schemaVersion=2), 1)):
+                with self.subTest(given=given, status=status):
+                    completed = self.record_result(result, "--plugin", given)
+                    self.assertEqual(completed.returncode, status, completed.stderr)
+                    label, _, printed = completed.stdout.splitlines()[0].partition(" ")
+                    self.assertEqual(label, "report:")
+                    self.assertFalse(os.path.isabs(printed))
+                    self.assertEqual(
+                        os.path.normpath(str(self.repo / printed)),
+                        os.path.normpath(str(self.repo / self.arguments()[5] / "report.html")),
+                    )
+        completed = self.record_result(eval_result(), ending='/bin/rm "$folder/report.html"; exit 0')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertNotIn("report", completed.stdout)
 
     def test_runs_in_the_repository_root_from_any_folder(self) -> None:
         self.record_result(eval_result())
@@ -175,10 +233,9 @@ class CommandTest(RunEvalsTestCase):
 
     def test_usage_errors_run_nothing(self) -> None:
         self.write_fake(self.claude, result=eval_result())
-        before = self.contents()
+        before = self.visible_to_git()
         for arguments in (
             ["--trust-plugin"],
-            ["--plugin=--trust-plugin"],
             ["--case=--trust-plugin"],
             ["--runs", "0"],
             ["--runs", "two"],
@@ -192,14 +249,15 @@ class CommandTest(RunEvalsTestCase):
                 self.assertEqual(completed.returncode, 2, completed.stderr)
                 self.assertIn("usage:", completed.stderr)
         self.assertFalse(self.was_run(self.claude))
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.visible_to_git(), before)
 
     def test_the_person_sees_the_question_and_answers_it(self) -> None:
         self.write_fake(
             self.claude,
             result=eval_result(eval_case("intake-bug")),
             behaviour="\n".join([
-                "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] || exit 9",
+                'case " $* " in *" --json "*) exit 1 ;; esac',
+                "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] || exit 1",
                 'echo "Trust this?"',
                 "read answer",
                 'echo "$answer" > "$0.answer"',
@@ -272,11 +330,12 @@ class FindingClaudeCodeTest(RunEvalsTestCase):
             self.assertEqual(self.was_run(fake), fake == expected, fake.name)
 
     def assert_none_can_run(self, **extra: str) -> None:
-        before = self.contents()
+        before = self.visible_to_git()
         completed = self.run_script(**extra)
         self.assert_one_line_on_stderr(completed, 1, "CLAUDE_BIN")
+        self.assertEqual(completed.stdout, "")
         self.assertNotIn(str(self.scratch), completed.stderr)
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.visible_to_git(), before)
 
     def test_claude_bin_wins(self) -> None:
         self.assert_only_ran(self.chosen, CLAUDE_BIN=str(self.chosen), CLAUDE_CODE_EXECPATH=str(self.running))
@@ -458,7 +517,7 @@ class MergeTest(RunEvalsTestCase):
         )
         completed = self.record_result(second)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 2 added, 3 kept")
+        self.assertEqual(self.counts(completed), "cases: 1 replaced, 2 added, 3 kept")
         self.assertEqual(self.record(), {
             "schemaVersion": 1,
             "claudeVersion": "2.1.350",
@@ -478,14 +537,14 @@ class MergeTest(RunEvalsTestCase):
         completed = self.record_result(
             eval_result(eval_case("intake-bug", score=0.9), eval_case("setup"), aggregates=totals)
         )
-        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 1 added, 0 kept")
+        self.assertEqual(self.counts(completed), "cases: 1 replaced, 1 added, 0 kept")
         self.assertEqual(self.record()["aggregates"], totals)
         self.assertEqual(self.record()["cases"], [eval_case("intake-bug", score=0.9), eval_case("setup")])
 
     def test_a_result_without_cases_keeps_the_recorded_ones(self) -> None:
         self.record_result(eval_result(eval_case("intake-bug")))
         completed = self.record_result({"schemaVersion": 1})
-        self.assertEqual(completed.stdout.splitlines()[0], "cases: 0 replaced, 0 added, 1 kept")
+        self.assertEqual(self.counts(completed), "cases: 0 replaced, 0 added, 1 kept")
         self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
         self.record_path().unlink()
         self.record_result({"schemaVersion": 1})
@@ -524,7 +583,7 @@ class ExitStatusTest(RunEvalsTestCase):
                 self.assertEqual(self.record()["partialReason"], ending.split()[0])
 
     def test_nothing_is_written_without_a_readable_result(self) -> None:
-        before = self.contents()
+        before = self.visible_to_git()
         broken = '{"schemaVersion": 1, "cases": ['
         for result, ending, status in (
             (None, "exit 0", 1), (None, "exit 2", 2), (None, "kill -TERM $$", 143),
@@ -534,10 +593,10 @@ class ExitStatusTest(RunEvalsTestCase):
             with self.subTest(result=result, ending=ending):
                 completed = self.record_result(result, ending=ending)
                 self.assert_one_line_on_stderr(completed, status, "nothing was recorded")
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.visible_to_git(), before)
 
     def test_another_schema_version_is_refused(self) -> None:
-        before = self.contents()
+        before = self.visible_to_git()
         for version, ending, shown in (
             (2, "exit 0", "schemaVersion 2 "), (2, "exit 2", "schemaVersion 2 "),
             ("1", "exit 0", 'schemaVersion "1" '), (True, "exit 0", "schemaVersion true "),
@@ -548,38 +607,40 @@ class ExitStatusTest(RunEvalsTestCase):
         unversioned = eval_result()
         del unversioned["schemaVersion"]
         self.assert_one_line_on_stderr(self.record_result(unversioned), 1, "schemaVersion null")
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.visible_to_git(), before)
 
 
 class FromJsonTest(RunEvalsTestCase):
+    given = "plugins/factory/evals/results/2026-12-14T01-02-03Z/aggregate-result.json"
+
     def write_result(self, text: str) -> None:
-        folder = self.repo / "plugins" / "factory" / "evals" / "results"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "run.json").write_text(text, encoding="utf-8")
+        path = self.repo / self.given
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     def test_records_an_existing_result_without_a_run(self) -> None:
         self.write_fake(self.claude, result=eval_result(), ending="exit 1")
         self.write_result(json.dumps(eval_result(eval_case("intake-bug"), partial=True)))
         for extra, counts in (({"CLAUDE_BIN": str(self.claude)}, "0 replaced, 1 added"), ({}, "1 replaced, 0 added")):
             with self.subTest(claude_code_found=bool(extra)):
-                completed = self.run_script("--from-json", "plugins/factory/evals/results/run.json", **extra)
+                completed = self.run_script("--from-json", self.given, **extra)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
-                self.assertEqual(completed.stdout.splitlines()[0], "cases: %s, 0 kept" % counts)
+                self.assertEqual(self.counts(completed), "cases: %s, 0 kept" % counts)
                 self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
         self.assertFalse(self.was_run(self.claude))
 
     def test_a_result_that_cannot_be_recorded_is_one_line(self) -> None:
         self.write_result("{nope")
-        before = self.contents()
+        before = self.visible_to_git()
         missing = str(self.scratch / "gone.json")
-        for given in ("plugins/factory/evals/results/run.json", missing, "plugins"):
+        for given in (self.given, missing, "plugins"):
             with self.subTest(given=given):
                 completed = self.run_script("--from-json", given)
                 self.assert_one_line_on_stderr(completed, 1, "--from-json", "nothing was recorded")
                 self.assertNotIn(str(self.scratch), completed.stderr)
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.visible_to_git(), before)
         self.write_result(json.dumps(eval_result(schemaVersion=3)))
-        completed = self.run_script("--from-json", "plugins/factory/evals/results/run.json")
+        completed = self.run_script("--from-json", self.given)
         self.assert_one_line_on_stderr(completed, 1, "schemaVersion 3")
 
 

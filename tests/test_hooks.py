@@ -427,7 +427,6 @@ class GuardBashTest(HookTestCase):
                 "rm -rf /tmp/scratch",
                 "rm -rf .github/old",
                 "git push origin feature",
-                "git push origin main",
                 "git reset --soft HEAD~1",
                 "git clean -n",
                 "git branch -d merged-feature",
@@ -437,6 +436,86 @@ class GuardBashTest(HookTestCase):
                 "ls -la",
             ],
         )
+
+    def start_on_branch(self, name: str) -> None:
+        self.init_git_repo()
+        self.git("checkout", "-q", "-B", name)
+        self.write_config()
+
+    def test_asks_before_a_push_that_names_the_default_branch(self) -> None:
+        self.start_on_branch("my-branch")
+        self.assert_decisions(
+            "ask",
+            [
+                "git push origin main",
+                "git push -u origin main",
+                "git push origin HEAD:main",
+                "git push origin my-branch:main",
+                "git push origin refs/heads/my-branch:refs/heads/main",
+                "git push origin +main",
+                "git push origin --delete main",
+                "git push --all origin",
+                "git push --mirror origin",
+                "git -C some/dir push origin main",
+                "npm test && git push origin main",
+                "cd app; git push origin 'main' 2>&1 | tail -3",
+                "git push origin master",
+            ],
+        )
+
+    def test_asks_before_a_bare_push_from_the_default_branch(self) -> None:
+        self.start_on_branch("main")
+        self.assert_decisions(
+            "ask",
+            ["git push", "git push origin", "git push -u origin HEAD", "git push --follow-tags", "git push 2>&1 | cat"],
+        )
+
+    def test_asks_before_a_merge_on_github(self) -> None:
+        self.write_config()
+        self.assert_decisions(
+            "ask",
+            [
+                "gh pr merge 3 --merge",
+                "gh pr merge --auto --squash",
+                "gh api -X PUT repos/o/r/pulls/3/merge",
+                "gh api repos/o/r/pulls/3/merge --method PUT -f merge_method=merge",
+            ],
+        )
+
+    def test_passes_pushes_of_other_branches_and_mere_mentions(self) -> None:
+        self.start_on_branch("my-branch")
+        self.assert_decisions(
+            None,
+            [
+                "git push",
+                "git push origin",
+                "git push -u origin HEAD",
+                "git push -u origin my-branch",
+                "git push origin main-page",
+                "git push origin main:backup",
+                "git push --tags",
+                "git push --dry-run origin main",
+                "git fetch origin main",
+                "git merge origin/main",
+                "gh pr create --base main --title 'Merge later'",
+                "gh pr view 3",
+                "gh api repos/o/r/pulls/3/commits",
+                'git commit -m "Explain why git push origin main asks"',
+                'echo "git push origin main"',
+                "grep -rn 'gh pr merge' docs/",
+            ],
+        )
+
+    def test_the_default_branch_can_have_another_name(self) -> None:
+        self.start_on_branch("trunk")
+        self.assertIsNone(self.decision_for("git push"))
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.assert_decisions("ask", ["git push", "git push origin trunk", "git push origin HEAD:trunk"])
+
+    def test_a_named_push_is_recognised_without_a_repository(self) -> None:
+        self.write_config()
+        self.assertEqual(self.decision_for("git push origin main"), "ask")
+        self.assertIsNone(self.decision_for("git push"))
 
     def test_ignores_other_tools(self) -> None:
         self.write_config()

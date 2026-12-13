@@ -133,7 +133,9 @@ from urllib.parse import quote, urlsplit
 API_TIMEOUT_SECONDS = 30
 PAGED_TIMEOUT_SECONDS = 180
 GIT_TIMEOUT_SECONDS = 10
-MERGE_CHECK_SECONDS = 2
+MERGE_PAUSE_SECONDS = 2
+MERGE_PAUSES = 10
+MERGE_TRIES = 3
 SCAN_LIMIT = 300
 LABEL_LIMIT = 50
 BODY_LIMIT = 2000
@@ -162,6 +164,11 @@ WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
 RATE_LIMIT_STATUSES = (403, 429)
 FAILED_BUCKETS = ("fail", "cancel")
+NOT_MERGEABLE_YET = {
+    "BLOCKED": "GitHub does not let it merge yet: a required check or review is missing",
+    "BEHIND": "GitHub does not let it merge yet: its branch is behind the base branch",
+    "UNKNOWN": "GitHub has not worked out yet whether it can merge",
+}
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 LONG_THREAD = "more than 100 comments"
 BOT_SUFFIX = "[bot]"
@@ -633,6 +640,7 @@ class GitHub(Tracker):
         super().__init__(host, repo)
         self.base = "repos/%s" % repo
         self.threads: Dict[int, List[Comment]] = {}
+        self.pauses_left = MERGE_PAUSES
 
     def config_file(self) -> Any:
         return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
@@ -754,9 +762,12 @@ class GitHub(Tracker):
         item = self.ask(entry)
         if item.get("isCrossRepository") is not False:
             return Pull(fork=True)
-        if item.get("mergeStateStatus") == "UNKNOWN":
+        for _ in range(MERGE_TRIES):
+            if item.get("mergeStateStatus") != "UNKNOWN" or not self.pauses_left:
+                break
             # GitHub works out whether a pull request can merge only after somebody asked.
-            time.sleep(MERGE_CHECK_SECONDS)
+            self.pauses_left -= 1
+            time.sleep(MERGE_PAUSE_SECONDS)
             item = self.ask(entry)
         pull = Pull(False, item.get("isDraft") is True, text_of(item.get("mergeStateStatus")))
         if pull.merge_state == "DIRTY":
@@ -1007,10 +1018,10 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
     if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
         reasons.append("changes a risk path")
     action = SET_LABEL + "risk:high" if reasons else "report"
-    passed = bool(pull.checks) and set(pull.checks) <= {"pass", "skipping"}
-    if passed and pull.comments is not None and pull.merge_state != "UNKNOWN" and not pull.draft:
-        first = "; #%d merges first" % pull.merges_after if pull.merges_after else ""
-        reasons.append("checks passed; only your merge is missing" + first)
+    finished = pull.comments is not None and not pull.draft and set(pull.checks) <= {"pass", "skipping"}
+    missing = NOT_MERGEABLE_YET.get(pull.merge_state, "checks passed; only your merge is missing" if pull.checks else "")
+    if finished and missing:
+        reasons.append(missing + ("; #%d merges first" % pull.merges_after if pull.merges_after else ""))
     elif is_stale(entry, now, tracker.settings):
         reasons.append("no update for more than %s" % counted(tracker.settings.stale_days, "day"))
     return Decision(row, action if reasons else "none", "; ".join(reasons))

@@ -555,6 +555,14 @@ class RemoteTest(unittest.TestCase):
         self.assertIn("GET " + GitLabWorld.issues_path, world.requested())
         self.assertIn("GET " + GitLabWorld.merge_requests_path, world.requested())
 
+    def test_the_plugin_manifest_names_the_hosts_the_sweep_reaches(self) -> None:
+        manifest = json.loads((REPO_ROOT / "plugins" / "factory" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        for world in (GitHubWorld(self), GitLabWorld(self)):
+            world.plan()
+            for host in {call["hostname"] for call in world.calls()}:
+                with self.subTest(host=host):
+                    self.assertIn(host, manifest["network"]["hosts"])
+
     def test_unknown_host_is_an_environment_error(self) -> None:
         for remote in ("https://bitbucket.org/octo/widgets.git", "https://github.com/octo/team/widgets.git"):
             with self.subTest(remote=remote):

@@ -1553,7 +1553,7 @@ class PullRowsTest(unittest.TestCase):
         cases: Tuple[Tuple[str, Tuple[str, ...], Optional[str]], ...] = (
             ("CLEAN", ("pass",), self.ready),
             ("UNSTABLE", ("pass", "skipping"), self.ready),
-            ("CLEAN", (), None),
+            ("CLEAN", (), "no checks ran; only your merge is missing"),
             ("BLOCKED", ("pass",), blocked),
             ("BLOCKED", (), blocked),
             ("BLOCKED", ("pass", "pending"), None),
@@ -1612,12 +1612,26 @@ class PullRowsTest(unittest.TestCase):
         for number, idle in ((1, 14), (4, 14.5)):
             world.green_pull(number, draft=True, age=40, idle=idle)
             world.checks(world.pull(number + 1, age=40, idle=idle), "pending")
-            world.pull(number + 2, age=40, idle=idle)
+            world.checks(world.pull(number + 2, draft=True, labels=["agent"], age=40, idle=idle), "pending")
         stale = "no update for more than 14 days"
         self.assertEqual(decided(world.plan()),
                          [(number, "none", None) for number in (1, 2, 3)] + [(number, "report", stale) for number in (4, 5, 6)])
         world.settings(stale_days=15)
         self.assertEqual({item["action"] for item in world.plan()["items"]}, {"none"})
+
+    def test_finished_draft_of_an_agent_waits_for_the_review(self) -> None:
+        world = GitHubWorld(self)
+        for number, merge_state in ((1, "CLEAN"), (2, "BLOCKED"), (3, "DIRTY")):
+            world.green_pull(number, draft=True, labels=["agent"], merge_state=merge_state)
+        world.pull(4, draft=True, labels=["agent"])
+        world.stacked_on(4, 1)
+        waits = "an agent's draft that waits for your review"
+        self.assertEqual(decided(world.plan()), [
+            (1, "report", "checks passed; " + waits),
+            (2, "report", "checks passed; " + waits),
+            (3, "report", "merge conflict"),
+            (4, "report", "no checks ran; %s; #1 merges first" % waits),
+        ])
 
     def test_risk_path_without_the_label_gets_it(self) -> None:
         world = GitHubWorld(self)

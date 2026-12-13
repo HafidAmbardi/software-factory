@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +16,7 @@ from typing import List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "plugins" / "factory" / "skills" / "setup"
 TEMPLATES = SETUP / "templates"
+SWEEP = ROOT / "plugins" / "factory" / "skills" / "intake" / "scripts" / "sweep.py"
 DASH = "/bin/dash"
 GIT = shutil.which("git") or "git"
 SECRET = "api_key = live-1234\n"
@@ -247,6 +250,34 @@ class ScanCommandTest(unittest.TestCase):
             with self.subTest(source=name, command=command):
                 self.assertIn(SCAN_FLAGS, command)
                 self.assertNotRegex(command, r" (?:-v|--verbose)\b")
+
+
+class DefaultSettingsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.template = json.loads((TEMPLATES / ".factory" / "config.json").read_text(encoding="utf-8"))
+
+    def test_the_template_states_the_defaults_of_the_reference(self) -> None:
+        reference = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
+        section = reference.split("\n## 2. `.factory/config.json`\n", 1)[1]
+        documented = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
+        self.assertEqual(self.template, {key: documented[key] for key in documented if key not in ("budget", "scout")})
+
+    def test_a_file_that_decides_a_check_is_a_risk_path(self) -> None:
+        matches_glob = runpy.run_path(str(SWEEP))["matches_glob"]
+        for path in (
+            "REVIEW.md",
+            "scripts/verify",
+            "scripts/pre-push",
+            "scripts/checks/no_float_money.py",
+            "eslint-rules/no-float-money.js",
+            ".betterleaksignore",
+            ".gitleaksignore",
+            "zizmor.yml",
+            "osv-scanner.toml",
+            "packages/web/osv-scanner.toml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(any(matches_glob(glob, path) for glob in self.template["risk_paths"]))
 
 
 if __name__ == "__main__":

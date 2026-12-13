@@ -91,8 +91,10 @@ VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handb
 WRITE_STAGES = ("none", "labels", "judged")
 CONFIG_FILE = ".factory/config.json"
 DEFAULT_RISK_PATHS = (
-    ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
-    "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**",
+    ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md",
+    "scripts/verify", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*",
+    ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**",
+    "infra/**",
 )
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"

@@ -34,7 +34,17 @@ Where `package.json` already has `typecheck`, `lint` and `test` scripts, call th
 
 [Security checks](git-github.md#security-checks) covers the two `betterleaks` lines, the scan before each push and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
-Put the folder the build writes in place of `dist`. A key in an untracked `.env` file that a public prefix such as `VITE_` copies into the bundle is never in git, so only the second scan sees it, and only on a machine that builds with the real values. `test -d` is there because Betterleaks passes a folder that does not exist. A key meant for the browser can be reported too. Its fingerprint holds the bundle's file name, which changes with the build, so drop that one rule on this line with `--disable-rule <id>`. Confirm `betterleaks dir` with `betterleaks --help` before committing that line.
+Put the folder the build writes in place of `dist`. A key in an untracked `.env` file that a public prefix such as `VITE_` copies into the bundle is never in git, so only the second scan sees it, and only on a machine that builds with the real values. `test -d` is there because Betterleaks passes a folder that does not exist. Confirm `betterleaks dir` with `betterleaks --help` before committing that line.
+
+A key that is meant for the browser can be reported too. Its fingerprint holds the file name and the line in the bundle, and both change with the build, so `.betterleaksignore` is no help. Allow the value itself in `.betterleaks.toml`, and add `--config .betterleaks.toml` to every `betterleaks` command, the one in `scripts/pre-push` included. Do not use `--disable-rule` for this: one rule matches both the public `anon` key of Supabase and its `service_role` key, which skips row level security.
+
+```toml
+[extend]
+useDefault = true
+
+[[allowlists]]
+regexes = ['''^<the public value>$''']
+```
 
 ## Lint rules that carry the coding standards
 

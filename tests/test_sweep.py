@@ -1756,6 +1756,30 @@ class EditedTextTest(unittest.TestCase):
                     self.assertEqual((item["action"], item["reason"]), ("report", "the reporter replied"))
                     self.assertNotIn("zq-", self.outputs(world))
 
+    def test_issue_made_from_another_post_counts_as_an_outsiders(self) -> None:
+        brief = comment(11, "owner", "## Agent Brief\nDo this.", "OWNER")
+        from_a_comment = "zq-body\n\n_Originally posted by @carol in https://github.com/octo/widgets/issues/1#issuecomment-5_"
+        from_a_discussion = (
+            "### Discussed in https://github.com/octo/widgets/discussions/7\n\n<div type='discussions-op-text'>\n\n"
+            "<sup>Originally posted by **owner** December  1, 2026</sup>\nzq-body</div>"
+        )
+        for body in (from_a_comment, from_a_discussion):
+            with self.subTest(body=body.splitlines()[0]):
+                world = GitHubWorld(self)
+                world.settings(writes="judged")
+                for number, labels in ((2, []), (3, ["ready-for-agent"]), (4, ["ready-for-agent"]), (5, ["needs-info"])):
+                    world.issue(number, labels=labels, title="zq-title", body=body)
+                    world.events(number, *(labeled(label, "owner") for label in labels))
+                world.comments(4, brief)
+                world.comments(5, comment(30, "owner", "zq-reply", "OWNER"))
+                self.assertEqual(decided(world.plan()), [
+                    (2, "set-label:needs-triage", "new issue; " + self.foreign),
+                    (3, "report", "no agent brief from a person with write access; " + self.foreign),
+                    (4, "queue", "labelled ready by a person with write access"),
+                    (5, "report", "the reporter replied"),
+                ])
+                self.assertNotIn("zq-", self.outputs(world))
+
     def test_brief_and_question_that_an_outsider_edited_do_not_count(self) -> None:
         older = comment(10, "owner", "## Agent Brief\nDo this.", "OWNER", age=4)
         changed = {**comment(11, "owner", "## Agent Brief\nzq-brief", "OWNER", age=3), **edited("owner", "mallory")}

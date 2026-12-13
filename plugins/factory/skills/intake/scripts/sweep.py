@@ -591,7 +591,7 @@ class Tracker:
         self.access: Dict[str, bool] = {}
 
     def is_viewer(self, account: Account) -> bool:
-        return bool(account.login) and account.login.lower() == self.viewer.login.lower()
+        return same_login(account, self.viewer)
 
     def classify(self, account: Account) -> str:
         if self.is_viewer(account):
@@ -864,7 +864,8 @@ class GitHub(Tracker):
         question, replies = self.conversation(entry)
         if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):
             extras.update(self.answers(question, replies))
-            build_from += " and comment%s %s" % ("s"[len(replies) == 1:], ", ".join(str(reply.id) for reply in replies))
+            ids = ", ".join(str(reply.id) for reply in replies)
+            build_from += " and %s %s" % ("comment" if len(replies) == 1 else "comments", ids)
         return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from, **extras})
 
     def needs_info_issue(self, entry: Entry) -> Decision:
@@ -942,8 +943,8 @@ class GitHub(Tracker):
             for row in newer:
                 body, writer = text_of(row.get("body")), self.writer(row)
                 if MARKER_TEXT not in body and self.is_trusted(writer):
-                    answers_count = not same_login(writer, author)
-                    remarks = [remark for remark in nodes(row, "comments") if answers_count or not remark.get("replyTo")]
+                    by_author = same_login(writer, author)
+                    remarks = [remark for remark in nodes(row, "comments") if not (by_author and remark.get("replyTo"))]
                     waiting += bool(body.strip()) + len(remarks)
         return waiting if waiting or not unread else None
 
@@ -1083,7 +1084,7 @@ def has_brief(body: str) -> bool:
 
 
 def same_login(one: Account, other: Account) -> bool:
-    return bool(one.login) and (one.login.lower(), one.bot) == (other.login.lower(), other.bot)
+    return bool(one.login) and (one.login.lower(), bool(one.bot)) == (other.login.lower(), bool(other.bot))
 
 
 def without_marker(body: str) -> str:

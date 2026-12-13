@@ -2,6 +2,7 @@
 """Plan and carry out one sweep of a repository's issue tracker.
 
 Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
+       sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
        sweep.py label --repo-dir PATH --item N --set LABEL [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
@@ -55,7 +56,9 @@ pr-risk-unlabelled, pr-agent, pr-owner. Actions: none, report, queue,
 set-label:<label>, judge-readiness. A set-label action is allowed from
 sweep.writes labels on, judge-readiness only with judged and within
 sweep.max_items; no write is allowed when the switch is off or the viewer
-cannot write. --format report prints the same facts as Markdown.
+cannot write. --action NAME prints the same object with only the items that
+have this action and are allowed. --format report prints the same facts as
+Markdown.
 
 An agent pull request (row pr-agent) that is not a draft, whose checks passed
 and that has no conflict, no review comment since the last push and no standing
@@ -119,6 +122,7 @@ READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
 BODY_ACTIONS = (JUDGE, "queue")
 SET_LABEL = "set-label:"
+ACTIONS = READ_ACTIONS + (JUDGE,) + tuple(SET_LABEL + label for label in SETTABLE_LABELS)
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
@@ -1260,6 +1264,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan", help="print what the sweep would do; never writes")
     plan.add_argument("--format", choices=("json", "report"), default="json", help="output form (default: json)")
+    plan.add_argument("--action", choices=ACTIONS, default=None, help="print only the allowed items with this action")
     label = commands.add_parser("label", help="set the label the plan proposes for one item")
     label.add_argument("--item", type=item_number, required=True, help="issue or pull request number")
     label.add_argument("--set", dest="label", required=True, help="the label to set")
@@ -1270,7 +1275,10 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     for command in (plan, label, judge):
         command.add_argument("--repo-dir", required=True, help="repository root")
         command.add_argument("--now", type=moment, default=None, help="the current time, for tests")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "plan" and args.action and args.format == "report":
+        plan.error("--action prints JSON, so it does not go with --format report")
+    return args
 
 
 def run(args: argparse.Namespace) -> str:
@@ -1279,6 +1287,8 @@ def run(args: argparse.Namespace) -> str:
     if args.command == "plan":
         tracker.sign_in()
         plan = build_plan(tracker, now)
+        if args.action:
+            plan["items"] = [item for item in plan["items"] if item["action"] == args.action and item["allowed"]]
         return render_report(plan) if args.format == "report" else render_json(plan)
     if not isinstance(tracker, GitHub):
         raise Refused(GITLAB_REFUSAL)

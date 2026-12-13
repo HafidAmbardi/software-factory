@@ -5,12 +5,12 @@
       "name": "mattpocock-skills",
       "what": "Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow.",
       "repo": "mattpocock/skills",
-      "tracking": "official-marketplace",
+      "tracking": "pinned",
       "pinned_sha": "49dd158d1076134a641b33efb035946536778336",
       "paths": ["skills/engineering", "skills/productivity", ".claude-plugin"],
       "license": "MIT",
       "required": true,
-      "install": "claude plugin install mattpocock-skills@claude-plugins-official",
+      "install": "claude plugin install mattpocock-skills@software-factory",
       "jobs": [
         "clarify",
         "glossary-and-decision-records",
@@ -25,7 +25,6 @@
         "architecture-survey",
         "plan-oversized-work",
         "prototype",
-        "issue-triage",
         "tracker-conventions"
       ],
       "last_reviewed": "2026-12-13",
@@ -148,7 +147,7 @@
   "builtin": [
     { "name": "code-review", "what": "Claude Code's built-in diff review for bugs, with effort levels.", "jobs": ["review-bugs"] },
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
-    { "name": "simplify", "what": "Claude Code's built-in cleanup pass on changed code.", "jobs": ["cleanup"] },
+    { "name": "/run", "what": "Claude Code's own way to start a project's app and see a change working. The launch check runs its page checks on that local copy.", "jobs": ["start-the-app"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
     { "name": "/steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch.", "jobs": ["keep-pull-request-green"] },
     { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },

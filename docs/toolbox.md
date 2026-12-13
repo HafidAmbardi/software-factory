@@ -9,7 +9,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 <!-- generated:toolbox-tools:start -->
 | Tool | Kind | What it is | Jobs |
 |---|---|---|---|
-| `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, issue-triage, tracker-conventions |
+| `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, tracker-conventions |
 | `pstack` | upstream | Lauren Tan's skills, Claude Code build: generates a per-repo skill that drives the real app, and sweeps comments. | real-app-verification-skill, comment-sweep |
 | `security-audit` | upstream | Cloudflare's multi-agent security audit skill, for scheduled deep audits. | deep-security-audit |
 | `betterleaks` | upstream | Scans the git history, the commits about to be pushed and a built bundle for secrets. | secret-scan |
@@ -18,7 +18,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
-| `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
+| `/run` | built-in | Claude Code's own way to start a project's app and see a change working. The launch check runs its page checks on that local copy. | start-the-app |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
 | `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
@@ -41,7 +41,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 <!-- generated:toolbox-upstreams:start -->
 | Upstream | Source | Version tracking | Reviewed pin | Licence | Required | Last reviewed |
 |---|---|---|---|---|---|---|
-| mattpocock-skills | mattpocock/skills | official-marketplace | `49dd158` | MIT | yes | 2026-12-13 |
+| mattpocock-skills | mattpocock/skills | pinned | `49dd158` | MIT | yes | 2026-12-13 |
 | pstack | cursor/plugins | pinned | `67f6abc` | MIT | no | 2026-12-13 |
 | security-audit | cloudflare/security-audit-skill | pinned | `b76cf16` | MIT | no | 2026-12-13 |
 | betterleaks | betterleaks/betterleaks | playbook | `39d5bdc` | MIT | no | 2026-12-14 |
@@ -52,7 +52,6 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 
 "Version tracking" says who moves the version.
 
-- `official-marketplace`: Anthropic's marketplace holds a commit it has screened and moves it over time. The pin shown is the one seen at the last audit.
 - `pinned`: this repository's marketplace file holds the commit. Only a reviewed pull request moves it, after the audit has read what changed.
 - `playbook`: a [setup playbook](../plugins/factory/skills/setup/playbooks/git-github.md#security-checks) names the release, and the pin shown is the commit of that release. A product repository installs the tool itself and holds its hash.
 
@@ -66,6 +65,9 @@ Ideas and kinds of tool that were decided against. Each row says what would chan
 | A code-graph tool | Plain search ties on small repositories and simple lookups. The gain appears on reference-finding in large ones. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
 | An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
 | Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |
+| Claude Code's `/simplify` | No lane calls it. The reviewer for spec and standards already looks for needless code. | Findings that show needless code passing review |
+| Claude Code's `/ship` | It commits, opens a pull request, reviews it and watches it. Only a typed command starts it, so a lane cannot. | A version that a lane may start |
+| The upstream `triage` skill | It reads the text of any issue. The sweep gives each issue its next step and keeps strangers' text away from the model. | Nothing foreseen |
 | A reviewer from another model vendor | The owner's plan covers Claude models only. | A plan change |
 | UI and UX skills | Deferred by the owner. | The owner's decision |
 | A separate template repository | It would drift from the plugin and cannot update a project made from it. | Nothing foreseen |

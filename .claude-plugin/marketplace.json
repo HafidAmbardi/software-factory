@@ -13,6 +13,15 @@
       "description": "A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes."
     },
     {
+      "name": "mattpocock-skills",
+      "source": {
+        "source": "github",
+        "repo": "mattpocock/skills",
+        "sha": "49dd158d1076134a641b33efb035946536778336"
+      },
+      "description": "Pinned copy of Matt Pocock's engineering skills. Required. The lanes use them to clarify, design, build test-first, debug and review."
+    },
+    {
       "name": "pstack",
       "source": {
         "source": "git-subdir",

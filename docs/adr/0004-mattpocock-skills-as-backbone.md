@@ -5,7 +5,7 @@ date: 2026-12-13
 
 # Use mattpocock-skills as the engineering backbone
 
-One upstream should own the chain from clarifying questions to review, so that its skills share conventions. `mattpocock-skills` covers that chain with small skills that combine, keeps its conventions in plain files (`GLOSSARY.md`, `docs/adr/`, issue labels), and is listed in Anthropic's official marketplace at a screened commit. The lanes call the skills that a model may start: `grilling`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `code-review` and `pr`.
+One upstream should own the chain from clarifying questions to review, so that its skills share conventions. `mattpocock-skills` covers that chain with small skills that combine, keeps its conventions in plain files (`GLOSSARY.md`, `docs/adr/`, issue labels), and is pinned to one commit in this repository's marketplace. The lanes call the skills that a model may start: `grilling`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `code-review` and `pr`.
 
 ## Considered options
 

@@ -47,7 +47,7 @@ You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub 
 
    ```bash
    claude plugin install factory --marketplace HafidAmbardi/software-factory
-   claude plugin install mattpocock-skills@claude-plugins-official
+   claude plugin install mattpocock-skills@software-factory
    ```
 
    The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug.

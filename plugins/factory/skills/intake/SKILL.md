@@ -1,11 +1,13 @@
 ---
 name: intake
-description: Route a new request that will change files in this repository to a lane (fast, bug, full or queue) and run that lane. Use at the start of any task that edits code, configuration or docs. Not for questions, explanations, reviews or other read-only requests.
+description: Route a new request that will change files in this repository to a lane (fast, bug, full or queue) and run that lane. Use at the start of any task that edits code, configuration or docs, and to go through the open issues and pull requests. Not for questions, explanations, reviews or other read-only requests.
 ---
 
 # Intake
 
 Pick one lane, say which, then run it. The lane sets how much ceremony the change gets.
+
+One request has no lane: going through the open issues, pull requests and their comments. That is a sweep. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/sweep.py" plan --repo-dir .` and follow [sweep.md](sweep.md) instead of the steps below.
 
 ## 1. Read the settings
 

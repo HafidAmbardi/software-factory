@@ -9,6 +9,7 @@ Start here. Each page has one job, and each question below has one page that ans
 | What was decided, and why? | [adr/](adr/README.md) |
 | Which tool does which job, at which version? What is deliberately left out? | [toolbox.md](toolbox.md) |
 | What exactly does each setting, hook and script do? | [reference.md](reference.md) |
+| How are issues, pull requests and comments handled? | `plugins/factory/skills/intake/sweep.md` and [decision 0018](adr/0018-sweep-the-tracker-with-a-script.md) |
 | Is the setup still current? | [factory/audits/](factory/audits/) |
 | Was this tool looked at before, and what was the verdict? | [factory/watchlist.md](factory/watchlist.md) |
 | Which skills were measured, and did they help? | [factory/evals/](factory/evals/README.md) |

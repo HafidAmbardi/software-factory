@@ -70,6 +70,8 @@
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
     { "name": "simplify", "what": "Claude Code's built-in cleanup pass on changed code.", "jobs": ["cleanup"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
+    { "name": "Auto-fix and /steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on.", "jobs": ["keep-pull-request-green"] },
+    { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },
     { "name": "skill-doctor", "what": "`/skill-doctor`: per-skill context cost and recent use.", "jobs": ["skill-usage-report"] },
     { "name": "doctor-prompt-audit", "what": "`/doctor prompt-audit`: finds conflicting or outdated lines in instruction files.", "jobs": ["instruction-audit"] },
     { "name": "auto-memory", "what": "Claude Code's built-in memory of corrections, plus written rules.", "jobs": ["remember-corrections"] },
@@ -88,7 +90,7 @@
     }
   ],
   "local": [
-    { "name": "factory:intake", "what": "Picks a lane for each request and runs it.", "jobs": ["route"] },
+    { "name": "factory:intake", "what": "Picks a lane for each request and runs it. Sweeps the open issues and pull requests.", "jobs": ["route", "tracker-sweep"] },
     { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },

@@ -16,13 +16,15 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
 | `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
+| `Auto-fix and /steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on. | keep-pull-request-green |
+| `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
 | `skill-doctor` | built-in | `/skill-doctor`: per-skill context cost and recent use. | skill-usage-report |
 | `doctor-prompt-audit` | built-in | `/doctor prompt-audit`: finds conflicting or outdated lines in instruction files. | instruction-audit |
 | `auto-memory` | built-in | Claude Code's built-in memory of corrections, plus written rules. | remember-corrections |
 | `built-in search` | built-in | Grep, glob, read and the Explore agent. | code-search |
 | `language-server plugins` | built-in | Anthropic's official language-server plugins: exact definitions, references and type errors, one plugin per language. | code-navigation |
 | `skill-creator` | built-in | Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions. | skill-authoring |
-| `factory:intake` | local | Picks a lane for each request and runs it. | route |
+| `factory:intake` | local | Picks a lane for each request and runs it. Sweeps the open issues and pull requests. | route, tracker-sweep |
 | `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |

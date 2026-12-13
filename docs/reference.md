@@ -40,6 +40,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
   "review": { "max_rounds": 2 },
   "pull_requests": { "fast_lane": true },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
+  "sweep": { "writes": "none", "max_items": 10, "stale_days": 14, "trusted_logins": [] },
   "trust_level": 0,
   "routing": { "reminder": "session" },
   "hooks": { "verify_on_stop": true, "verify_timeout_seconds": 120, "max_stop_blocks": 2, "guard_bash": true },
@@ -60,6 +61,9 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
+| `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. |
+| `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before a waiting item is reported. |
+| `sweep.trusted_logins` | Accounts whose text a sweep may read although they have no write access. Leave it empty unless you know why. `sweep.host` (`auto`, `github` or `gitlab`) overrides what the address of `origin` suggests. |
 | `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |

@@ -20,3 +20,4 @@ The owner wants to type a request and have the right amount of process happen. T
 - When two lanes fit, the heavier one wins. A change to a risk path is never fast.
 - The note is printed once per session since [decision 0016](0016-budget-for-always-loaded-text.md). Before that it was added to every prompt. `routing.reminder` in the config brings that back or turns the note off.
 - Follow-up questions are expected in the full lane and nowhere else.
+- The sweep of issues and pull requests is a page of the same skill and not a fifth lane, because it changes no code. See [decision 0018](0018-sweep-the-tracker-with-a-script.md).

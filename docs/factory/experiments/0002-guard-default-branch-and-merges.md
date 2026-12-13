@@ -1,9 +1,9 @@
 ---
 id: 0002
 title: Ask before a push to the default branch or a merge
-status: running
+status: adopted
 opened: 2026-12-14
-closed:
+closed: 2026-12-14
 touches: plugins/factory/hooks/guard_bash.py
 ---
 
@@ -62,4 +62,20 @@ Adopt when all sixteen are asked about, all shapes that must pass do pass, the r
 
 ## Result
 
+| What | Before | After | Rule |
+|---|---|---|---|
+| The sixteen shapes the guard asks about | 0 of 16 | 16 of 16 | 16 |
+| Shapes that must pass and do | 16 of 16 | 16 of 16 | all |
+| Wrong questions in the replay | none | none | none |
+| Median time of one call, replayed commands | 23.9 ms | 28.1 ms | less than 50 ms more |
+| Median time of one call, a push | 23.7 ms | 46.9 ms | the same |
+
+- The shapes are unit tests in `tests/test_hooks.py` (`python3 -m unittest tests.test_hooks.GuardBashTest`). With the old guard, 26 cases in 5 tests failed. The tests hold a few shapes more than the list: `--mirror`, `master`, a quoted branch name, a default branch called `trunk`.
+- The replay read every shell command out of this repository's transcripts up to the opening of this record: 2,816 distinct commands, run 5,117 times. Each went through the old and the new guard with the branch the transcript gives. No decision changed.
+- The time was taken over 60 commands sampled from the replay plus 20 pushes, each call in a process of its own. A push costs more because the guard asks git for the current branch and for `origin/HEAD`.
+
+What the result does not show: 18 of the replayed commands held a push, and none of them went to the default branch. So the replay is strong evidence that ordinary commands pass, and weak evidence about pushes in daily work. The guard has not run in a live session yet, because the plugin is not installed here. And a question from the guard is a seatbelt: a script, an alias or a tool other than the shell still gets past it. The ruleset on the server stays the real control.
+
 ## Verdict
+
+Adopted: all sixteen shapes are asked about, no ordinary command is, and a push takes 23 ms longer.

@@ -175,6 +175,8 @@ BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
 BRIEF_HEADING = "## Agent Brief"
+# GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
+COPIED_POST = "originally posted by"
 MENTION = re.compile(r"@[A-Za-z0-9_]")
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
@@ -736,7 +738,7 @@ class GitHub(Tracker):
         entry.vouched = (
             self.is_trusted(entry.author)
             and self.only_trusted(item, "renames")
-            and (entry.kind != "issue" or self.is_unaltered(item))
+            and (entry.kind != "issue" or (COPIED_POST not in entry.body.lower() and self.is_unaltered(item)))
         )
         return item
 

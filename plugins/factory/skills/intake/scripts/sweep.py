@@ -169,7 +169,8 @@ NOT_MERGEABLE_YET = {
     "UNKNOWN": "GitHub has not worked out yet whether it can merge",
 }
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
-LONG_THREAD = "more than 100 comments"
+OUTSIDE_EDIT = "edited by an account not known to have write access"
+FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
 BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
@@ -183,17 +184,21 @@ EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
 WHO = "{ login type: __typename }"
 SAID = "body authorAssociation author %s" % WHO
+EDITS = "lastEditedAt includesCreatedEdit edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { item: %s(number: $number) {
     labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
       nodes { ... on LabeledEvent { createdAt label { name } actor %s } }
     }
+    renames: timelineItems(first: 100, itemTypes: [RENAMED_TITLE_EVENT]) {
+      pageInfo { hasNextPage } nodes { ... on RenamedTitleEvent { editor: actor %s } }
+    }
     comments(last: 100) { pageInfo { hasPreviousPage } nodes { databaseId createdAt %s } }
     %s
   } }
 }"""
-ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, SAID, "")
-PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, SAID, """
+ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, WHO, "%s %s" % (SAID, EDITS), EDITS)
+PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, WHO, SAID, """
     isCrossRepository isDraft mergeStateStatus
     baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
     commits(last: 1) { nodes { commit { committedDate } } }
@@ -255,6 +260,7 @@ class Entry:
     is_open: bool = True
     fork: bool = False
     draft: bool = False
+    vouched: bool = False
 
 
 @dataclass
@@ -263,6 +269,7 @@ class Comment:
     author: Account
     body: str
     created: dt.datetime
+    row: Dict[str, Any]
 
     @property
     def marked(self) -> bool:
@@ -596,8 +603,11 @@ class Tracker:
                 raise Unread("the write access of an account could not be read") from failure
         return "trusted" if self.access[login] else "untrusted"
 
+    def is_trusted(self, account: Account) -> bool:
+        return self.classify(account) == "trusted"
+
     def can_write(self) -> bool:
-        return self.classify(self.viewer) == "trusted"
+        return self.is_trusted(self.viewer)
 
     def note(self, text: str) -> None:
         if text not in self.notes:
@@ -627,10 +637,13 @@ class Tracker:
     def newest_label(self, entry: Entry, labels: List[str]) -> str:
         return ""
 
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
+    def new_issue(self, entry: Entry, room: bool) -> Decision:
+        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
+
+    def ready_issue(self, entry: Entry) -> Decision:
         raise NotImplementedError
 
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         raise NotImplementedError
 
     def pull(self, entry: Entry) -> Pull:
@@ -720,79 +733,111 @@ class GitHub(Tracker):
         item = dig(self.api.send("POST", "graphql", payload), "data", "repository", "item")
         if not isinstance(item, dict):
             raise unexpected("POST graphql")
+        entry.vouched = (
+            self.is_trusted(entry.author)
+            and self.only_trusted(item, "renames")
+            and (entry.kind != "issue" or self.is_unaltered(item))
+        )
         return item
 
     def writer(self, row: Dict[str, Any]) -> Account:
         return self.account(row.get("author"), row.get("authorAssociation"))
 
+    def only_trusted(self, item: Dict[str, Any], key: str) -> bool:
+        editors = [self.account(change.get("editor"), lookup=True) for change in nodes(item, key)]
+        return dig(item, key, "pageInfo", "hasNextPage") is False and all(map(self.is_trusted, editors))
+
+    def is_unaltered(self, row: Dict[str, Any]) -> bool:
+        if row.get("lastEditedAt") is None and not nodes(row, "edits"):
+            return True
+        return row.get("includesCreatedEdit") is True and self.only_trusted(row, "edits")
+
+    def is_vouched(self, comment: Comment) -> bool:
+        return self.is_trusted(comment.author) and self.is_unaltered(comment.row)
+
     def thread(self, entry: Entry) -> Dict[str, Any]:
         item = self.ask(entry)
+        if is_cut(item, "comments"):
+            raise Unread("more than 100 comments")
         self.threads[entry.number] = [
-            Comment(row["databaseId"], self.writer(row), text_of(row.get("body")), parse_time(row.get("createdAt")) or EPOCH)
+            Comment(
+                row["databaseId"], self.writer(row), text_of(row.get("body")), parse_time(row.get("createdAt")) or EPOCH, row
+            )
             for row in nodes(item, "comments") if is_count(row.get("databaseId"))
         ]
         return item
 
     def newest_label(self, entry: Entry, labels: List[str]) -> str:
         events = [event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels]
-        if not events or self.classify(self.account(events[-1].get("actor"), lookup=True)) != "trusted":
-            return ""
-        return label_name(events[-1])
+        return label_name(events[-1]) if self.set_by_trusted(events) else ""
+
+    def set_by_trusted(self, labelings: List[Dict[str, Any]]) -> bool:
+        return bool(labelings) and self.is_trusted(self.account(labelings[-1].get("actor"), lookup=True))
 
     def conversation(self, entry: Entry) -> Tuple[Optional[Comment], List[Comment]]:
         question: Optional[Comment] = None
         replies: List[Comment] = []
         for comment in self.threads[entry.number]:
             if comment.marked:
-                if self.classify(comment.author) == "trusted":
+                if self.is_vouched(comment):
                     question, replies = comment, []
             elif same_login(comment.author, entry.author):
                 replies.append(comment)
         return question, replies
 
-    def brief(self, entry: Entry) -> Optional[Comment]:
-        for comment in reversed(self.threads[entry.number]):
-            if not comment.marked and has_brief(comment.body) and self.classify(comment.author) == "trusted":
-                return comment
-        return None
+    def answers(self, question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
+        if not all(map(self.is_vouched, replies)):
+            raise Unread("a reply was %s" % OUTSIDE_EDIT)
+        return {"question": without_marker(question.body) if question else "", "replies": [reply.body for reply in replies]}
 
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
-        row = "issue-ready"
-        item = self.thread(entry)
-        if is_cut(item, "comments"):
-            return Decision(row, "report", LONG_THREAD)
-        labelings = label_events(item, "ready-for-agent")
-        if not labelings or self.classify(self.account(labelings[-1].get("actor"), lookup=True)) != "trusted":
-            return Decision(row, "report", "the label was applied by an account without write access")
-        brief = self.brief(entry)
-        if brief is None and author_class != "trusted":
-            return Decision(row, "report", "no agent brief from a person with write access")
-        extras = {"brief": brief.body} if brief else {"body": entry.body}
-        build_from = "the agent brief in comment %d" % brief.id if brief else "the issue body"
+    def new_issue(self, entry: Entry, room: bool) -> Decision:
+        decision = super().new_issue(entry, room)
+        if not room:
+            return decision
+        self.thread(entry)
+        if not entry.vouched:
+            return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue; %s" % FOREIGN_TEXT)
         question, replies = self.conversation(entry)
-        if author_class == "trusted" and question and replies and (brief is None or question.id > brief.id):
-            extras.update(answers(question, replies))
+        decision.extras = {"body": entry.body, **(self.answers(question, replies) if question and replies else {})}
+        return decision
+
+    def ready_issue(self, entry: Entry) -> Decision:
+        row = "issue-ready"
+        labelings = label_events(self.thread(entry), "ready-for-agent")
+        if not self.set_by_trusted(labelings):
+            return Decision(row, "report", "the label was applied by an account without write access")
+        briefs = [
+            comment for comment in self.threads[entry.number]
+            if not comment.marked and has_brief(comment.body) and self.is_vouched(comment)
+        ]
+        by_trusted = self.is_trusted(entry.author)
+        if not briefs and not entry.vouched:
+            reason = "no agent brief from a person with write access"
+            return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if by_trusted else reason)
+        extras = {"brief": briefs[-1].body} if briefs else {"body": entry.body}
+        build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
+        question, replies = self.conversation(entry)
+        if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):
+            extras.update(self.answers(question, replies))
             build_from += " and comment%s %s" % ("s"[len(replies) == 1:], ", ".join(str(reply.id) for reply in replies))
         return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from, **extras})
 
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         row = "issue-needs-info"
-        item = self.thread(entry)
-        if is_cut(item, "comments"):
-            return Decision(row, "report", LONG_THREAD)
+        labelings = label_events(self.thread(entry), "needs-info")
+        asked = max((parse_time(event.get("createdAt")) or EPOCH for event in labelings), default=EPOCH)
         question, replies = self.conversation(entry)
         looks, seen = read_marker(question.body) if question else (0, None)
-        asked = max((parse_time(event.get("createdAt")) or EPOCH for event in label_events(item, "needs-info")), default=EPOCH)
         new = [reply for reply in replies if reply.id > (seen or 0) and reply.created > asked]
         extras: Dict[str, Any] = {"looks": looks}
         if not new:
             return Decision(row, "none", "no new reply from the reporter", extras)
-        if author_class != "trusted":
+        if not entry.vouched:
             return Decision(row, "report", "the reporter replied", extras)
         if looks >= MAX_LOOKS:
             reason = "the reporter replied and the sweep has looked %s" % counted(looks, "time")
             return Decision(row, SET_LABEL + "ready-for-human", reason, extras)
-        extras.update(body=entry.body, **answers(question, replies if question else new))
+        extras.update(body=entry.body, **self.answers(question, replies if question else new))
         return Decision(row, JUDGE, "the reporter replied", extras)
 
     def pull(self, entry: Entry) -> Pull:
@@ -813,7 +858,7 @@ class GitHub(Tracker):
         pull.comments = self.comments_since_the_push(item, entry.author)
         pull.objections = sum(
             1 for verdict in nodes(item, "verdicts")
-            if verdict.get("state") == "CHANGES_REQUESTED" and self.classify(self.writer(verdict)) == "trusted"
+            if verdict.get("state") == "CHANGES_REQUESTED" and self.is_trusted(self.writer(verdict))
         )
         stacked_on = [
             row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
@@ -852,7 +897,7 @@ class GitHub(Tracker):
             unread = unread or (is_cut(item, key) and len(newer) == len(rows))
             for row in newer:
                 body, writer = text_of(row.get("body")), self.writer(row)
-                if MARKER_TEXT not in body and self.classify(writer) == "trusted":
+                if MARKER_TEXT not in body and self.is_trusted(writer):
                     answers_count = not same_login(writer, author)
                     remarks = [remark for remark in nodes(row, "comments") if answers_count or not remark.get("replyTo")]
                     waiting += bool(body.strip()) + len(remarks)
@@ -869,8 +914,6 @@ class GitHub(Tracker):
         return removed
 
     def record_look(self, entry: Entry, body: Optional[str], waits: bool) -> Optional[int]:
-        if entry.number not in self.threads:
-            self.thread(entry)
         question, _ = self.conversation(entry)
         if question is None and body is None:
             return None
@@ -955,10 +998,10 @@ class GitLab(Tracker):
         found += [self.entry_of(row, "pull_request") for row in self.api.rows(self.base + "/merge_requests" + query)]
         return [entry for entry in found if entry is not None]
 
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
+    def ready_issue(self, entry: Entry) -> Decision:
         return Decision("issue-ready", "report", "label history is not read on GitLab; the owner starts the queue")
 
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         return Decision("issue-needs-info", "none", "replies are not read on GitLab")
 
     def pull(self, entry: Entry) -> Pull:
@@ -1001,10 +1044,6 @@ def same_login(one: Account, other: Account) -> bool:
 
 def without_marker(body: str) -> str:
     return MARKER.sub("", body).strip()
-
-
-def answers(question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
-    return {"question": without_marker(question.body) if question else "", "replies": [reply.body for reply in replies]}
 
 
 def read_marker(body: str) -> Tuple[int, Optional[int]]:
@@ -1077,7 +1116,7 @@ def row_of(entry: Entry, name: str) -> str:
     return "%s-%s" % ("issue" if entry.kind == "issue" else "pr", name)
 
 
-def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
+def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime, room: bool) -> Decision:
     labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
     label = labels[0] if labels else ""
     if len(labels) > 1:
@@ -1091,23 +1130,25 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) 
     if entry.kind == "pull_request":
         return decide_pull(tracker, entry, author_class, label, now)
     if label == "ready-for-agent":
-        return tracker.ready_issue(entry, author_class)
+        return tracker.ready_issue(entry)
     if label == "needs-info":
-        return tracker.needs_info_issue(entry, author_class)
+        return tracker.needs_info_issue(entry)
     if author_class == "trusted":
-        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access", {"body": entry.body})
+        return tracker.new_issue(entry, room)
     source = "a bot" if author_class == "bot" else "an account without write access"
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
 
 
-def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, Any]:
+def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = True) -> Dict[str, Any]:
     author_class = "unknown"
     try:
         author_class = tracker.classify(entry.author)
-        decision = decide(tracker, entry, author_class, now)
+        decision = decide(tracker, entry, author_class, now, room)
     except SweepError as problem:
         reason = str(problem) if isinstance(problem, Unread) else "the details could not be read"
-        decision = Decision(row_of(entry, "unread"), "report", reason)
+        decision, entry.vouched = Decision(row_of(entry, "unread"), "report", reason), False
+    if decision.action == JUDGE and not room:
+        decision.extras, entry.vouched = {"deferred": True}, False
     item: Dict[str, Any] = {
         "number": entry.number,
         "kind": entry.kind,
@@ -1119,12 +1160,9 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
         "action": decision.action,
         "allowed": False,
         "reason": decision.reason,
+        "title": entry.title if entry.vouched and decision.action != "none" else "",
         **decision.extras,
     }
-    if author_class == "trusted" and not decision.row.endswith("-unread"):
-        item["title"] = entry.title
-    else:
-        item["text_chars"] = len(entry.title) + len(entry.body)
     return {key: value for key, value in item.items() if key == "allowed" or not is_blank(value)}
 
 
@@ -1154,11 +1192,8 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
     items: List[Dict[str, Any]] = []
     judged = 0
     for entry in entries[:SCAN_LIMIT]:
-        item = build_item(tracker, entry, now)
-        if item["action"] == JUDGE:
-            judged += 1
-            if judged > settings.max_items:
-                item["deferred"] = True
+        item = build_item(tracker, entry, now, room=judged < settings.max_items)
+        judged += item["action"] == JUDGE
         item["allowed"] = gate.blocker(item["action"], "deferred" in item) is None
         items.append(item)
     items.sort(key=lambda item: (item["number"], item["kind"]))

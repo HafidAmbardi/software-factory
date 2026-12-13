@@ -1588,8 +1588,6 @@ class SecurityTest(unittest.TestCase):
         plan = world.plan()
         first = item_of(plan, 1)
         self.assertEqual((first["row"], first["action"]), ("issue-new-untrusted", "set-label:needs-triage"))
-        self.assertEqual(first["text_chars"], len(title) + len(body))
-        self.assertEqual(item_of(plan, 4)["text_chars"], len("zq-title fix"))
         for item in plan["items"]:
             with self.subTest(number=item["number"]):
                 self.assertNotIn("title", item)
@@ -2023,15 +2021,15 @@ class PlanOutputTest(unittest.TestCase):
              "title": "Add dark mode", "body": "Use the system setting."},
             {"number": 2, "kind": "issue", "author_class": "untrusted", "age_days": 0,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
-             "reason": "new issue from an account without write access", "text_chars": 11},
+             "reason": "new issue from an account without write access"},
             {"number": 3, "kind": "pull_request", "author": "owner", "author_class": "trusted", "age_days": 1,
-             "row": "pr-open", "action": "none", "allowed": True, "title": "Add the footer"},
+             "row": "pr-open", "action": "none", "allowed": True},
             {"number": 4, "kind": "issue", "author_class": "untrusted", "age_days": 1,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
-             "reason": "new issue from an account without write access", "text_chars": 7},
+             "reason": "new issue from an account without write access"},
         ])
 
-    def test_body_is_printed_only_where_a_step_reads_it(self) -> None:
+    def test_title_and_body_are_printed_only_where_somebody_reads_them(self) -> None:
         world = GitHubWorld(self)
         world.issue(1, title="Judge this", body="Body 1")
         world.issue(2, title="Build this", body="Body 2", labels=["ready-for-agent"])
@@ -2040,11 +2038,11 @@ class PlanOutputTest(unittest.TestCase):
         world.issue(4, title="Leave this", body="Body 4", labels=["wontfix"])
         world.green_pull(5, title="Merge this", body="Body 5")
         items = world.plan()["items"]
-        self.assertEqual([(item["action"], item["title"], item.get("body")) for item in items], [
+        self.assertEqual([(item["action"], item.get("title"), item.get("body")) for item in items], [
             ("judge-readiness", "Judge this", "Body 1"),
             ("queue", "Build this", "Body 2"),
-            ("report", "Decide this", None),
-            ("none", "Leave this", None),
+            ("report", None, None),
+            ("none", None, None),
             ("report", "Merge this", None),
         ])
 
@@ -2104,7 +2102,7 @@ class PlanOutputTest(unittest.TestCase):
         for number, section, words in (
             (1, "Will do", ("1 issue", "untrusted", "needs-triage")),
             (2, "Needs you", ("issue", "trusted", "3 days", "Add dark mode")),
-            (3, "Deferred", ("issue", "trusted", "2 days", "Add light mode", "sweep.max_items")),
+            (3, "Deferred", ("1 issue", "sweep.max_items")),
             (4, "Needs you", ("1 issue", "labelled ready-for-human")),
             (5, "Ready for the queue", ("issue", "trusted", "4 days", "Fix the footer")),
         ):
@@ -2712,7 +2710,7 @@ class GitLabTest(unittest.TestCase):
         world.settings(writes="judged")
         world.member(2, 30)
         world.member(3, 20)
-        world.issue(1, author_id=2, username="dev", title="Add dark mode", description="Use the system setting.", age=3)
+        world.issue(1, author_id=2, username="dev", title="zq-title", description="zq-body", age=3)
         world.issue(2, author_id=3, username="guest", title="zq-title", description="zq-body", age=2)
         world.issue(4, author_id=2, username="dev", age=1)
         world.issue(5, author_id=1, username="owner", age=1)
@@ -2726,10 +2724,8 @@ class GitLabTest(unittest.TestCase):
         trusted, untrusted = item_of(plan, 1), item_of(plan, 2)
         self.assertEqual((trusted["kind"], trusted["author"], trusted["author_class"]), ("issue", "dev", "trusted"))
         self.assertEqual((trusted["row"], trusted["action"], trusted["age_days"]), ("issue-new-trusted", "judge-readiness", 3))
-        self.assertEqual((trusted["title"], trusted["body"]), ("Add dark mode", "Use the system setting."))
         self.assertEqual((untrusted["author_class"], untrusted["row"], untrusted["action"]),
                          ("untrusted", "issue-new-untrusted", "set-label:needs-triage"))
-        self.assertEqual(untrusted["text_chars"], len("zq-title") + len("zq-body"))
         self.assertNotIn("zq-", out)
         self.assertEqual({(call["program"], call["method"], call["hostname"]) for call in world.calls()},
                          {("glab", "GET", "gitlab.com")})

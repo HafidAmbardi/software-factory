@@ -21,6 +21,7 @@ from urllib.parse import quote
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "audit" / "scripts" / "scout_facts.py"
 TODAY = "2026-12-20"
 LAST_AUDIT = "2026-12-14"
+WINDOW_START = "2026-12-13T00:00:00Z"
 MARKET = "repos/anthropics/claude-plugins-official"
 SKILLS = "repos/anthropics/skills"
 OLD = "a" * 40
@@ -185,7 +186,7 @@ def fixture_file(endpoint: str) -> str:
 
 
 def market_commits(until: Optional[str] = None) -> str:
-    moment = "&until=%sT23:59:59Z" % until if until else ""
+    moment = "&until=%s" % until if until else ""
     return "%s/commits?path=.claude-plugin/marketplace.json%s&per_page=1" % (MARKET, moment)
 
 
@@ -194,12 +195,16 @@ def market_file(sha: str) -> str:
 
 
 def skills_commits(until: Optional[str] = None) -> str:
-    moment = "&until=%sT23:59:59Z" % until if until else ""
+    moment = "&until=%s" % until if until else ""
     return "%s/commits?path=skills%s&per_page=1" % (SKILLS, moment)
 
 
 def skills_folder(sha: str) -> str:
     return "%s/contents/skills?ref=%s" % (SKILLS, sha)
+
+
+def skill_file(name: str) -> str:
+    return "%s/contents/skills/%s/SKILL.md?ref=%s" % (SKILLS, quote(name), NEW)
 
 
 def mono_folder(path: str, sha: str = PIN_ONE) -> str:
@@ -337,22 +342,24 @@ class ScoutCase(unittest.TestCase):
     def watchlist(self, text: str) -> None:
         write(self.repo / "docs" / "factory" / "watchlist.md", text)
 
-    def quiet_feeds(self, until: str = LAST_AUDIT) -> None:
+    def quiet_feeds(self, until: str = WINDOW_START) -> None:
         for commits in (market_commits, skills_commits):
             self.answer(commits(until), [{"sha": OLD}])
             self.answer(commits(), [{"sha": OLD}])
 
-    def changed_marketplace(self, old: Dict[str, Any], new: Dict[str, Any], until: str = LAST_AUDIT) -> None:
+    def changed_marketplace(self, old: Dict[str, Any], new: Dict[str, Any], until: str = WINDOW_START) -> None:
         self.answer(market_commits(until), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": NEW}])
         self.answer(market_file(OLD), old)
         self.answer(market_file(NEW), new)
 
-    def changed_skills(self, old: List[Dict[str, Any]], new: List[Dict[str, Any]], until: str = LAST_AUDIT) -> None:
-        self.answer(skills_commits(until), [{"sha": OLD}])
+    def changed_skills(self, old: List[Dict[str, Any]], new: List[Dict[str, Any]]) -> None:
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": NEW}])
         self.answer(skills_folder(OLD), old)
         self.answer(skills_folder(NEW), new)
+        for entry in new:
+            self.answer(skill_file(entry["name"]), blob("---\ndescription: About %s.\n---\n" % entry["name"]))
 
     def candidate(
         self,
@@ -524,7 +531,7 @@ class MarketplaceFeedTest(ScoutCase):
         }
 
     def feed(self) -> Dict[str, Any]:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -587,14 +594,19 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertEqual(entries["odd-slug"], added("odd-slug"))
         self.assertEqual(entries["odd-url"], added("odd-url"))
 
+    def test_a_folder_with_other_characters_is_not_printed(self) -> None:
+        self.new["plugins"].append(plugin("odd-folder", "./plugins/$(touch X)"))
+        self.changed_marketplace(self.old, self.new)
+        self.assertIn(added("odd-folder", hosted_here=True), self.feed()["added"])
+
     def test_the_same_commit_then_and_now_needs_no_file(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(market_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": OLD}])
         unchanged = {"old_sha": OLD, "new_sha": OLD, "added": [], "removed": [], "renamed": [], "pins_moved": 0}
         self.assertEqual(self.feed(), unchanged)
 
     def test_no_commit_before_the_old_date_makes_every_entry_new(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), [])
+        self.answer(market_commits(WINDOW_START), [])
         self.answer(market_commits(), [{"sha": NEW}])
         self.answer(market_file(NEW), {"plugins": [{"name": "first", "source": "./plugins/first"}]})
         feed = self.feed()
@@ -603,8 +615,8 @@ class MarketplaceFeedTest(ScoutCase):
 
     def test_without_a_last_audit_compares_with_thirty_days_ago(self) -> None:
         (self.repo / "docs" / "factory" / "audits" / ("%s.md" % LAST_AUDIT)).unlink()
-        self.changed_marketplace(self.old, self.new, until="2026-11-20")
-        self.answer(skills_commits("2026-11-20"), [{"sha": OLD}])
+        self.changed_marketplace(self.old, self.new, until="2026-11-20T00:00:00Z")
+        self.answer(skills_commits("2026-11-20T00:00:00Z"), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -629,7 +641,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertIn(fixture_file(market_file(OLD)), data["errors"][0])
 
     def test_an_answer_of_the_wrong_shape_is_a_failed_call(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), {"message": "Not Found"})
+        self.answer(market_commits(WINDOW_START), {"message": "Not Found"})
         self.answer(market_commits(), [{"sha": NEW}])
         self.quiet_skills()
         data = self.scout()
@@ -637,7 +649,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertTrue(data["errors"][0].startswith("official_marketplace: "))
 
     def quiet_skills(self) -> None:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
 
 
@@ -645,21 +657,43 @@ class SkillsFeedTest(ScoutCase):
     def setUp(self) -> None:
         super().setUp()
         self.audit_on(LAST_AUDIT)
-        self.answer(market_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(market_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": OLD}])
 
-    def test_added_and_removed_folders(self) -> None:
+    def test_added_folders_with_their_descriptions_and_removed_folders(self) -> None:
         self.changed_skills(
             listing(["pdf", "retired-skill"], ["README.md"]),
             listing(["pdf", "new-skill", "another"], ["NOTES.md"]),
         )
+        self.answer(skill_file("new-skill"), blob("---\nname: x\ndescription: >\n  %s\n---\nBody.\n" % ("d" * 300)))
         data = self.scout()
         self.assertEqual(data["errors"], [])
-        changes = {"added": ["another", "new-skill"], "removed": ["retired-skill"]}
-        self.assertEqual(data["feeds"]["anthropic_skills"], changes)
+        self.assertEqual(data["feeds"]["anthropic_skills"], {
+            "added": [
+                {"name": "another", "description": "About another."},
+                {"name": "new-skill", "description": "d" * 200},
+            ],
+            "removed": ["retired-skill"],
+        })
+
+    def test_a_folder_whose_description_cannot_be_read_stays_in_the_list(self) -> None:
+        self.changed_skills([], listing(["another", "new-skill"], []))
+        self.no_answer(skill_file("another"))
+        self.answer(skill_file("new-skill"), blob("No front matter.\n"))
+        data = self.scout()
+        self.assertEqual(data["feeds"]["anthropic_skills"]["added"], [
+            {"name": "another", "description": None},
+            {"name": "new-skill", "description": None},
+        ])
+        self.assertEqual(labels(data), ["anthropic_skills"])
+
+    def test_a_folder_name_with_other_characters_is_not_printed(self) -> None:
+        self.changed_skills([], listing(["$(touch X)"], []))
+        arrivals = self.scout()["feeds"]["anthropic_skills"]["added"]
+        self.assertEqual(arrivals, [{"name": None, "description": "About $(touch X)."}])
 
     def test_the_same_commit_then_and_now_needs_no_listing(self) -> None:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -820,34 +854,19 @@ class ToLookAtTest(ScoutCase):
             {"plugins": []},
             {"plugins": [{"name": "zeta", "source": "./plugins/zeta"}, {"name": "alpha", "source": "./plugins/alpha"}]},
         )
-        self.changed_skills([], [{"name": "sheets", "type": "dir"}, {"name": "charts", "type": "dir"}])
-        self.everything = [
-            {"source": "watchlist", "candidate": "formatter@some-marketplace", "job": "cleanup"},
-            {"source": "watchlist", "candidate": "acme/reviewer", "job": "review-bugs"},
-            {"source": "watchlist", "candidate": "linters", "job": "cleanup"},
-            {"source": "official_marketplace", "candidate": "alpha@claude-plugins-official", "job": None},
-            {"source": "official_marketplace", "candidate": "zeta@claude-plugins-official", "job": None},
-            {"source": "anthropic_skills", "candidate": "anthropics/skills skills/charts", "job": None},
-            {"source": "anthropic_skills", "candidate": "anthropics/skills skills/sheets", "job": None},
-        ]
+        self.changed_skills([], listing(["sheets", "charts"], []))
 
-    def test_due_entries_first_then_the_marketplace_then_the_skills(self) -> None:
-        self.config(max_looked_at=10)
-        data = self.scout()
-        self.assertEqual(data["errors"], [])
-        self.assertEqual(data["to_look_at"], self.everything)
-        self.assertEqual(data["skipped"], 0)
-
-    def test_the_list_is_cut_to_five_by_default(self) -> None:
-        data = self.scout()
-        self.assertEqual(data["to_look_at"], self.everything[:5])
-        self.assertEqual(data["skipped"], 2)
-
-    def test_the_cut_follows_the_setting(self) -> None:
-        self.config(max_looked_at=2)
-        data = self.scout()
-        self.assertEqual(data["to_look_at"], self.everything[:2])
-        self.assertEqual(data["skipped"], 5)
+    def test_the_due_entries_are_cut_and_the_arrivals_stay_complete(self) -> None:
+        for limit, skipped in ((5, 0), (2, 1), (0, 3)):
+            self.config(max_looked_at=limit)
+            data = self.scout()
+            self.assertEqual(data["errors"], [])
+            self.assertEqual(data["to_look_at"], data["watchlist"]["due"][:limit])
+            self.assertEqual(data["skipped"], skipped)
+            self.assertEqual(len(data["watchlist"]["due"]), 3)
+            feeds = data["feeds"]
+            self.assertEqual([entry["name"] for entry in feeds["official_marketplace"]["added"]], ["alpha", "zeta"])
+            self.assertEqual([entry["name"] for entry in feeds["anthropic_skills"]["added"]], ["charts", "sheets"])
 
     def test_a_switched_off_scout_looks_at_nothing_and_makes_no_call(self) -> None:
         self.config(enabled=False)
@@ -1252,7 +1271,7 @@ class OfflineTest(ScoutCase):
         data = self.scout("--offline", fixtures=False)
         self.assertEqual(data["feeds"], {"official_marketplace": None, "anthropic_skills": None})
         self.assertEqual(data["owners"], [owner_row("clarify", "tool", None)])
-        self.assertEqual([item["source"] for item in data["to_look_at"]], ["watchlist", "watchlist", "watchlist"])
+        self.assertEqual(len(data["to_look_at"]), 3)
         self.assertEqual(data["last_audit"], LAST_AUDIT)
         self.assertEqual(len(data["errors"]), 1)
         self.assertIn("offline", data["errors"][0])
@@ -1292,20 +1311,23 @@ class FixtureNamesTest(ScoutCase):
         write(self.repo / "toolbox.json", json.dumps({"upstream": [upstream("tool.js", "clarify")]}))
         market = "repos_anthropics_claude-plugins-official_"
         its_file = ".claude-plugin_marketplace.json_"
-        self.put(market + "commits_path_" + its_file + "until_2026-12-14T23_59_59Z_per_page_1.json", [{"sha": OLD}])
+        self.put(market + "commits_path_" + its_file + "until_2026-12-13T00_00_00Z_per_page_1.json", [{"sha": OLD}])
         self.put(market + "commits_path_" + its_file + "per_page_1.json", [{"sha": NEW}])
         self.put(market + "contents_" + its_file + "ref_%s.json" % OLD, {"plugins": []})
         self.put(market + "contents_" + its_file + "ref_%s.json" % NEW, {"plugins": [plugin("fresh", "./fresh")]})
         skills = "repos_anthropics_skills_"
-        self.put(skills + "commits_path_skills_until_2026-12-14T23_59_59Z_per_page_1.json", [{"sha": OLD}])
+        self.put(skills + "commits_path_skills_until_2026-12-13T00_00_00Z_per_page_1.json", [{"sha": OLD}])
         self.put(skills + "commits_path_skills_per_page_1.json", [{"sha": NEW}])
         self.put(skills + "contents_skills_ref_%s.json" % OLD, [])
         self.put(skills + "contents_skills_ref_%s.json" % NEW, listing(["fresh-skill"], []))
+        description = blob("---\ndescription: New.\n---\n")
+        self.put(skills + "contents_skills_fresh-skill_SKILL.md_ref_%s.json" % NEW, description)
         self.put("repos_acme_tool.js.json", repository())
         data = self.scout()
         self.assertEqual(data["errors"], [])
-        candidates = [item["candidate"] for item in data["to_look_at"]]
-        self.assertEqual(candidates, ["fresh@claude-plugins-official", "anthropics/skills skills/fresh-skill"])
+        feeds = data["feeds"]
+        self.assertEqual(feeds["official_marketplace"]["added"], [added("fresh", hosted_here=True, path="fresh")])
+        self.assertEqual(feeds["anthropic_skills"]["added"], [{"name": "fresh-skill", "description": "New."}])
         self.assertEqual(data["owners"][0]["doubts"], [])
 
     def test_file_names_for_a_candidate(self) -> None:
@@ -1350,7 +1372,6 @@ class GhTest(ScoutCase):
         data = self.run_with_gh([], self.gh_from_fixtures(calls))
         self.assertEqual(data, self.scout())
         self.assertEqual(data["errors"], [])
-        self.assertEqual(len(calls), 9)
         raw = ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
         for args, options in calls:
             self.assertIsInstance(args, list)
@@ -1361,9 +1382,9 @@ class GhTest(ScoutCase):
             self.assertEqual(options.get("timeout"), 20)
             self.assertFalse(options.get("shell", False))
         self.assertEqual([args[-1] for args, _ in calls], [
-            market_commits(LAST_AUDIT), market_commits(), market_file(OLD), market_file(NEW),
-            skills_commits(LAST_AUDIT), skills_commits(), skills_folder(OLD), skills_folder(NEW),
-            "repos/acme/tool",
+            market_commits(WINDOW_START), market_commits(), market_file(OLD), market_file(NEW),
+            skills_commits(WINDOW_START), skills_commits(), skills_folder(OLD), skills_folder(NEW),
+            skill_file("fresh-skill"), "repos/acme/tool",
         ])
 
     def test_candidate_calls(self) -> None:

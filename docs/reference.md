@@ -272,7 +272,15 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 
 ### `skills/audit/scripts/scout_facts.py`
 
-__SCOUT__
+`scout_facts.py --repo PATH [--offline] [--fixtures DIR] [--today YYYY-MM-DD]`
+`scout_facts.py --repo PATH --candidate OWNER/REPO[@SHA] [--path SUBDIR] [--offline] [--fixtures DIR] [--today YYYY-MM-DD]`
+
+Gathers facts for the scouting step of an audit and prints one JSON object. It never writes. Its only network program is `gh`, with a 20-second limit for each call. A failed call becomes a line in `errors`, the facts it would have given are null, and the script goes on. Exit status 0 whenever the script ran, 2 for a usage error. The module docstring lists every key and every call; this section holds what other parts rely on.
+
+- The first form answers "what should this audit look at?". `to_look_at` holds the watchlist lines whose look-again date has come, then the plugins added to the official marketplace since the last audit, then the folders added to `anthropics/skills`, cut to `scout.max_looked_at`. `owners` holds, for each job of each upstream, any doubt about its present owner: `archived`, `no push in 90 days`, `no licence detected`. `feeds` holds what was added, removed and renamed in the two places. `watchlist.errors` holds the lines that do not fit the format.
+- The second form answers six of the scorecard's questions about one candidate with `pass`, `fail` or `unknown` under `checks`: `original`, `age`, `licence`, `maintained`, `no_opaque_code` and `nothing_fetched_at_run_time`. `inventory` and `hits` hold the evidence.
+- Text from a candidate's repository is untrusted. The output holds facts, file paths and matching lines cut to 160 characters, never a whole file. It holds no star, download or install count, because popularity is no evidence here (decision 0017).
+- `--fixtures DIR` answers every call from a file, and `--today` replaces the date. Both exist for tests.
 
 ### `skills/improve/scripts/collect_metrics.py`
 
@@ -296,6 +304,17 @@ The module exposes pure functions that the tests call with canned data: `summari
 `scripts/verify [--quick | --manifests]`. With no option it runs `check_repo.py`, the unit tests and then the manifest step. `--quick` leaves the manifest step out. `--manifests` runs only that step: `claude plugin validate --strict` on the repository root and on every folder under `plugins/` that has a manifest.
 
 The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EXECPATH`, which Claude Code sets in the sessions it starts and which is not a documented interface; then `claude` on `PATH`. When `CLAUDE_BIN` is set, nothing else is tried. A path or a command that exists but cannot run counts as not found. When no command is found the step fails with exit 1. It never skips, because a skipped check reads as a passed one. CI installs the version pinned in `.github/claude-code/package-lock.json`. `npm ci` checks every package against the hash in that file and runs no install script, and the workflow then runs by name the one script of the Claude Code package that puts the binary in place. To move to a newer version, change the version in `.github/claude-code/package.json` and write the lock file again with `npm install --package-lock-only --ignore-scripts`.
+
+### `scripts/run_evals.py` (factory repo)
+
+`scripts/run_evals.py [--plugin DIR] [--case GLOB] [--runs N] [--max-cost-usd N] [--out-dir DIR] [--from-json FILE]`
+
+Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Only a person runs it: the first run asks whether the plugin folder is trusted, the script passes no flag that answers for them, and a run spends their plan usage.
+
+- Claude Code is looked up as `scripts/verify` does it.
+- `--from-json` turns an existing result into a record and runs nothing.
+- When today's record exists, a case that ran again replaces the one of the same name and the others stay. The totals are then null, because the totals of one run do not describe a merged list.
+- The exit status is that of the command. When no record is written, one line on stderr says why and the status is not 0.
 
 ### `scripts/check_repo.py` (factory repo)
 
@@ -372,7 +391,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 **Watchlist**, `docs/factory/watchlist.md` (factory repo only): three headings, `## Watching`, `## Rejected` and `## Closed`, each a list of lines in the form `- YYYY-MM-DD | candidate | job | verdict | look again | why`. The verdict is `watch` or `proposed` under Watching, `rejected` under Rejected and `adopted` under Closed. Look again is `never`, a date, or a date followed by `, or when <condition>`. `plugins/factory/skills/audit/scout.md` says who writes a line and when.
 
-**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names and numbers only.
+**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names and numbers only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name` and, under `aggregates`, its `score` and `delta`. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 

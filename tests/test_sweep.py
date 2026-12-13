@@ -2205,6 +2205,20 @@ class LabelAllCommandTest(unittest.TestCase):
             })
         self.assertEqual(self.labelled(world), [1])
 
+    def test_a_switch_that_cannot_be_read_is_not_called_off(self) -> None:
+        unreadable = "The AGENTS_ENABLED switch could not be read, so every write is off."
+        world = self.world(3)
+
+        def limit_the_calls() -> None:
+            world.route("GET", GitHubWorld.switch_path, {"message": "Too many requests"}, status=429)
+
+        with world.after_each_write(limit_the_calls):
+            self.assertEqual(self.label_all(world), {
+                "added": {"needs-triage": 1}, "refused": [{"item": 2, "reason": unreadable}], "left": 1,
+            })
+        status, out, err = world.run("label", "--item", "3", "--set", "needs-triage")
+        self.assertEqual((status, out, err), (1, "", "sweep: %s\n" % unreadable))
+
     def test_all_is_refused_before_the_plan_when_no_write_is_allowed(self) -> None:
         switched_off = self.world(2)
         switched_off.switch("off")

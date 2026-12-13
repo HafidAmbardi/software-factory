@@ -33,13 +33,15 @@ import subprocess
 import sys
 from typing import Any, Dict, Iterator, List, Optional, Pattern, Set, Tuple
 
-SAME_COMMAND = r"[^;&|\n]*"
-GIT = r"\bgit\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S+)?\s+)*"
-FORCE_PUSH_FLAG = r"(?=" + SAME_COMMAND + r"\s(?:--force(?:-with-lease)?(?:=\S*)?|-[a-zA-Z]*f[a-zA-Z]*)(?=\s|$|[;&|]))"
-NAMES_MAIN_OR_MASTER = r"(?=" + SAME_COMMAND + r"[\s:+](?:main|master)(?=\s|$|[;&|]))"
-RECURSIVE_FLAG = r"(?=" + SAME_COMMAND + r"\s(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s|$))"
-FORCE_FLAG = r"(?=" + SAME_COMMAND + r"\s(?:-[a-zA-Z]*f[a-zA-Z]*|--force)(?=\s|$))"
-PRECIOUS_RM_TARGET = r"""\s["']?(?:/\*?|~/?\*?|\$HOME/?\*?|\$\{HOME\}/?\*?|(?:\./)?\.git/?)["']?(?=\s|$|[;&|])"""
+SEGMENT_END = re.compile(r"[;&|\n]|\Z")
+WORD_END = r"(?=[\s)]|$)"
+GIT = r"\bgit\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S+)?\s+){0,9}"
+FORCE_PUSH_FLAG = r"\s(?:--force(?:-with-lease)?(?:=\S*)?|-(?=[a-zA-Z]*f)[a-zA-Z]+)" + WORD_END
+MAIN_OR_MASTER = r"[\s:+](?:refs/heads/)?(?:main|master)" + WORD_END
+RECURSIVE_FLAG = r"\s(?:-(?=[a-zA-Z]*[rR])[a-zA-Z]+|--recursive)" + WORD_END
+FORCE_FLAG = r"\s(?:-(?=[a-zA-Z]*f)[a-zA-Z]+|--force)" + WORD_END
+DELETE_BRANCH_FLAG = r"\s-(?=[a-zA-Z]*D)[a-zA-Z]+" + WORD_END
+PRECIOUS_RM_TARGET = r"""\s["']?(?:/\*?|~/?\*?|\$HOME/?\*?|\$\{HOME\}/?\*?|(?:\./)?\.git/?)["']?""" + WORD_END
 
 OPERATORS = "();<>|&\n"
 HERE_DOCUMENT = re.compile(r"""(?<!<)<<-?[ \t]*["']?(\w+)""")
@@ -59,55 +61,45 @@ MERGE_MUTATIONS = ("mergePullRequest", "enablePullRequestAutoMerge")
 USUAL_DEFAULT_BRANCHES = {"main", "master"}
 GIT_TIMEOUT_SECONDS = 5
 
-Rule = Tuple[Pattern[str], str]
+Rule = Tuple[str, List[Pattern[str]]]
+
+
+def rule(label: str, start: str, *same_segment: str, flags: int = 0) -> Rule:
+    return label, [re.compile(pattern, flags) for pattern in (start, *same_segment)]
+
 
 DENY_RULES: List[Rule] = [
-    (re.compile(r"\bterraform\s+destroy\b"), "terraform destroy"),
-    (re.compile(r"\bterraform\s+apply\b" + SAME_COMMAND + r"\s-destroy\b"), "terraform apply -destroy"),
-    (re.compile(r"\btofu\s+destroy\b"), "tofu destroy"),
-    (re.compile(r"\bpulumi\s+destroy\b"), "pulumi destroy"),
-    (
-        re.compile(r"\brm\b" + RECURSIVE_FLAG + FORCE_FLAG + SAME_COMMAND + PRECIOUS_RM_TARGET),
-        "recursive forced rm of /, ~, $HOME or .git",
-    ),
-    (re.compile(r"\bdrop\s+database\b", re.IGNORECASE), "SQL DROP DATABASE"),
-    (re.compile(r"\bgh\s+repo\s+delete\b"), "gh repo delete"),
-    (
-        re.compile(GIT + r"push\b" + FORCE_PUSH_FLAG + NAMES_MAIN_OR_MASTER),
-        "force push to main or master",
-    ),
-    (re.compile(r"\baws\s+rds\s+delete-db-(?:instance|cluster)\b"), "aws rds delete-db-instance or delete-db-cluster"),
-    (re.compile(r"\bgcloud\s+sql\s+instances\s+delete\b"), "gcloud sql instances delete"),
-    (re.compile(r"\bsupabase\s+db\s+reset\b" + SAME_COMMAND + r"\s--linked\b"), "supabase db reset --linked"),
-    (
-        re.compile(r"\brailway\s+(?:volumes?|environments?|services?)\s+delete\b"),
+    rule("terraform destroy", r"\bterraform\s+destroy\b"),
+    rule("terraform apply -destroy", r"\bterraform\s+apply\b", r"\s-destroy\b"),
+    rule("tofu destroy", r"\btofu\s+destroy\b"),
+    rule("pulumi destroy", r"\bpulumi\s+destroy\b"),
+    rule("recursive forced rm of /, ~, $HOME or .git", r"\brm\b", RECURSIVE_FLAG, FORCE_FLAG, PRECIOUS_RM_TARGET),
+    rule("SQL DROP DATABASE", r"\bdrop\s+database\b", flags=re.IGNORECASE),
+    rule("gh repo delete", r"\bgh\s+repo\s+delete\b"),
+    rule("force push to main or master", GIT + r"push\b", FORCE_PUSH_FLAG, MAIN_OR_MASTER),
+    rule("aws rds delete-db-instance or delete-db-cluster", r"\baws\s+rds\s+delete-db-(?:instance|cluster)\b"),
+    rule("gcloud sql instances delete", r"\bgcloud\s+sql\s+instances\s+delete\b"),
+    rule("supabase db reset --linked", r"\bsupabase\s+db\s+reset\b", r"\s--linked\b"),
+    rule(
         "railway volume, environment or service delete",
+        r"\brailway\s+(?:volumes?|environments?|services?)\s+delete\b",
     ),
-    (
-        re.compile(r"\b(?:fly|flyctl)\s+(?:apps?|volumes?)\s+(?:destroy|delete)\b"),
-        "fly apps or volumes destroy",
-    ),
-    (
-        re.compile(r"\bkubectl\b" + SAME_COMMAND + r"\bdelete\s+(?:namespaces?|ns)\b"),
-        "kubectl delete namespace",
-    ),
+    rule("fly apps or volumes destroy", r"\b(?:fly|flyctl)\s+(?:apps?|volumes?)\s+(?:destroy|delete)\b"),
+    rule("kubectl delete namespace", r"\bkubectl\b", r"\bdelete\s+(?:namespaces?|ns)\b"),
 ]
 
 ASK_RULES: List[Rule] = [
-    (re.compile(r"\bdrop\s+table\b", re.IGNORECASE), "SQL DROP TABLE"),
-    (re.compile(r"\bdrop\s+schema\b", re.IGNORECASE), "SQL DROP SCHEMA"),
-    (re.compile(r"\btruncate\s+(?:table\s+)?[A-Za-z_\"`]", re.IGNORECASE), "SQL TRUNCATE"),
-    (re.compile(GIT + r"reset\b" + SAME_COMMAND + r"\s--hard\b"), "git reset --hard"),
-    (re.compile(GIT + r"clean\b" + FORCE_FLAG), "git clean -f"),
-    (re.compile(GIT + r"push\b" + FORCE_PUSH_FLAG), "force push"),
-    (
-        re.compile(GIT + r"branch\b" + SAME_COMMAND + r"\s(?:-[a-zA-Z]*D[a-zA-Z]*)(?=\s|$|[;&|])"),
-        "git branch -D",
-    ),
-    (re.compile(r"\bprisma\s+migrate\s+reset\b"), "prisma migrate reset"),
-    (re.compile(r"\balembic\b" + SAME_COMMAND + r"\bdowngrade\s+base\b"), "alembic downgrade base"),
-    (re.compile(r"\b(?:rails|rake)\s+db:(?:drop|reset)\b"), "rails db:drop or db:reset"),
-    (re.compile(r"\bdropdb\b"), "dropdb"),
+    rule("SQL DROP TABLE", r"\bdrop\s+table\b", flags=re.IGNORECASE),
+    rule("SQL DROP SCHEMA", r"\bdrop\s+schema\b", flags=re.IGNORECASE),
+    rule("SQL TRUNCATE", r"\btruncate\s+(?:table\s+)?[A-Za-z_\"`]", flags=re.IGNORECASE),
+    rule("git reset --hard", GIT + r"reset\b", r"\s--hard\b"),
+    rule("git clean -f", GIT + r"clean\b", FORCE_FLAG),
+    rule("force push", GIT + r"push\b", FORCE_PUSH_FLAG),
+    rule("git branch -D", GIT + r"branch\b", DELETE_BRANCH_FLAG),
+    rule("prisma migrate reset", r"\bprisma\s+migrate\s+reset\b"),
+    rule("alembic downgrade base", r"\balembic\b", r"\bdowngrade\s+base\b"),
+    rule("rails db:drop or db:reset", r"\b(?:rails|rake)\s+db:(?:drop|reset)\b"),
+    rule("dropdb", r"\bdropdb\b"),
 ]
 
 
@@ -126,9 +118,13 @@ def matches_allow_list(command: str, allow_patterns: Any) -> bool:
 
 
 def first_matching_label(command: str, rules: List[Rule]) -> Optional[str]:
-    for pattern, label in rules:
-        if pattern.search(command):
-            return label
+    for label, (start, *same_segment) in rules:
+        found = start.search(command)
+        while found:
+            end = SEGMENT_END.search(command, found.end()).start()
+            if all(pattern.search(command, found.end(), end) for pattern in same_segment):
+                return label
+            found = start.search(command, end)
     return None
 
 
@@ -288,14 +284,15 @@ def decision(kind: str, reason: str) -> Dict[str, Any]:
 
 
 def guard_decision(command: str, directory: str) -> Optional[Dict[str, Any]]:
-    denied = first_matching_label(command, DENY_RULES)
+    joined_lines = command.replace("\\\n", " ")
+    denied = first_matching_label(joined_lines, DENY_RULES)
     if denied is not None:
         return decision(
             "deny",
             "The factory guard blocked this command because it matches '{0}'; "
             "if it is intended, a person can run it themselves.".format(denied),
         )
-    asked = first_matching_label(command, ASK_RULES)
+    asked = first_matching_label(joined_lines, ASK_RULES)
     if asked is not None:
         return decision(
             "ask",

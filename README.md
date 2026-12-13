@@ -8,9 +8,11 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.2.0, private pre-release. The [audit reports](docs/factory/audits/) say what has been tested and what has not.
+Version 0.1.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
+
+Three terms to know. A **lane** sets how many steps a change gets. A **risk path** is a file pattern whose changes always take the longest lane. `scripts/verify` runs your lint, types and tests, and its quick form skips the slow ones.
 
 An illustrative session:
 
@@ -31,7 +33,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 - **A typo skips the ceremony of a migration.** Each change takes one of four lanes, which sets how much process it gets. ([decision 0005](docs/adr/0005-route-requests-by-lane.md))
 - **"Done" means the checks pass.** An agent that changed files keeps working while your quick checks fail, for at most two rounds. Then you are told. ([hook tests](tests/test_hooks.py))
-- **You decide what merges.** At first, everything waits for you. Sign-in, billing, migrations and CI always do. ([decision 0011](docs/adr/0011-approval-by-risk.md))
+- **You decide what merges.** At first, everything waits for you. Files under `auth/`, `billing/`, `migrations/` and `.github/` always do, and you add your own paths. ([decision 0011](docs/adr/0011-approval-by-risk.md))
 - **The setup changes on evidence.** An improvement cycle tests at most one change, by a rule written beforehand. Its default verdict is no change. ([decision 0010](docs/adr/0010-measured-improvement-with-stop-rules.md))
 
 > [!NOTE]
@@ -39,7 +41,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
 
 1. **Install.** In a terminal:
 
@@ -56,7 +58,7 @@ You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub 
    /factory:setup
    ```
 
-   Setup shows a plan and waits for your yes. Then it writes its files on a branch, runs your checks and lists what only you can do.
+   Setup shows a plan and waits for your yes. Then it writes its files on a branch, runs your checks and lists what only you can do. One item on that list is to install [Betterleaks](https://github.com/betterleaks/betterleaks): setup adds a secret scan before every push, and without that program the push stops.
 
 3. **Ask.** Say what you want in plain words:
 
@@ -77,24 +79,22 @@ A question is answered directly. A request that changes files goes to intake, wh
 | **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | full verify, two or three reviewers |
 | **queue** | tickets labelled `ready-for-agent` | a worktree and a draft pull request per ticket | the same as fast or full |
 
-Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. A higher trust level lets low-risk changes merge once their checks pass, but never a change to a risk path, such as `**/billing/**`.
+Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
 
 ```mermaid
-flowchart TD
+flowchart LR
   accTitle: The path of one request
-  accDescr: Intake sends a request that changes files to the fast, bug, full or queue lane. Every lane ends in the verify command, a review and a pull request. You merge a change to a risk path, and every change while the trust level is 0. Other changes merge when the checks pass.
-  request[Your request] --> intake{Intake picks a lane}
+  accDescr: Intake sends a request that changes files to the fast, bug, full or queue lane. Every lane ends in the verify command, a review and a pull request, which you merge.
+  request([Your request]) --> intake{Intake}
   intake -- fast --> fast[Make the change]
   intake -- bug --> bug[Failing test, then the fix]
-  intake -- full --> full[Questions, design check, test-first build]
+  intake -- full --> full[Questions, design check, tests first]
   intake -- queue --> queue[One worktree per ticket]
-  fast --> verify[Verify command]
+  fast --> verify[scripts/verify]
   bug --> verify
   full --> verify
   queue --> verify
-  verify --> review[Review] --> pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
-  risk -- yes --> you[You merge]
-  risk -- no --> auto[Merges when the checks pass]
+  verify --> review[Review] --> pr[Pull request] --> you([You merge])
 ```
 
 The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.
@@ -103,12 +103,12 @@ The [full diagram](docs/architecture.md#the-path-of-one-request) has every step,
 
 ## What you can type
 
-Intake needs no command. Only you can start setup and the launch check. The other two may also start from a plain request or a schedule.
+Intake starts by itself. Only you can start setup and the launch check. The audit and the improvement cycle also start on a plain request or on a schedule.
 
 | You type | What happens |
 |---|---|
 | `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
-| `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a release. It is not legal advice. |
+| `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a launch. It is not legal advice. |
 | `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
 | `/factory:improve` | Runs one improvement cycle and records the verdict. |
 | "Go through our open issues and pull requests" | Runs a sweep and puts what needs you first. |
@@ -120,15 +120,16 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 - **Files.** Setup adds `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `scripts/verify`, `scripts/pre-push` (a secret scan before each push), a CI workflow, a pull request template, `.factory/config.json`, `.claude/settings.json` and pages under `docs/`. It turns Claude's attribution lines off and never overwrites a file. ([every file](docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo))
 - **Hooks.** Four run, only where `.factory/config.json` exists: a note at session start, a work-tree snapshot at each prompt, the guard before a shell command, and your quick checks when the agent stops.
 - **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
-- **Always waits for you.** Merges that touch a risk path, plugin installs, GitHub settings, closing issues and answering strangers.
-- **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts. There is no telemetry.
+- **Left to you.** The skills tell Claude to leave merging, closing issues and answering strangers to you, and to ask before it installs a plugin or changes a GitHub setting. The guard enforces only the part about merges and pushes to the default branch.
+- **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts, and write the totals and the branch names to a file in your repository. The dependency audit that setup adds to CI sends the names of your packages to OSV.dev. There is no telemetry.
+- **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
 
 ## Status and evidence
 
 On 14 December 2026:
 
 - **Checked.** Unit tests for the hooks and scripts, the repository checks and Claude Code's plugin validator run on every pull request. ([workflow](.github/workflows/verify.yml))
-- **Measured.** The guard asks about 16 of 16 command shapes that push to the default branch or merge, up from none. A replay of 1,890 real tool calls raised no wrong question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
+- **Measured.** The guard asks before all 16 tested ways to push to the default branch or merge. Before, it asked before none. Replaying 1,890 real shell commands, seven of them pushes, raised no needless question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
 - **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
 
 ## Documentation

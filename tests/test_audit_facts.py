@@ -150,6 +150,45 @@ class HasEvalsTest(unittest.TestCase):
             self.assertTrue(audit_facts.has_evals(plugin, "improve"))
 
 
+class InstalledVersionTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.scratch = Path(self.tmp.name)
+        self.on_path = self.scratch / "bin" / "claude"
+        self.running = self.fake_claude(self.scratch / "running", "2.0.2")
+
+    def fake_claude(self, path: Path, version: str) -> Path:
+        write(path, "#!/bin/sh\necho '%s (Claude Code)'\n" % version)
+        path.chmod(0o755)
+        return path
+
+    def version(self, running: Path, claude_bin: Any = None) -> Any:
+        environment = {"PATH": str(self.on_path.parent), "CLAUDE_CODE_EXECPATH": str(running)}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            report = audit_facts.build_report(self.scratch, True, claude_bin, gh=forbidden_gh)
+        return report["claude_code"]["installed_version"]
+
+    def test_is_that_of_the_running_session_when_no_claude_is_on_the_path(self) -> None:
+        self.assertEqual(self.version(self.running), "2.0.2")
+
+    def test_the_running_claude_code_wins_over_the_path(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        self.assertEqual(self.version(self.running), "2.0.2")
+
+    def test_a_running_claude_code_that_cannot_run_falls_through_to_the_path(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        not_executable = self.scratch / "plain-file"
+        write(not_executable, "#!/bin/sh\necho '2.0.3 (Claude Code)'\n")
+        for stale in (self.scratch / "gone", not_executable, self.scratch):
+            with self.subTest(stale=stale.name):
+                self.assertEqual(self.version(stale), "2.0.1")
+
+    def test_nothing_stands_in_for_a_given_command_that_cannot_run(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        self.assertIsNone(self.version(self.running, str(self.scratch / "gone")))
+
+
 class AuditFactsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

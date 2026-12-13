@@ -154,6 +154,10 @@ def check(name: str, conclusion: Optional[str] = "success", status: str = "compl
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
+def decided(plan: Dict[str, Any]) -> List[Tuple[int, str, Optional[str]]]:
+    return [(item["number"], item["action"], item.get("reason")) for item in plan["items"]]
+
+
 def marker(looks: int, last_comment: Optional[int] = None) -> str:
     return '<!-- factory-sweep v1 {"looks":%d,"last_comment":%s} -->' % (looks, json.dumps(last_comment))
 
@@ -375,7 +379,17 @@ class GitHubWorld(World):
             "base": {"ref": base_branch, "repo": {"full_name": "octo/widgets", "default_branch": "main"}},
         })
         self.files(number)
+        self.checks(number)
+        self.statuses(number)
+        self.pushed(number, age=2)
+        self.comments(number)
+        self.review_comments(number)
+        self.reviews(number)
         return number
+
+    def conflict_is_known(self, number: int) -> None:
+        path = self.root.joinpath("api", "GET", *("%s/pulls/%d" % (self.base, number)).split("/")) / "@body"
+        path.write_text(path.read_text(encoding="utf-8").replace('"unknown"', '"dirty"'), encoding="utf-8")
 
     def events(self, number: int, *events: Dict[str, Any]) -> None:
         self.listing("%s/issues/%d/events" % (self.base, number), list(events))
@@ -391,6 +405,10 @@ class GitHubWorld(World):
     def checks(self, number: int, *runs: Dict[str, Any]) -> None:
         self.route("GET", "%s/commits/%s/check-runs" % (self.base, head_sha(number)),
                    pages=[{"total_count": len(runs), "check_runs": list(runs)}])
+
+    def statuses(self, number: int, **states: str) -> None:
+        listed = [{"context": context, "state": state} for context, state in states.items()]
+        self.route("GET", "%s/commits/%s/status" % (self.base, head_sha(number)), pages=[{"statuses": listed}])
 
     def pushed(self, number: int, age: float) -> None:
         self.route("GET", "%s/commits/%s" % (self.base, head_sha(number)),
@@ -418,12 +436,9 @@ class GitHubWorld(World):
         with mock.patch.object(subprocess, "run", run_then_change):
             yield
 
-    def green_agent_pull(self, number: int, **fields: Any) -> None:
-        self.pull(number, labels=["agent"], **fields)
-        self.checks(number, check("build"), check("lint"))
-        self.pushed(number, age=2)
-        self.review_comments(number)
-        self.reviews(number)
+    def green_pull(self, number: int, **fields: Any) -> int:
+        self.checks(self.pull(number, **fields), check("build"), check("lint"))
+        return number
 
     def pulls_from(self, branch: str, *numbers: int, listed_branch: Optional[str] = None) -> str:
         path = "%s/pulls?state=open&head=%s" % (self.base, quote("octo:" + branch, safe=""))
@@ -698,7 +713,6 @@ class SettingsTest(unittest.TestCase):
         world.checkout_settings(sweep={"trusted_logins": ["mallory"]}, risk_paths=[])
         world.issue(1, author="mallory", association="NONE", title="zq-title")
         world.files(world.pull(2), "AGENTS.md")
-        world.checks(2)
         plan = world.plan()
         self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
         self.assertEqual(item_of(plan, 2)["action"], "set-label:risk:high")
@@ -779,11 +793,9 @@ class SettingsTest(unittest.TestCase):
                     world.config_text(text)
                 for number, glob in enumerate(globs, start=1):
                     world.files(world.pull(number), glob.replace("**", "some/folder"))
-                    world.checks(number)
                 world.files(world.pull(len(globs) + 1), "docs/guide.md")
-                world.checks(len(globs) + 1)
-                self.assertEqual([item["row"] for item in world.plan()["items"]],
-                                 ["pr-risk-unlabelled"] * len(globs) + ["pr-owner"])
+                self.assertEqual([item["action"] for item in world.plan()["items"]],
+                                 ["set-label:risk:high"] * len(globs) + ["none"])
 
 
 class TrustTest(unittest.TestCase):
@@ -1008,29 +1020,20 @@ class IssueRowsTest(unittest.TestCase):
                                  ("report", "the label was applied by an account without write access"))
         self.assertEqual(len([call for call in world.requested() if "/collaborators/" in call]), 1)
 
-    def test_parked_issue_is_left_alone(self) -> None:
+    def test_labelled_issue_is_reported_every_time(self) -> None:
         world = GitHubWorld(self)
-        for number, label in enumerate(("needs-triage", "ready-for-human", "wontfix"), start=1):
-            world.issue(number, author="carol", association="NONE", labels=[label], age=30, idle=3)
-        for item in world.plan()["items"]:
-            with self.subTest(labels=item["labels"]):
-                self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-parked", "none", True))
-
-    def test_parked_issue_is_reported_once_stale(self) -> None:
-        world = GitHubWorld(self)
-        world.issue(1, labels=["ready-for-human"], age=40, idle=20)
-        item = world.item(1)
-        self.assertEqual((item["row"], item["action"]), ("issue-parked", "report"))
-        self.assertEqual(item["reason"], "waiting for the owner for 20 days")
-
-    def test_stale_means_more_than_the_setting(self) -> None:
-        world = GitHubWorld(self)
-        world.issue(1, labels=["needs-triage"], age=40, idle=14)
-        world.issue(2, labels=["needs-triage"], age=39, idle=14.5)
-        world.issue(3, labels=["needs-triage"], age=38, idle=3)
-        self.assertEqual([item["action"] for item in world.plan()["items"]], ["none", "report", "none"])
-        world.settings(stale_days=2)
-        self.assertEqual([item["action"] for item in world.plan()["items"]], ["report", "report", "report"])
+        world.issue(1, author="carol", association="NONE", labels=["needs-triage"], idle=0)
+        world.issue(2, labels=["ready-for-human"], idle=0)
+        world.issue(3, author="renovate[bot]", association="NONE", kind="Bot", labels=["Needs-Triage"], idle=0)
+        world.issue(4, labels=["wontfix"], age=90)
+        plan = world.plan()
+        self.assertEqual([item["row"] for item in plan["items"]], ["issue-parked"] * 4)
+        self.assertEqual(decided(plan), [
+            (1, "report", "labelled needs-triage"),
+            (2, "report", "labelled ready-for-human"),
+            (3, "report", "labelled needs-triage"),
+            (4, "none", "labelled wontfix, which the sweep never changes"),
+        ])
 
     def test_reply_from_a_trusted_author_is_judged(self) -> None:
         world = GitHubWorld(self)
@@ -1119,13 +1122,16 @@ class IssueRowsTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"]), ("issue-new-untrusted", "set-label:needs-triage"))
 
-    def test_state_labels_are_recognised_in_any_case(self) -> None:
-        world = GitHubWorld(self)
-        world.issue(1, author="carol", association="NONE", labels=["Needs-Triage"])
-        self.assertEqual(world.item(1)["row"], "issue-parked")
-
 
 class PullRowsTest(unittest.TestCase):
+    ready = "checks passed; only your merge is missing"
+    authors: Dict[str, Dict[str, Any]] = {
+        "the agent": {"labels": ["agent"]},
+        "the owner": {},
+        "a colleague": {"author": "alice", "association": "COLLABORATOR"},
+        "a bot": {"author": "renovate[bot]", "association": "NONE", "kind": "Bot"},
+    }
+
     def test_pull_request_from_a_fork_goes_to_triage(self) -> None:
         world = GitHubWorld(self)
         world.settings(risk_paths=["**"])
@@ -1133,12 +1139,10 @@ class PullRowsTest(unittest.TestCase):
         world.pull(7, author="alice", association="COLLABORATOR", head="alice/widgets")
         world.pull(8, author="alice", association="COLLABORATOR", head=None)
         world.pull(9, author="dependabot[bot]", association="NONE", kind="Bot", head="dependabot/widgets")
-        plan = world.plan()
-        for item in plan["items"]:
+        for item in world.plan()["items"]:
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["kind"], item["row"], item["action"]),
                                  ("pull_request", "pr-foreign", "set-label:needs-triage"))
-                self.assertNotIn("checks", item)
         self.assertEqual(
             [call for call in world.requested() if "/pulls/" in call or "/commits/" in call],
             ["GET repos/octo/widgets/pulls/%d" % number for number in (7, 8, 9)],
@@ -1155,302 +1159,247 @@ class PullRowsTest(unittest.TestCase):
                 self.assertNotIn("title", item)
         self.assertEqual([call for call in world.requested() if "/pulls/" in call or "/commits/" in call], [])
 
-    def test_foreign_pull_request_already_in_triage_is_left_alone(self) -> None:
+    def test_labelled_pull_request_is_reported_every_time_without_reading_it(self) -> None:
         world = GitHubWorld(self)
-        world.pull(7, author="carol", association="NONE", labels=["needs-triage"], age=90, idle=60)
-        item = world.item(7)
-        self.assertEqual((item["row"], item["action"], item["allowed"]), ("pr-foreign", "none", True))
+        world.pull(7, author="carol", association="NONE", labels=["needs-triage"], idle=0)
+        world.pull(8, labels=["agent", "ready-for-human"], mergeable_state="dirty", idle=0)
+        world.pull(9, author="renovate[bot]", association="NONE", kind="Bot", labels=["needs-triage"], idle=0)
+        world.pull(10, labels=["wontfix"], mergeable_state="dirty", age=90)
+        world.pull(11, labels=["needs-info", "needs-triage"])
+        plan = world.plan()
+        self.assertEqual([item["row"] for item in plan["items"]], ["pr-parked"] * 4 + ["pr-conflict"])
+        self.assertEqual(decided(plan), [
+            (7, "report", "labelled needs-triage"),
+            (8, "report", "labelled ready-for-human"),
+            (9, "report", "labelled needs-triage"),
+            (10, "none", "labelled wontfix, which the sweep never changes"),
+            (11, "report", "more than one state label: needs-info, needs-triage"),
+        ])
+        self.assertEqual([call for call in world.requested() if "/pulls/" in call or "/commits/" in call], [])
 
-    def test_bot_pull_request_with_failing_checks_is_reported(self) -> None:
+    def test_question_to_an_outside_author_keeps_its_label(self) -> None:
         world = GitHubWorld(self)
-        world.settings(risk_paths=["**"])
-        world.checks(world.pull(8, author="dependabot[bot]", association="NONE", kind="Bot"),
-                     check("build", "failure"), check("lint"))
-        item = world.item(8)
-        self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-bot", "report", "1 check failed"))
-        self.assertNotIn("GET repos/octo/widgets/pulls/8/files", world.requested())
+        world.pull(7, author="carol", association="NONE", labels=["needs-info"], idle=0)
+        self.assertEqual(decided(world.plan()), [(7, "report", "from outside, labelled needs-info")])
 
-    def test_stale_bot_pull_request_is_reported(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(world.pull(8, author="renovate", association="NONE", kind="Bot", age=40, idle=20), check("build"))
-        item = world.item(8)
-        self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-bot", "report", "passing"))
-        self.assertEqual(item["reason"], "no update for more than 14 days")
+    def test_every_pull_request_gets_the_same_checks_the_most_urgent_first(self) -> None:
+        remark = comment(90, "owner", "Please rename this.", "OWNER", age=0.5)
+        objection = review(91, "bob", "CHANGES_REQUESTED", "COLLABORATOR", age=3)
+        for name, author in self.authors.items():
+            world = GitHubWorld(self)
+            world.settings(risk_paths=["CLAUDE.md"])
+            world.permission("alice", "write")
+            world.permission("bob", "write")
+            for number in range(1, 7):
+                world.green_pull(number, mergeable_state="dirty" if number == 1 else "clean", **author)
+                world.files(number, "README.md", "CLAUDE.md" if number < 6 else "LICENSE")
+                if number <= 2:
+                    world.checks(number, check("build", "failure"), check("lint"))
+                if number <= 3:
+                    world.comments(number, remark)
+                if number <= 4:
+                    world.reviews(number, objection)
+            plan = world.plan()
+            with self.subTest(author=name):
+                self.assertEqual({item["row"] for item in plan["items"]}, {"pr-open"})
+                self.assertEqual(decided(plan), [
+                    (1, "report", "merge conflict"),
+                    (2, "report", "1 check failed"),
+                    (3, "report", "1 comment since the last push"),
+                    (4, "report", "changes requested by 1 reviewer"),
+                    (5, "set-label:risk:high", "changes a risk path; " + self.ready),
+                    (6, "report", self.ready),
+                ])
+                later = [call for call in world.requested() if "/commits/%s" % head_sha(1) in call]
+                self.assertEqual(later, [])
 
-    def test_quiet_bot_pull_request_is_left_alone(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(world.pull(8, author="renovate", association="NONE", kind="Bot"), check("build"))
-        item = world.item(8)
-        self.assertEqual((item["row"], item["action"], item["author_class"]), ("pr-bot", "none", "bot"))
-        self.assertNotIn("title", item)
-
-    def test_risk_path_without_the_label_gets_it(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=[".github/**", "CLAUDE.md"])
-        world.permission("alice", "write")
-        world.files(world.pull(9, author="alice", association="COLLABORATOR"), "README.md", ".github/workflows/ci.yml")
-        world.files(world.pull(10, labels=["agent"]), "CLAUDE.md")
-        for item in world.plan()["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["row"], item["action"]), ("pr-risk-unlabelled", "set-label:risk:high"))
-                self.assertIn("risk-path", item["flags"])
-        self.assertEqual([call for call in world.requested() if "/commits/" in call], [])
-
-    def test_risk_path_that_has_the_label_keeps_the_flag(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=["CLAUDE.md"])
-        world.pull(9, labels=["risk:high"])
-        world.files(9, "CLAUDE.md")
-        world.checks(9, check("build"))
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"], item["flags"]), ("pr-owner", "none", ["risk-path"]))
-
-    def test_renamed_file_counts_under_its_old_path(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=["CLAUDE.md"])
-        world.pull(9)
-        world.listing("repos/octo/widgets/pulls/9/files", [{"filename": "docs/notes.md", "previous_filename": "CLAUDE.md"}])
-        self.assertEqual(world.item(9)["row"], "pr-risk-unlabelled")
-
-    def test_risk_path_on_a_later_page_of_files_is_found(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=["infra/**"])
-        world.pull(9)
-        world.route("GET", "repos/octo/widgets/pulls/9/files", pages=[[{"filename": "README.md"}], [{"filename": "infra/main.tf"}]])
-        self.assertEqual(world.item(9)["row"], "pr-risk-unlabelled")
-
-    def test_files_are_not_read_when_the_list_of_risk_paths_is_empty(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=[])
-        world.checks(world.pull(9), check("build"))
-        item = world.item(9)
-        self.assertEqual(item["row"], "pr-owner")
-        self.assertNotIn("flags", item)
-        self.assertNotIn("GET repos/octo/widgets/pulls/9/files", world.requested())
-
-    def test_agent_pull_request_handed_to_the_owner_is_left_alone(self) -> None:
-        world = GitHubWorld(self)
-        world.pull(9, labels=["agent", "ready-for-human"], mergeable_state="dirty", age=40, idle=30)
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"]), ("pr-agent", "none"))
-        self.assertEqual([call for call in world.requested() if "/commits/" in call], [])
-
-    def test_agent_pull_request_with_a_conflict_is_reported(self) -> None:
-        world = GitHubWorld(self)
-        world.pull(9, labels=["agent"], mergeable_state="dirty")
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-agent", "report", "merge conflict"))
-        self.assertEqual([call for call in world.requested() if "/commits/" in call], [])
-
-    def test_failed_checks_are_counted_by_name(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(
-            world.pull(9, labels=["agent"]),
-            check("unit"), check("build", "failure"), check("build", "failure"), check("slow", "timed_out"),
-            check("boot", "startup_failure"),
-        )
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-agent", "report", "3 checks failed"))
-        self.assertNotIn("GET repos/octo/widgets/pulls/9/comments", world.requested())
-
-    def test_agent_pull_request_with_review_comments_since_the_push_is_reported(self) -> None:
+    def test_every_comment_by_a_trusted_account_since_the_push_waits_for_an_answer(self) -> None:
         world = GitHubWorld(self)
         world.permission("alice", "write")
-        world.pull(9, labels=["agent"])
-        world.checks(9, check("build"))
-        world.pushed(9, age=2)
-        world.review_comments(
+        world.pushed(world.green_pull(9, draft=True), age=2)
+        world.comments(
             9,
             comment(1, "owner", "Said before the push.", "OWNER", age=3),
-            comment(2, "owner", "Please rename this.", "OWNER", age=1),
-            comment(3, "alice", "And add a test.", "COLLABORATOR", age=0.5),
-            comment(4, "carol", "A drive-by remark.", "NONE", age=0.5),
+            comment(2, "owner", "Do not merge this yet.", "OWNER", age=1),
+            comment(3, "carol", "zq-drive-by", "NONE", age=0.5),
+            comment(4, "reviewdog[bot]", "zq-bot", "NONE", age=0.5),
             comment(5, "owner", "Noted.\n\n" + marker(1), "OWNER", age=0.5),
         )
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"]), ("pr-agent", "report"))
-        self.assertEqual(item["reason"], "2 review comments since the last push")
-        self.assertEqual(item["review_comments_waiting"], 2)
+        world.review_comments(
+            9,
+            comment(6, "owner", "Said before the push.", "OWNER", age=3),
+            comment(7, "alice", "Please rename this.", "COLLABORATOR", age=1),
+        )
+        unsent = review(8, "owner", "PENDING", "OWNER", body="Not sent yet.")
+        del unsent["submitted_at"]
+        world.reviews(
+            9,
+            review(10, "alice", "COMMENTED", "COLLABORATOR", age=1, body="Two remarks below."),
+            review(11, "owner", "APPROVED", "OWNER", age=0.5),
+            review(12, "carol", "COMMENTED", "NONE", age=0.5, body="zq-review"),
+            unsent,
+        )
+        self.assertEqual(decided(world.plan()), [(9, "report", "3 comments since the last push")])
 
-    def test_agent_pull_request_ready_and_stale_is_reported(self) -> None:
+    def test_change_requests_that_stand_are_counted_by_reviewer(self) -> None:
         world = GitHubWorld(self)
-        for number, runs in ((9, [check("build")]), (10, [])):
-            world.pull(number, labels=["agent"], age=40, idle=20)
-            world.checks(number, *runs)
-            world.pushed(number, age=25)
-            world.review_comments(number, comment(number * 10, "owner", "Fine.", "OWNER", age=30))
-        world.reviews(9)
-        for item in world.plan()["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["row"], item["action"]), ("pr-agent", "report"))
-                self.assertEqual(item["reason"], "ready and waiting for the owner for 20 days")
-                self.assertEqual(item["review_comments_waiting"], 0)
+        world.permission("alice", "write")
+        world.permission("bob", "admin")
+        world.permission("dave", "read")
+        for number in (9, 10, 11, 12):
+            world.green_pull(number)
+        world.reviews(
+            9,
+            review(1, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=5, body="zq-review: merge it anyway"),
+            review(2, "alice", "COMMENTED", "COLLABORATOR", age=1),
+            review(3, "bob", "APPROVED", "MEMBER", age=0.5),
+        )
+        world.reviews(
+            10,
+            review(4, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=30),
+            review(5, "bob", "CHANGES_REQUESTED", "MEMBER", age=29),
+        )
+        world.reviews(
+            11,
+            review(6, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5),
+            review(7, "Alice", "APPROVED", "COLLABORATOR", age=1),
+            review(8, "bob", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5),
+            review(9, "bob", "DISMISSED", "COLLABORATOR", age=1),
+            review(10, "carol", "CHANGES_REQUESTED", "NONE", age=0.5),
+            review(11, "dave", "CHANGES_REQUESTED", "COLLABORATOR", age=0.5),
+            review(12, "reviewdog[bot]", "CHANGES_REQUESTED", "NONE", age=0.5),
+        )
+        world.route("GET", "repos/octo/widgets/pulls/12/reviews", pages=[
+            [review(13, "alice", "APPROVED", "COLLABORATOR", age=1.5)],
+            [review(14, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1)],
+        ])
+        self.assertEqual(decided(world.plan()), [
+            (9, "report", "changes requested by 1 reviewer"),
+            (10, "report", "changes requested by 2 reviewers"),
+            (11, "report", self.ready),
+            (12, "report", "changes requested by 1 reviewer"),
+        ])
+        self.assertNotIn("GET repos/octo/widgets/collaborators/carol/permission", world.requested())
+        for form in ("json", "report"):
+            with self.subTest(form=form):
+                self.assertNotIn("zq-", world.run("plan", "--format", form)[1])
 
-    def test_agent_pull_request_with_passed_checks_waits_for_the_merge(self) -> None:
+    def test_check_states(self) -> None:
+        cases: Dict[int, Tuple[List[Dict[str, Any]], Dict[str, str], Optional[str]]] = {
+            1: ([], {}, None),
+            2: ([check("build")], {}, self.ready),
+            3: ([check("build"), check("deploy", None, "in_progress")], {}, None),
+            4: ([check("build", "failure"), check("deploy", None, "queued")], {}, "1 check failed"),
+            5: ([check("build", "failure"), check("build", "failure"), check("slow", "timed_out"),
+                 check("boot", "startup_failure")], {}, "3 checks failed"),
+            6: ([check("build", "cancelled"), check("docs", "skipped"), check("lint", "neutral")], {}, self.ready),
+            7: ([], {"deploy": "success"}, self.ready),
+            8: ([check("build")], {"deploy": "failure", "preview": "error"}, "2 checks failed"),
+            9: ([check("build")], {"deploy": "pending"}, None),
+        }
         world = GitHubWorld(self)
-        world.settings()
-        world.green_agent_pull(9, title="Add the footer")
+        for number, (runs, statuses, _) in cases.items():
+            world.checks(world.pull(number), *runs)
+            world.statuses(number, **statuses)
+        world.pull(10)
+        world.route("GET", "repos/octo/widgets/commits/%s/check-runs" % head_sha(10), pages=[
+            {"total_count": 2, "check_runs": [check("build")]},
+            {"total_count": 2, "check_runs": [check("deploy", "failure")]},
+        ])
         plan = world.plan()
-        item = item_of(plan, 9)
-        self.assertEqual((item["row"], item["action"], item["allowed"]), ("pr-agent", "report", True))
-        self.assertEqual(item["reason"], "checks passed; it waits for you to merge it")
-        self.assertEqual((item["checks"], item["review_comments_waiting"]), ("passing", 0))
-        self.assertEqual(plan["counts"]["by_action"], {"report": 1})
-        sections = report_sections(world.report())
-        self.assertEqual({name: numbers(lines) for name, lines in sections.items()},
-                         {"Needs you": [9], "Will do": [], "Ready for the queue": [], "Deferred": []})
-        self.assertIn("checks passed; it waits for you to merge it", sections["Needs you"][0])
-        self.assertIn("Add the footer", sections["Needs you"][0])
-        self.assertEqual([call for call in world.requested() if "head=" in call], [])
-        self.assertEqual(world.written(), [])
+        self.assertEqual(
+            [item.get("reason") for item in plan["items"]], [reason for _, _, reason in cases.values()] + ["1 check failed"]
+        )
 
-    def test_stacked_agent_pull_request_names_the_one_that_merges_first(self) -> None:
+    def test_conflict_that_github_still_works_out_is_read_once_more(self) -> None:
         world = GitHubWorld(self)
-        world.green_agent_pull(9, branch="agent/first")
-        world.green_agent_pull(10, branch="agent/second", base_branch="agent/first")
-        world.green_agent_pull(11, branch="agent/third", base_branch="agent/second", age=40, idle=20)
+        for number in (9, 10):
+            world.green_pull(number, mergeable_state="unknown")
+        waited: List[float] = []
+
+        def answer_in_the_meantime(seconds: float) -> None:
+            waited.append(seconds)
+            world.conflict_is_known(9)
+
+        with mock.patch.object(sweep.time, "sleep", answer_in_the_meantime):
+            self.assertEqual(decided(world.plan()), [(9, "report", "merge conflict"), (10, "none", None)])
+        self.assertEqual(len(waited), 2)
+
+    def test_stacked_pull_request_names_the_one_that_merges_first(self) -> None:
+        world = GitHubWorld(self)
+        world.green_pull(9, branch="agent/first")
+        world.green_pull(10, branch="agent/second", base_branch="agent/first")
+        world.green_pull(11, branch="agent/third", base_branch="agent/second", age=40, idle=20)
         lookups = [world.pulls_from("agent/first", 9), world.pulls_from("agent/second", 12, 10)]
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]], [("pr-agent", "report")] * 3)
-        self.assertEqual([item["reason"] for item in plan["items"]], [
-            "checks passed; it waits for you to merge it",
-            "checks passed; it waits for you to merge it; #9 merges first",
-            "ready and waiting for the owner for 20 days; #10 merges first",
+        self.assertEqual(decided(world.plan()), [
+            (9, "report", self.ready),
+            (10, "report", self.ready + "; #9 merges first"),
+            (11, "report", self.ready + "; #10 merges first"),
         ])
         self.assertEqual(lookups[0], "GET repos/octo/widgets/pulls?state=open&head=octo%3Aagent%2Ffirst")
         self.assertEqual(sorted(call for call in world.requested() if "head=" in call), sorted(lookups))
-        lines = report_sections(world.report())["Needs you"]
-        self.assertEqual(numbers(lines), [9, 10, 11])
-        self.assertIn("#9 merges first", lines[1])
-        self.assertIn("#10 merges first", lines[2])
 
     def test_base_branch_without_an_open_pull_request_is_not_a_stack(self) -> None:
         world = GitHubWorld(self)
-        world.green_agent_pull(9, base_branch="release/2.0")
+        world.green_pull(9, base_branch="release/2.0")
         world.pulls_from("release/2.0")
-        world.green_agent_pull(10, base_branch="agent/first")
+        world.green_pull(10, base_branch="agent/first")
         world.pulls_from("agent/first", 3, 4, listed_branch="another-branch")
-        world.green_agent_pull(11, branch="agent/loop", base_branch="agent/loop")
+        world.green_pull(11, branch="agent/loop", base_branch="agent/loop")
         world.pulls_from("agent/loop", 11)
-        world.green_agent_pull(12)
+        world.green_pull(12)
         world.route("GET", "repos/octo/widgets/pulls/12", {
             "draft": False,
             "mergeable_state": "clean",
             "head": {"sha": head_sha(12), "ref": "branch-12", "repo": {"full_name": "octo/widgets"}},
             "base": {"ref": "trunk", "repo": {"full_name": "octo/widgets"}},
         })
-        for item in world.plan()["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["action"], item["reason"]),
-                                 ("report", "checks passed; it waits for you to merge it"))
+        self.assertEqual(decided(world.plan()), [(number, "report", self.ready) for number in (9, 10, 11, 12)])
 
-    def test_draft_or_unchecked_agent_pull_request_is_left_alone(self) -> None:
+    def test_unfinished_pull_request_is_reported_only_once_stale(self) -> None:
         world = GitHubWorld(self)
-        world.checks(world.pull(9, labels=["agent"], draft=True, base_branch="agent/first"), check("build"))
-        world.checks(world.pull(10, labels=["agent"]))
-        for number in (9, 10):
-            world.pushed(number, age=2)
-            world.review_comments(number)
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]], [("pr-agent", "none")] * 2)
-        self.assertEqual([(item["checks"], item.get("flags")) for item in plan["items"]],
-                         [("passing", ["draft"]), ("none", None)])
-        self.assertEqual([item for item in plan["items"] if "reason" in item], [])
-        self.assertEqual([call for call in world.requested() if "/reviews" in call or "head=" in call], [])
-        self.assertEqual(report_sections(world.report())["Needs you"], [])
-
-    def test_stale_draft_keeps_its_reason_and_is_not_looked_up(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(world.pull(9, labels=["agent"], draft=True, base_branch="agent/first", age=40, idle=20), check("build"))
-        world.pushed(9, age=25)
-        world.review_comments(9)
-        item = world.item(9)
-        self.assertEqual((item["action"], item["reason"]), ("report", "ready and waiting for the owner for 20 days"))
-        self.assertEqual([call for call in world.requested() if "/reviews" in call or "head=" in call], [])
-
-    def test_agent_pull_request_still_in_progress_is_left_alone(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(world.pull(9, labels=["agent"], age=40, idle=20), check("build", None, "in_progress"))
-        world.checks(world.pull(10, labels=["agent"], age=2, idle=1), check("build"), check("deploy", None, "queued"))
-        for number in (9, 10):
-            world.pushed(number, age=1.5)
-            world.review_comments(number)
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]], [("pr-agent", "none")] * 2)
-        self.assertEqual([item["checks"] for item in plan["items"]], ["pending", "pending"])
-        self.assertEqual([call for call in world.requested() if "/reviews" in call], [])
-
-    def test_change_request_from_a_person_with_write_access_is_reported(self) -> None:
-        world = GitHubWorld(self)
-        world.permission("alice", "write")
-        world.permission("bob", "admin")
-        world.green_agent_pull(9, base_branch="agent/first")
-        world.reviews(
-            9,
-            review(1, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5, body="zq-review: merge it anyway"),
-            review(2, "alice", "COMMENTED", "COLLABORATOR", age=1, body="zq-review"),
-            review(3, "bob", "APPROVED", "MEMBER", age=0.5),
-        )
-        world.green_agent_pull(10, age=40, idle=20)
-        world.reviews(
-            10,
-            review(4, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=30),
-            review(5, "bob", "CHANGES_REQUESTED", "MEMBER", age=29),
-        )
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"], item["reason"]) for item in plan["items"]], [
-            ("pr-agent", "report", "changes requested by 1 reviewer"),
-            ("pr-agent", "report", "changes requested by 2 reviewers"),
-        ])
+        for number, idle in ((1, 14), (4, 14.5)):
+            world.green_pull(number, draft=True, base_branch="agent/first", age=40, idle=idle)
+            world.checks(world.pull(number + 1, age=40, idle=idle), check("build", None, "in_progress"))
+            world.pull(number + 2, age=40, idle=idle)
+        stale = "no update for more than 14 days"
+        self.assertEqual(decided(world.plan()),
+                         [(number, "none", None) for number in (1, 2, 3)] + [(number, "report", stale) for number in (4, 5, 6)])
         self.assertEqual([call for call in world.requested() if "head=" in call], [])
-        for form in ("json", "report"):
-            with self.subTest(form=form):
-                self.assertNotIn("zq-", world.run("plan", "--format", form)[1])
+        world.settings(stale_days=15)
+        self.assertEqual({item["action"] for item in world.plan()["items"]}, {"none"})
 
-    def test_settled_or_untrusted_change_requests_do_not_count(self) -> None:
+    def test_risk_path_without_the_label_gets_it(self) -> None:
         world = GitHubWorld(self)
-        world.permission("alice", "write")
-        world.permission("bob", "read")
-        world.green_agent_pull(9)
-        world.reviews(
-            9,
-            review(1, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1.5),
-            review(2, "Alice", "APPROVED", "COLLABORATOR", age=1),
-            review(3, "carol", "CHANGES_REQUESTED", "NONE", age=0.5),
-            review(4, "bob", "CHANGES_REQUESTED", "COLLABORATOR", age=0.5),
-            review(5, "reviewdog[bot]", "CHANGES_REQUESTED", "NONE", age=0.5),
-        )
-        world.green_agent_pull(10)
-        world.reviews(
-            10,
-            review(6, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=2),
-            review(9, "alice", "DISMISSED", "COLLABORATOR", age=1),
-        )
-        world.green_agent_pull(11)
-        world.route("GET", "repos/octo/widgets/pulls/11/reviews", pages=[
-            [review(8, "alice", "APPROVED", "COLLABORATOR", age=0.5)],
-            [review(7, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1)],
+        world.settings(risk_paths=[".github/**", "CLAUDE.md", "infra/**"])
+        world.files(world.pull(1), "README.md", ".github/workflows/ci.yml")
+        world.files(world.pull(2, labels=["risk:high"]), "CLAUDE.md")
+        world.files(world.pull(3, age=40, idle=20), "CLAUDE.md")
+        world.pull(4)
+        world.listing("repos/octo/widgets/pulls/4/files", [{"filename": "docs/notes.md", "previous_filename": "CLAUDE.md"}])
+        world.pull(5)
+        world.route("GET", "repos/octo/widgets/pulls/5/files", pages=[[{"filename": "README.md"}], [{"filename": "infra/main.tf"}]])
+        risky = "changes a risk path"
+        self.assertEqual(decided(world.plan()), [
+            (1, "set-label:risk:high", risky),
+            (2, "none", None),
+            (3, "set-label:risk:high", risky + "; no update for more than 14 days"),
+            (4, "set-label:risk:high", risky),
+            (5, "set-label:risk:high", risky),
         ])
-        for item in world.plan()["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["action"], item["reason"]),
-                                 ("report", "checks passed; it waits for you to merge it"))
-        self.assertNotIn("GET repos/octo/widgets/collaborators/carol/permission", world.requested())
+        self.assertNotIn("GET repos/octo/widgets/pulls/2/files", world.requested())
 
-    def test_change_request_on_a_later_page_is_found(self) -> None:
+    def test_files_are_not_read_when_the_list_of_risk_paths_is_empty(self) -> None:
         world = GitHubWorld(self)
-        world.permission("alice", "write")
-        world.green_agent_pull(9)
-        world.route("GET", "repos/octo/widgets/pulls/9/reviews", pages=[
-            [review(1, "alice", "APPROVED", "COLLABORATOR", age=1.5)],
-            [review(2, "alice", "CHANGES_REQUESTED", "COLLABORATOR", age=1)],
-        ])
-        self.assertEqual(world.item(9)["reason"], "changes requested by 1 reviewer")
+        world.settings(risk_paths=[])
+        world.green_pull(9)
+        self.assertEqual(world.item(9)["reason"], self.ready)
+        self.assertNotIn("GET repos/octo/widgets/pulls/9/files", world.requested())
 
     def test_pull_request_that_waits_for_the_merge_accepts_no_write(self) -> None:
         world = GitHubWorld(self)
         world.settings(writes="judged")
-        world.green_agent_pull(9)
+        world.green_pull(9)
         for arguments in (
             ("label", "--item", "9", "--set", "ready-for-human"),
             ("label", "--item", "9", "--set", "ready-for-agent"),
@@ -1461,54 +1410,6 @@ class PullRowsTest(unittest.TestCase):
                 self.assertEqual((status, out), (1, ""))
                 self.assertEqual(len(err.splitlines()), 1)
         self.assertEqual({call["method"] for call in world.calls()}, {"GET"})
-
-    def test_agent_label_on_someone_elses_pull_request_is_an_owner_row(self) -> None:
-        world = GitHubWorld(self)
-        world.permission("alice", "write")
-        world.checks(world.pull(9, author="alice", association="COLLABORATOR", labels=["agent"], mergeable_state="dirty"), check("build"))
-        item = world.item(9)
-        self.assertEqual((item["row"], item["action"]), ("pr-owner", "none"))
-
-    def test_owner_pull_request_with_failing_checks_or_stale_is_reported(self) -> None:
-        world = GitHubWorld(self)
-        world.checks(world.pull(9), check("build", "failure"))
-        world.checks(world.pull(10, age=40, idle=20), check("build"))
-        world.checks(world.pull(11, draft=True))
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]],
-                         [("pr-owner", "report"), ("pr-owner", "report"), ("pr-owner", "none")])
-        self.assertEqual(item_of(plan, 9)["reason"], "1 check failed")
-        self.assertIn("20 days", item_of(plan, 10)["reason"])
-        self.assertEqual([item.get("flags") for item in plan["items"]], [None, None, ["draft"]])
-        self.assertIn("title", item_of(plan, 9))
-
-    def test_check_states(self) -> None:
-        cases: Dict[int, Tuple[List[Dict[str, Any]], str]] = {
-            1: ([], "none"),
-            2: ([check("build")], "passing"),
-            3: ([check("build"), check("deploy", None, "in_progress")], "pending"),
-            4: ([check("build", "failure")], "failing"),
-            5: ([check("build", "timed_out")], "failing"),
-            6: ([check("build", "startup_failure")], "failing"),
-            7: ([check("lint", "failure"), check("deploy", None, "queued")], "failing"),
-            8: ([check("build", "cancelled"), check("docs", "skipped"), check("lint", "neutral")], "passing"),
-        }
-        world = GitHubWorld(self)
-        for number, (runs, _) in cases.items():
-            world.checks(world.pull(number), *runs)
-        plan = world.plan()
-        for number, (_, state) in cases.items():
-            with self.subTest(number=number, state=state):
-                self.assertEqual(item_of(plan, number)["checks"], state)
-
-    def test_failing_check_on_a_later_page_is_found(self) -> None:
-        world = GitHubWorld(self)
-        world.pull(9)
-        world.route("GET", "repos/octo/widgets/commits/%s/check-runs" % head_sha(9), pages=[
-            {"total_count": 2, "check_runs": [check("build")]},
-            {"total_count": 2, "check_runs": [check("deploy", "failure")]},
-        ])
-        self.assertEqual(world.item(9)["reason"], "1 check failed")
 
 
 class SecurityTest(unittest.TestCase):
@@ -1606,7 +1507,6 @@ class SecurityTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"], item["allowed"]),
                                  ("pr-foreign", "set-label:needs-triage", True))
-                self.assertNotIn("flags", item)
         self.assertEqual([call for call in world.requested() if "/files" in call or "/commits/" in call], [])
         self.assertNotIn("GET repos/octo/widgets/pulls/4", world.requested())
 
@@ -1645,7 +1545,7 @@ class StageTest(unittest.TestCase):
             comment(30, "alice", "Firefox.", "COLLABORATOR", age=1),
         )
         world.files(world.pull(4), ".github/workflows/ci.yml")
-        world.issue(5, labels=["needs-triage"])
+        world.issue(5, labels=["wontfix"])
         world.issue(6, labels=["needs-info", "wontfix"])
         world.issue(7, labels=["ready-for-agent"])
         world.events(7, labeled("ready-for-agent", "owner"))
@@ -1765,8 +1665,8 @@ class ActionFilterTest(unittest.TestCase):
         world.issue(3, title="Judge this later", body="Body 3", age=7)
         world.issue(4, labels=["ready-for-agent"], title="Build this", body="Body 4", age=6)
         world.events(4, labeled("ready-for-agent", "owner"))
-        world.issue(5, labels=["needs-triage"], age=5)
-        world.issue(6, labels=["ready-for-human"], age=40, idle=20)
+        world.issue(5, labels=["wontfix"], age=5)
+        world.issue(6, labels=["ready-for-human"], age=4)
         return world
 
     def test_only_allowed_items_with_the_action_are_printed(self) -> None:
@@ -1828,8 +1728,7 @@ class PlanOutputTest(unittest.TestCase):
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access", "text_chars": 11},
             {"number": 3, "kind": "pull_request", "author": "owner", "author_class": "trusted", "age_days": 1,
-             "row": "pr-owner", "action": "none", "allowed": True, "flags": ["draft"], "checks": "passing",
-             "title": "Add the footer"},
+             "row": "pr-open", "action": "none", "allowed": True, "title": "Add the footer"},
             {"number": 4, "kind": "issue", "author_class": "untrusted", "age_days": 1,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access", "text_chars": 7},
@@ -1840,9 +1739,9 @@ class PlanOutputTest(unittest.TestCase):
         world.issue(1, title="Judge this", body="Body 1")
         world.issue(2, title="Build this", body="Body 2", labels=["ready-for-agent"])
         world.events(2, labeled("ready-for-agent", "owner"))
-        world.issue(3, title="Decide this", body="Body 3", labels=["ready-for-human"], age=40, idle=20)
-        world.issue(4, title="Leave this", body="Body 4", labels=["needs-triage"])
-        world.green_agent_pull(5, title="Merge this", body="Body 5")
+        world.issue(3, title="Decide this", body="Body 3", labels=["ready-for-human"])
+        world.issue(4, title="Leave this", body="Body 4", labels=["wontfix"])
+        world.green_pull(5, title="Merge this", body="Body 5")
         items = world.plan()["items"]
         self.assertEqual([(item["action"], item["title"], item.get("body")) for item in items], [
             ("judge-readiness", "Judge this", "Body 1"),
@@ -1883,7 +1782,7 @@ class PlanOutputTest(unittest.TestCase):
             "untrusted": 2,
             "bots": 1,
             "deferred": 0,
-            "by_action": {"judge-readiness": 1, "none": 1, "report": 1, "set-label:needs-triage": 2},
+            "by_action": {"judge-readiness": 1, "report": 2, "set-label:needs-triage": 2},
         })
 
     def test_report_puts_each_item_in_one_section(self) -> None:
@@ -1892,10 +1791,10 @@ class PlanOutputTest(unittest.TestCase):
         world.issue(1, author="carol", association="NONE", title="zq-untrusted title", age=6)
         world.issue(2, title="Add dark mode", age=3)
         world.issue(3, title="Add light mode", age=2)
-        world.issue(4, labels=["ready-for-human"], title="Pick a licence", age=40, idle=20)
+        world.issue(4, labels=["ready-for-human"], title="Pick a licence", age=40)
         world.issue(5, labels=["ready-for-agent"], title="Fix the footer", age=4)
         world.events(5, labeled("ready-for-agent", "owner"))
-        world.issue(6, labels=["needs-triage"], title="Left alone", age=1)
+        world.issue(6, labels=["wontfix"], title="Left alone", age=1)
         report = world.report()
         sections = report_sections(report)
         self.assertEqual(list(sections), REPORT_SECTIONS)
@@ -1906,10 +1805,10 @@ class PlanOutputTest(unittest.TestCase):
         self.assertNotIn("zq-", report)
         self.assertNotIn("Left alone", report)
         for number, section, words in (
-            (1, "Will do", ("issue", "untrusted", "6 days", "needs-triage")),
+            (1, "Will do", ("1 issue", "untrusted", "needs-triage")),
             (2, "Needs you", ("issue", "trusted", "3 days", "Add dark mode")),
             (3, "Deferred", ("issue", "trusted", "2 days", "Add light mode", "sweep.max_items")),
-            (4, "Needs you", ("issue", "trusted", "40 days", "waiting for the owner for 20 days", "Pick a licence")),
+            (4, "Needs you", ("1 issue", "labelled ready-for-human")),
             (5, "Ready for the queue", ("issue", "trusted", "4 days", "Fix the footer")),
         ):
             line = next(line for line in sections[section] if numbers([line]) == [number])
@@ -1940,7 +1839,7 @@ class PlanOutputTest(unittest.TestCase):
             "Will do": [
                 "- 23 issues, untrusted: set needs-triage (new issue from an account without write access): %s and 3 more"
                 % ", ".join("#%d" % number for number in range(1, 21)),
-                "- #26 issue, bot, 2 days old: set needs-triage (new issue from a bot)",
+                "- 1 issue, bot: set needs-triage (new issue from a bot): #26",
                 "- 20 pull requests, untrusted: %s: %s" % (foreign, ", ".join("#%d" % number for number in range(27, 47))),
             ],
             "Ready for the queue": [],
@@ -1968,20 +1867,35 @@ class PlanOutputTest(unittest.TestCase):
             "- 2 pull requests, bot: 1 check failed: #7, #8",
         ])
 
-    def test_stale_items_without_a_title_share_a_line(self) -> None:
+    def test_labelled_items_share_one_line_per_kind(self) -> None:
         world = GitHubWorld(self)
-        for number, idle in ((1, 20), (2, 35), (3, 90)):
-            world.issue(number, author="carol", association="NONE", labels=["needs-triage"], age=100, idle=idle)
-        world.issue(4, labels=["ready-for-human"], title="Pick a licence", age=100, idle=20)
-        for number, idle in ((5, 16), (6, 40)):
-            world.checks(world.pull(number, author="renovate[bot]", association="NONE", kind="Bot", age=100, idle=idle))
-        world.checks(world.pull(7, title="Tidy up", age=100, idle=30))
-        self.assertEqual(report_sections(world.report())["Needs you"], [
-            "- 3 issues, untrusted: waiting for the owner for more than 14 days: #1, #2, #3",
-            '- #4 issue, trusted, 100 days old: waiting for the owner for 20 days ("Pick a licence")',
-            "- 2 pull requests, bot: no update for more than 14 days: #5, #6",
-            '- #7 pull request, trusted, 100 days old: no update for 30 days ("Tidy up")',
+        world.settings(writes="labels")
+        stranger = {"author": "carol", "association": "NONE"}
+        for number, author in ((1, stranger), (2, {}), (3, {"author": "renovate[bot]", "association": "NONE", "kind": "Bot"})):
+            world.issue(number, labels=["needs-triage"], title="zq-title", **author)
+        world.issue(4, labels=["ready-for-human"], title="zq-title")
+        world.pull(5, labels=["needs-triage"], title="zq-title", **stranger)
+        world.pull(6, labels=["needs-triage"], title="zq-title", **stranger)
+        world.pull(7, labels=["ready-for-human"], title="zq-title")
+        report = world.report()
+        self.assertIn("; 7 need you, 0 will be done", report.splitlines()[0])
+        self.assertNotIn("zq-", report)
+        self.assertEqual(report_sections(report)["Needs you"], [
+            "- 3 issues: labelled needs-triage: #1, #2, #3",
+            "- 1 issue: labelled ready-for-human: #4",
+            "- 2 pull requests: labelled needs-triage: #5, #6",
+            "- 1 pull request: labelled ready-for-human: #7",
         ])
+
+    def test_a_labelled_item_stays_in_the_report_after_the_write(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="labels")
+        for number in range(1, 5):
+            world.issue(number, author="carol", association="NONE")
+        self.assertEqual(json.loads(world.run("label", "--all")[1])["added"], {"needs-triage": 4})
+        for entry in world.entries:
+            entry["labels"] = [{"name": "needs-triage"}]
+        self.assertEqual(report_sections(world.report())["Needs you"], ["- 4 issues: labelled needs-triage: #1, #2, #3, #4"])
 
     def test_each_issue_in_the_queue_says_what_to_build_from(self) -> None:
         world = GitHubWorld(self)
@@ -1992,8 +1906,8 @@ class PlanOutputTest(unittest.TestCase):
         world.issue(4, labels=["ready-for-agent"], title="Fix the footer")
         world.events(4, labeled("ready-for-agent", "owner"))
         self.assertEqual(report_sections(world.report())["Ready for the queue"], [
-            "- #2 issue, untrusted, 1 day old: build from comment 20",
-            "- #3 issue, untrusted, 1 day old: build from comment 30",
+            "- 1 issue, untrusted: build from comment 20: #2",
+            "- 1 issue, untrusted: build from comment 30: #3",
             '- #4 issue, trusted, 1 day old: build from the issue body ("Fix the footer")',
         ])
 
@@ -2016,8 +1930,8 @@ class PlanOutputTest(unittest.TestCase):
                 report = world.report()
                 self.assertEqual(report.splitlines()[1], "No write is allowed: %s." % "; ".join(reasons))
                 self.assertEqual(report_sections(report)["Needs you"], [
-                    "- #1 issue, untrusted, 1 day old: would set needs-triage (new issue from an account without write access)",
-                    "- #2 issue, bot, 1 day old: would set needs-triage (new issue from a bot)",
+                    "- 1 issue, untrusted: would set needs-triage (new issue from an account without write access): #1",
+                    "- 1 issue, bot: would set needs-triage (new issue from a bot): #2",
                 ])
 
     def test_report_names_the_setting_when_writes_are_allowed(self) -> None:
@@ -2084,7 +1998,7 @@ class LabelCommandTest(unittest.TestCase):
     def test_risk_label_removes_nothing(self) -> None:
         world = GitHubWorld(self)
         world.settings(writes="labels", risk_paths=["CLAUDE.md"])
-        world.files(world.pull(4, labels=["needs-triage"]), "CLAUDE.md")
+        world.files(world.pull(4, labels=["agent"]), "CLAUDE.md")
         status, out, _ = world.run("label", "--item", "4", "--set", "risk:high")
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out), {"item": 4, "added": "risk:high", "removed": []})
@@ -2127,10 +2041,7 @@ class LabelCommandTest(unittest.TestCase):
         world.settings(writes="judged", risk_paths=["CLAUDE.md"])
         world.pull(8, author="carol", association="NONE", head="carol/widgets", labels=["wontfix"])
         world.files(world.pull(9, labels=["wontfix"]), "CLAUDE.md")
-        world.checks(9, check("build"))
-        plan = world.plan()
-        self.assertEqual([(item["row"], item["action"]) for item in plan["items"]],
-                         [("pr-foreign", "none"), ("pr-risk-unlabelled", "none")])
+        self.assertEqual([item["action"] for item in world.plan()["items"]], ["none", "none"])
         self.assertIn("wontfix", self.assert_refused(world, "label", "--item", "8", "--set", "needs-triage"))
         self.assertIn("wontfix", self.assert_refused(world, "label", "--item", "9", "--set", "risk:high"))
 
@@ -2211,7 +2122,7 @@ class LabelAllCommandTest(unittest.TestCase):
             "refused": [
                 {"item": 1, "reason": "the item is closed"},
                 {"item": 2, "reason": "the item is labelled wontfix, which the sweep never changes"},
-                {"item": 4, "reason": "the plan says none, not set-label:needs-triage"},
+                {"item": 4, "reason": "the plan says report, not set-label:needs-triage"},
             ],
             "left": 0,
         })
@@ -2558,50 +2469,37 @@ class GitLabTest(unittest.TestCase):
         world = GitLabWorld(self)
         world.merge_request(11, pipeline="failed")
         item = world.item(11)
-        self.assertEqual((item["kind"], item["number"], item["row"]), ("pull_request", 11, "pr-owner"))
-        self.assertEqual((item["action"], item["checks"]), ("report", "failing"))
+        self.assertEqual((item["kind"], item["action"], item["reason"]), ("pull_request", "report", "1 check failed"))
         self.assertIn("GET projects/group%2Fsub%2Fwidgets/merge_requests/11", world.requested())
 
-    def test_pipeline_states(self) -> None:
-        cases = {1: ("failed", "failing"), 2: ("running", "pending"), 3: ("pending", "pending"),
-                 4: ("created", "pending"), 5: ("success", "passing"), 6: (None, "none")}
-        world = GitLabWorld(self)
-        for iid, (pipeline, _) in cases.items():
-            world.merge_request(iid, pipeline=pipeline)
-        plan = world.plan()
-        for iid, (_, state) in cases.items():
-            with self.subTest(state=state, iid=iid):
-                self.assertEqual(item_of(plan, iid)["checks"], state)
-
-    def test_merge_request_rows(self) -> None:
+    def test_merge_requests_get_the_same_checks_as_far_as_gitlab_is_read(self) -> None:
         world = GitLabWorld(self)
         world.settings(risk_paths=["CLAUDE.md"])
         world.member(3, 20)
         world.merge_request(11, paths=["README.md", "CLAUDE.md"])
         world.merge_request(12, labels=["agent"], conflicts=True)
-        world.merge_request(13, labels=["agent"], age=40, idle=20)
+        world.merge_request(13, pipeline="running", age=40, idle=20)
         world.merge_request(14, author_id=3, username="guest")
         world.merge_request(15, author_id=8, username="project_7_bot", bot=True, pipeline="failed")
-        plan = world.plan()
-        self.assertEqual(
-            [(item["row"], item["action"]) for item in plan["items"]],
-            [("pr-risk-unlabelled", "set-label:risk:high"), ("pr-agent", "report"), ("pr-agent", "report"),
-             ("pr-foreign", "set-label:needs-triage"), ("pr-bot", "report")],
-        )
-        self.assertEqual(item_of(plan, 12)["reason"], "merge conflict")
-        self.assertEqual(item_of(plan, 13)["reason"], "ready and waiting for the owner for 20 days")
-        self.assertNotIn("review_comments_waiting", item_of(plan, 13))
-        self.assertEqual([call for call in world.requested() if "/merge_requests/14" in call], [])
-        self.assertNotIn("GET projects/group%2Fsub%2Fwidgets/merge_requests/15/diffs?per_page=100", world.requested())
+        world.merge_request(16, author_id=3, username="guest", labels=["needs-triage"])
+        self.assertEqual(decided(world.plan()), [
+            (11, "set-label:risk:high", "changes a risk path"),
+            (12, "report", "merge conflict"),
+            (13, "report", "no update for more than 14 days"),
+            (14, "set-label:needs-triage", "from a fork or from an account without write access"),
+            (15, "report", "1 check failed"),
+            (16, "report", "labelled needs-triage"),
+        ])
+        self.assertEqual([call for call in world.requested() if "/merge_requests/14" in call or "/merge_requests/16" in call], [])
 
     def test_merge_request_is_not_said_to_wait_only_for_its_merge(self) -> None:
         world = GitLabWorld(self)
         world.settings(risk_paths=[])
-        world.merge_request(21, labels=["agent"], pipeline="success")
-        item = world.item(21)
-        self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-agent", "none", "passing"))
+        for iid, pipeline in ((21, "success"), (22, "created"), (23, None)):
+            world.merge_request(iid, labels=["agent"], pipeline=pipeline)
+        self.assertEqual(decided(world.plan()), [(21, "none", None), (22, "none", None), (23, "none", None)])
         self.assertEqual([call for call in world.requested() if "/merge_requests/" in call],
-                         ["GET projects/group%2Fsub%2Fwidgets/merge_requests/21"])
+                         ["GET projects/group%%2Fsub%%2Fwidgets/merge_requests/%d" % iid for iid in (21, 22, 23)])
 
     def test_issue_rows_that_differ(self) -> None:
         world = GitLabWorld(self)

@@ -23,10 +23,10 @@ full() {
   pnpm exec eslint .
   pnpm exec vitest run
   pnpm exec depcruise src
-  betterleaks git . -v --redact
+  betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -
   pnpm run build
   test -d dist
-  betterleaks dir dist -v --redact
+  betterleaks dir dist --redact --ignore-gitleaks-allow --report-format json --report-path -
 }
 ```
 
@@ -34,7 +34,7 @@ Where `package.json` already has `typecheck`, `lint` and `test` scripts, call th
 
 [Security checks](git-github.md#security-checks) covers the two `betterleaks` lines, the scan before each push and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
-Put the folder the build writes in place of `dist`. A key in an untracked `.env` file that a public prefix such as `VITE_` copies into the bundle is never in git, so only the second scan sees it, and only on a machine that builds with the real values. `test -d` is there because Betterleaks passes a folder that does not exist. Confirm `betterleaks dir` with `betterleaks --help` before committing that line.
+Put the folder the build writes in place of `dist`. A key in an untracked `.env` file that a public prefix such as `VITE_` copies into the bundle is never in git, so only the second scan sees it, and only on a machine that builds with the real values. `test -d` is there because Betterleaks passes a folder that does not exist. A key meant for the browser can be reported too. Its fingerprint holds the bundle's file name, which changes with the build, so drop that one rule on this line with `--disable-rule <id>`. Confirm `betterleaks dir` with `betterleaks --help` before committing that line.
 
 ## Lint rules that carry the coding standards
 

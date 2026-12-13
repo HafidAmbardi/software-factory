@@ -23,7 +23,7 @@ full() {
   quick
   pytest -q
   lint-imports
-  betterleaks git . -v --redact
+  betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -
 }
 ```
 

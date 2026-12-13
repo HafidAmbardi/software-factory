@@ -26,8 +26,8 @@ an earlier cd, checkout or switch in the same command leads to. When git cannot
 name that branch, such a push passes.
 
 Claude Code runs the command when this hook takes longer than its time limit in
-hooks.json. So the work grows with the length of the command and no faster, and
-the answer is `ask` when git is too slow or would be asked too often.
+hooks.json. So the older rules take time in proportion to the length of the
+command, and the answer is `ask` when following it takes more than 3 seconds.
 
 This is a seatbelt, not the control that protects production.
 """
@@ -44,7 +44,7 @@ from typing import Any, Dict, Iterator, List, Optional, Pattern, Set, Tuple
 
 SEGMENT_END = re.compile(r"[;&|\n]|\Z")
 WORD_END = r"(?=[\s)]|$)"
-GIT = r"\bgit\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S+)?\s+){0,9}"
+GIT = r"\bgit\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S+)?\s+){0,30}"
 FORCE_PUSH_FLAG = r"\s(?:--force(?:-with-lease)?(?:=\S*)?|-(?=[a-zA-Z]*f)[a-zA-Z]+)" + WORD_END
 MAIN_OR_MASTER = r"[\s:+](?:refs/heads/)?(?:main|master)" + WORD_END
 RECURSIVE_FLAG = r"\s(?:-(?=[a-zA-Z]*[rR])[a-zA-Z]+|--recursive)" + WORD_END
@@ -120,13 +120,12 @@ WRAPPERS = {"command", "env", "exec", "nohup", "sudo", "time", "timeout", "xargs
 ASSIGNMENT = re.compile(r"\w+=")
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree"}
 OPTIONS_WITH_VALUE = {"-o", "--push-option", "-R", "--repo"}
-CREATES_BRANCH = {"-b", "-B", "-c", "-C", "--create"}
+RESETS_BRANCH = {"-B", "-C"}
+MAKES_BRANCH = {"-b", "-c", "--create"} | RESETS_BRANCH
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge$")
 MERGE_MUTATION = re.compile(r"mergePullRequest|enablePullRequestAutoMerge")
 PUT = re.compile(r"(?:-X|--method=)?PUT")
-LONGEST_PATH = 1024
-MOST_LOOKUPS = 20
-LOOKUP_SECONDS = 3
+SECONDS_TO_FOLLOW = 3
 
 
 def matches_allow_list(command: str, allow_patterns: Any) -> bool:
@@ -138,7 +137,7 @@ def matches_allow_list(command: str, allow_patterns: Any) -> bool:
         try:
             if re.search(pattern, command):
                 return True
-        except re.error:
+        except (re.error, OverflowError, RecursionError):
             continue
     return False
 
@@ -154,11 +153,15 @@ def first_matching_label(command: str, rules: List[Rule]) -> Optional[str]:
     return None
 
 
+class CannotTell(Exception):
+    pass
+
+
 def end_of_here_document(text: str, position: int, dash: str, delimiter: str) -> int:
     for line in LINE.finditer(text, position):
         if line["text"] == delimiter and (dash or not line["tabs"]):
             return line.end()
-    return len(text)
+    raise CannotTell
 
 
 def simple_commands(command: str) -> Iterator[List[str]]:
@@ -250,15 +253,8 @@ def merges_on_github(arguments: List[str], names_merge_mutation: bool) -> bool:
     return any(map(MERGE_ENDPOINT.search, names)) and any(map(PUT.fullmatch, arguments))
 
 
-class CannotTell(Exception):
-    pass
-
-
 def joined(directory: str, target: str) -> str:
-    path = os.path.normpath(os.path.join(directory, os.path.expanduser(target)))
-    if len(path) > LONGEST_PATH:
-        raise CannotTell
-    return path
+    return os.path.normpath(os.path.join(directory, os.path.expanduser(target)))
 
 
 def full_ref(name: str) -> str:
@@ -271,24 +267,30 @@ def covers(ref: str, branch: str) -> bool:
 
 @functools.lru_cache(maxsize=None)
 def checkout_root(directory: str) -> str:
+    if not os.path.isdir(directory):
+        return directory
     path = directory
     while not os.path.exists(os.path.join(path, ".git")) and path != os.path.dirname(path):
         path = os.path.dirname(path)
-    return path if os.path.isdir(directory) else directory
+    return path
 
 
 class Checkouts:
     def __init__(self) -> None:
         self.switched: Dict[str, str] = {}
         self.answers: Dict[Tuple[str, ...], str] = {}
-        self.deadline = time.monotonic() + LOOKUP_SECONDS
+        self.deadline = time.monotonic() + SECONDS_TO_FOLLOW
+
+    def seconds_left(self) -> float:
+        seconds = self.deadline - time.monotonic()
+        if seconds <= 0:
+            raise CannotTell
+        return seconds
 
     def ask_git(self, root: str, *question: str) -> str:
         asked = (root, *question)
         if asked not in self.answers:
-            if len(self.answers) == MOST_LOOKUPS:
-                raise CannotTell
-            limit = self.deadline - time.monotonic()
+            limit = self.seconds_left()
             call = ["git", "-C", root, *question]
             try:
                 self.answers[asked] = subprocess.run(call, capture_output=True, text=True, timeout=limit).stdout.strip()
@@ -307,18 +309,21 @@ class Checkouts:
         remote_head = self.ask_git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
         return bool(remote_head) and covers(ref, remote_head.replace("refs/remotes/origin/", "refs/heads/", 1))
 
-    def is_branch(self, name: str, directory: str) -> bool:
-        if not os.path.exists(os.path.join(directory, name)):
-            return True
-        return bool(self.ask_git(checkout_root(directory), "rev-parse", "-q", "--verify", "refs/heads/" + name))
-
     def change_branch(self, directory: str, arguments: List[str]) -> None:
+        root = checkout_root(directory)
         options, names = options_and_names(arguments)
-        creates = names and options & CREATES_BRANCH
         if "-" in arguments:
-            self.switched.pop(checkout_root(directory), None)
-        elif creates or len(names) == 1 and "--" not in options and self.is_branch(names[0], directory):
-            self.switched[checkout_root(directory)] = full_ref(names[0])
+            if self.switched.pop(root, None) is None:
+                self.switched[root] = self.ask_git(root, "rev-parse", "-q", "--verify", "--symbolic-full-name", "@{-1}")
+        elif names and options & MAKES_BRANCH:
+            if options & RESETS_BRANCH or not self.has_branch(root, names[0]):
+                self.switched[root] = full_ref(names[0])
+        elif len(names) == 1 and "--" not in options:
+            if not os.path.exists(os.path.join(directory, names[0])) or self.has_branch(root, names[0]):
+                self.switched[root] = full_ref(names[0])
+
+    def has_branch(self, root: str, name: str) -> bool:
+        return bool(self.ask_git(root, "rev-parse", "-q", "--verify", "refs/heads/" + name))
 
 
 def effect_on_default_branch(arguments: List[str], directory: str, checkouts: Checkouts) -> str:
@@ -358,6 +363,7 @@ def push_or_merge(command: str, directory: str) -> str:
     previous = directory
     enclosing: List[str] = []
     for words in simple_commands(command):
+        checkouts.seconds_left()
         if words is SUBSHELL:
             enclosing.append(directory)
             continue
@@ -408,7 +414,7 @@ def guard_decision(command: str, directory: str) -> Optional[Dict[str, Any]]:
         try:
             reason = push_or_merge(command, directory)
         except CannotTell:
-            reason = "may push to the default branch and checking took too long; name the branch in a push of its own"
+            reason = "may push to the default branch and the guard could not tell; name the branch in a push of its own"
     asked = first_matching_label(joined_lines, ASK_RULES)
     if not reason and asked is not None:
         reason = "matches '{0}', which can destroy work or data that may not be recoverable".format(asked)

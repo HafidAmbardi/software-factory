@@ -208,12 +208,19 @@ class PushScanTest(unittest.TestCase):
         result = self.push(self.clone, "before-setup")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_hook_manager_that_passes_no_refs_still_gets_a_scan(self) -> None:
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", "print()\n")
+        self.assertEqual(run_in(self.clone, ["scripts/pre-push"], self.path).returncode, 0)
+        self.commit(self.clone, "app.py", SECRET)
+        self.assertNotEqual(run_in(self.clone, ["scripts/pre-push"], self.path).returncode, 0)
+
     def test_a_hook_that_is_already_there_is_kept_and_reported(self) -> None:
         hook = self.clone / ".git" / "hooks" / "pre-push"
         write_executable(hook, "#!/bin/sh\nexit 0\n")
         self.assertIn(NO_SCAN, self.verify(self.clone))
         self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
-        write_executable(hook, '#!/bin/sh\nexec scripts/pre-push "$@"\n')
+        write_executable(hook, "#!/bin/sh\nexec scripts/pre-push\n")
         self.assertNotIn(NO_SCAN, self.verify(self.clone))
 
     def test_a_shared_hooks_folder_gets_no_file_and_is_reported(self) -> None:

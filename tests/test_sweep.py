@@ -257,8 +257,8 @@ class World:
             env={**os.environ, **self.environment()},
         )
 
-    def plan(self) -> Dict[str, Any]:
-        status, out, err = self.run("plan")
+    def plan(self, *extra: str) -> Dict[str, Any]:
+        status, out, err = self.run("plan", *extra)
         self.case.assertEqual((status, err), (0, ""))
         return json.loads(out)
 
@@ -1668,6 +1668,52 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual(sections["Needs you"], [])
         for line in sections["Deferred"]:
             self.assertIn("sweep.max_items", line)
+
+
+class ActionFilterTest(unittest.TestCase):
+    def world(self, writes: str) -> GitHubWorld:
+        world = GitHubWorld(self)
+        world.settings(writes=writes, max_items=1)
+        world.issue(1, author="carol", association="NONE", age=9)
+        world.issue(2, title="Judge this", body="Body 2", age=8)
+        world.issue(3, title="Judge this later", body="Body 3", age=7)
+        world.issue(4, labels=["ready-for-agent"], title="Build this", body="Body 4", age=6)
+        world.events(4, labeled("ready-for-agent", "owner"))
+        world.issue(5, labels=["needs-triage"], age=5)
+        world.issue(6, labels=["ready-for-human"], age=40, idle=20)
+        return world
+
+    def test_only_allowed_items_with_the_action_are_printed(self) -> None:
+        world = self.world("judged")
+        whole = world.plan()
+        for action, expected in (
+            ("set-label:needs-triage", [1]),
+            ("set-label:risk:high", []),
+            ("judge-readiness", [2]),
+            ("queue", [4]),
+            ("none", [5]),
+            ("report", [6]),
+        ):
+            with self.subTest(action=action):
+                plan = world.plan("--action", action)
+                self.assertEqual([item["number"] for item in plan["items"]], expected)
+                self.assertEqual(plan, {**whole, "items": [item_of(whole, number) for number in expected]})
+
+    def test_an_action_that_is_not_allowed_yields_no_items(self) -> None:
+        for writes, action in (("none", "set-label:needs-triage"), ("none", "judge-readiness"), ("labels", "judge-readiness")):
+            with self.subTest(writes=writes, action=action):
+                status, out, err = self.world(writes).run("plan", "--action", action)
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(json.loads(out)["items"], [])
+                self.assertNotIn("Body", out)
+
+    def test_an_unknown_action_is_a_usage_error(self) -> None:
+        world = self.world("judged")
+        for arguments in (("--action", "judge"), ("--action", "set-label:wontfix"), ("--action", "queue", "--format", "report")):
+            with self.subTest(arguments=arguments):
+                status, out, _ = world.run("plan", *arguments)
+                self.assertEqual((status, out), (2, ""))
+        self.assertEqual(world.calls(), [])
 
 
 class PlanOutputTest(unittest.TestCase):

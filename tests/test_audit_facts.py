@@ -390,15 +390,12 @@ def listed_characters(*skills: Any) -> int:
     return sum(len(name) + len(description) + len(extra) for name, description, extra in skills)
 
 
-def git(root: Path, *args: str, date: str = "") -> None:
+def git(root: Path, *args: str) -> None:
     env = dict(os.environ)
     env.update({
         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
     })
-    if date:
-        env["GIT_AUTHOR_DATE"] = date + "T12:00:00"
-        env["GIT_COMMITTER_DATE"] = date + "T12:00:00"
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=env, timeout=30)
 
 

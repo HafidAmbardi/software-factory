@@ -55,9 +55,9 @@ regexes = ['''^<the public value>$''']
 | `eslint-comments/no-unlimited-disable` | eslint-plugin-eslint-comments | no blanket `eslint-disable` |
 | `eslint-comments/require-description` | eslint-plugin-eslint-comments | every suppression says why |
 | `eslint-comments/no-unused-disable` | eslint-plugin-eslint-comments | no suppression that suppresses nothing |
-| `regexp/no-super-linear-backtracking`, `regexp/no-super-linear-move` | eslint-plugin-regexp | no regular expression that crafted input can make very slow |
+| `regexp/no-super-linear-backtracking`, `regexp/no-super-linear-move` | eslint-plugin-regexp | the simplest cases of a regular expression that crafted input can make very slow |
 | `security/detect-unsafe-regex` | eslint-plugin-security | the same, by a cruder test; the first to drop if it is noisy |
-| `security/detect-possible-timing-attacks` | eslint-plugin-security | no `if` that compares a variable named like a secret with `===`; use a constant-time comparison instead |
+| `security/detect-possible-timing-attacks` | eslint-plugin-security | no `if` that compares a variable called `token`, `secret`, `password`, `hash` or the like with `===`; use a constant-time comparison instead. It misses `return a === b`, `req.token` and a variable called `signature` |
 | `security/detect-eval-with-expression` | eslint-plugin-security | no `eval` of anything but a fixed string |
 
 eslint-plugin-regexp 3.3.3 (MIT, for ESLint 9.38 or later) and eslint-plugin-security 4.2.1 (Apache-2.0) are free and need no network. The lockfile pins them. Set their rules to `error`, because the recommended config of eslint-plugin-security only warns. Leave `security/detect-object-injection` off: it reports every `object[key]` with a variable key, and how much of that is noise on real code is not known.

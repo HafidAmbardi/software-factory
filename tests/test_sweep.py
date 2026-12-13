@@ -966,15 +966,37 @@ class TrustTest(unittest.TestCase):
 
 
 class IssueRowsTest(unittest.TestCase):
-    def test_two_state_labels_are_a_conflict(self) -> None:
+    def test_newest_of_two_state_labels_stands_when_a_trusted_account_set_it(self) -> None:
         world = GitHubWorld(self)
-        world.issue(1, labels=["bug", "needs-info", "ready-for-agent"])
-        world.issue(2, labels=["wontfix", "needs-triage"])
+        world.settings(writes="labels")
+        world.permission("mallory", "read")
+        ready, question, triage = (labeled(name, "owner") for name in ("ready-for-agent", "needs-info", "needs-triage"))
+        for number, events in enumerate((
+            [question, ready, triage, labeled("bug", "mallory")],
+            [ready, question],
+            [question, labeled("ready-for-agent", "mallory")],
+            [question, labeled("ready-for-agent", "github-actions[bot]")],
+            [labeled("bug", "owner")],
+        ), start=1):
+            world.issue(number, labels=["bug", "needs-info", "Ready-For-Agent"])
+            world.events(number, *events)
+        world.pull(6, author="carol", association="NONE", labels=["ready-for-agent", "needs-triage"])
+        world.events(6, ready, triage)
+        world.issue(7, labels=["wontfix", "needs-triage"])
+        world.events(7, labeled("wontfix", "owner"), triage)
+        both = "more than one state label: needs-info, ready-for-agent"
         plan = world.plan()
-        for item in plan["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-conflict", "report", True))
-        self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], [])
+        self.assertEqual([item["row"] for item in plan["items"]], ["issue-conflict"] * 5 + ["pr-conflict", "issue-conflict"])
+        self.assertEqual(decided(plan), [
+            (1, "set-label:ready-for-agent", both + "; the newest stands"),
+            (2, "set-label:needs-info", both + "; the newest stands"),
+            (3, "report", both),
+            (4, "report", both),
+            (5, "report", both),
+            (6, "set-label:needs-triage", "more than one state label: needs-triage, ready-for-agent; the newest stands"),
+            (7, "report", "more than one state label: needs-triage, wontfix"),
+        ])
+        self.assertNotIn("QUERY 7", world.requested())
 
     def test_ready_label_from_an_account_without_write_access_is_reported(self) -> None:
         world = GitHubWorld(self)
@@ -2023,8 +2045,8 @@ class LabelCommandTest(unittest.TestCase):
         self.assertEqual(out.count("\n"), 1)
         self.assertEqual(json.loads(out), {"item": 5, "added": "ready-for-human", "removed": ["needs-info"]})
         self.assertEqual(world.written(), [
-            "DELETE repos/octo/widgets/issues/5/labels/needs-info",
             "POST repos/octo/widgets/issues/5/labels",
+            "DELETE repos/octo/widgets/issues/5/labels/needs-info",
         ])
         self.assertEqual(world.sent("POST repos/octo/widgets/issues/5/labels"), {"labels": ["ready-for-human"]})
         self.assertIn("GET repos/octo/widgets/issues/5", world.requested())
@@ -2047,9 +2069,27 @@ class LabelCommandTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out), {"item": 4, "added": "needs-triage", "removed": ["ready-for-agent"]})
         self.assertEqual(world.written(), [
-            "DELETE repos/octo/widgets/issues/4/labels/ready-for-agent",
             "POST repos/octo/widgets/issues/4/labels",
+            "DELETE repos/octo/widgets/issues/4/labels/ready-for-agent",
         ])
+
+    def test_old_label_stays_when_the_new_one_cannot_be_added(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="labels")
+        self.needs_info_after_two_looks(world)
+        world.label_status = {5: 502}
+        status, out, _ = world.run("label", "--item", "5", "--set", "ready-for-human")
+        self.assertEqual((status, out), (2, ""))
+        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/5/labels"])
+
+    def test_a_change_that_stopped_half_way_is_finished_by_the_next_run(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="labels")
+        world.issue(5, labels=["needs-info", "ready-for-human"])
+        world.events(5, labeled("needs-info", "owner"), labeled("ready-for-human", "owner"))
+        status, out, _ = world.run("label", "--all")
+        self.assertEqual((status, json.loads(out)), (0, {"added": {"ready-for-human": 1}, "refused": [], "left": 0}))
+        self.assertEqual(world.written(), ["DELETE repos/octo/widgets/issues/5/labels/needs-info"])
 
     def test_risk_label_removes_nothing(self) -> None:
         world = GitHubWorld(self)
@@ -2151,8 +2191,8 @@ class LabelAllCommandTest(unittest.TestCase):
         self.assertEqual(world.written(), [
             "POST repos/octo/widgets/issues/1/labels",
             "POST repos/octo/widgets/issues/2/labels",
-            "DELETE repos/octo/widgets/issues/4/labels/needs-info",
             "POST repos/octo/widgets/issues/4/labels",
+            "DELETE repos/octo/widgets/issues/4/labels/needs-info",
             "POST repos/octo/widgets/issues/5/labels",
         ])
         self.assertEqual(world.sent("POST repos/octo/widgets/issues/5/labels"), {"labels": ["risk:high"]})
@@ -2339,7 +2379,7 @@ class JudgeCommandTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out), {"item": 5, "verdict": "ready", "label": "ready-for-agent", "comment_id": 20})
         patch = "PATCH repos/octo/widgets/issues/comments/20"
-        self.assertEqual(world.written(), [patch, "DELETE repos/octo/widgets/issues/5/labels/needs-info", self.labels_path % 5])
+        self.assertEqual(world.written(), [patch, self.labels_path % 5, "DELETE repos/octo/widgets/issues/5/labels/needs-info"])
         self.assertEqual(world.sent(patch), {"body": "Which version?\n\n" + marker(2, 30)})
 
     def test_body_at_the_length_limit_is_accepted(self) -> None:

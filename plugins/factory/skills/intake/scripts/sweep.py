@@ -7,109 +7,46 @@ Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
-Every command also takes --host github|gitlab.
+Every command also takes --host github|gitlab. The rules that give an item its
+action, and those that say which text it may show, are in docs/reference.md of
+the factory's repository.
 
-The script decides from fields alone what to do with each open issue and pull
-request, so that a model reads its output and never the tracker. Text written
-by an account without write access never reaches the output: an item by an
-untrusted or bot author carries no title and no body, only text_chars, and a
-comment is named by its id.
+plan never writes. It prints one object: host, repo, viewer, can_write,
+enabled, writes, generated_at, limits, counts, notes, and items with one item on
+each line. An item has number, kind, author_class, row, action, allowed and
+reason; where they apply author, age_days, labels, title, looks, deferred and
+build_from; and the texts that a step reads: body, brief, question and replies.
+What is empty is left out, except allowed. --action NAME keeps the items that
+have this action and are allowed; counts still covers the whole plan. --format
+report prints Markdown instead: the counts, what allows or stops a write, the
+items in four sections, and the notes.
+
+label reads one open item again, sets the label when the rules still ask for
+exactly that, then removes the other state labels, and prints item, added and
+removed. --all does this for every allowed set-label action of a fresh plan, at
+most 50 in one run, because GitHub limits writes per minute. It prints added (a
+count for each label), refused (a list of item and reason) and left (how many
+wait for another run). A refused item and a failed call leave the exit status at
+0. The run ends early when no write is allowed any more, or at HTTP 403 or 429,
+GitHub's answers to too many requests.
+
+judge records a verdict on one issue, first in the sweep's one comment there and
+then as the label ready-for-agent, needs-info or ready-for-human. It prints
+item, verdict, label and comment_id. The text is 1 to 2,000 characters and holds
+no mention and no "<!--"; needs-info and handback need one and ready takes none.
 
 Exit status: 0 done; 1 refused by a guard, with one line on stderr and nothing
 written; 2 usage or environment error (not a git repository, no origin remote,
-unsupported host, host program missing, or a failed API call that the rules
-below do not excuse). --now exists for tests; the default is the current time.
+unsupported host, host program missing, or a failed call). In a plan, a failed
+call about one item only makes that item a report. --now exists for tests; the
+default is the current time.
 
 Host: the origin remote, as https://host/owner/name(.git),
-git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is
-read with `gh api`. A host whose name contains "gitlab" is read with
-`glab api`. --host github or --host gitlab says it for any other name.
-
-Settings: sweep.writes (none, labels or judged; default none), sweep.max_items
-(10), sweep.stale_days (14), sweep.trusted_logins ([]) and risk_paths (the
-globs in docs/reference.md, section 2). They come from .factory/config.json on
-the default branch, read through the host, and never from the checkout: there
-a branch under review could allow itself anything. In a glob, ** spans any
-number of path segments and * stays inside one. A file that is missing or
-cannot be read, and a value that is not valid, take the default and add a line
-to the plan's notes.
-
-Trust: an account is `bot` (type Bot, or a login ending in [bot]), `trusted`
-(listed in sweep.trusted_logins, or holding admin or write permission) or
-`untrusted`. Permission is looked up once per login, and only for the viewer,
-for authors GitHub calls OWNER, MEMBER or COLLABORATOR, and for the account
-that applied ready-for-agent. A failed lookup means untrusted. can_write is
-true when the viewer is trusted.
-
-Switch: the Actions variable AGENTS_ENABLED. Missing means on; false, 0, off
-or no means off; any other failure means off, with a note.
-
-plan never writes. It prints one object: host, repo, viewer, can_write,
-enabled, writes, generated_at, limits, counts, notes and items. Items are
-sorted by number, one on each line. An item has number, kind, author_class,
-age_days, labels, row, action, allowed and reason; where they apply deferred,
-build_from and looks; and either author and title (trusted author) or
-text_chars. Names that other people choose
-stay out as well: labels holds only the labels the factory knows, and failed
-checks are counted. It has a body only when its author is trusted and its action is
-judge-readiness or queue, because no other step reads one. A key whose value
-is empty, null or false is left out of an item, except allowed. A 0 stays.
-
-Rows, first match: issue-conflict and pr-conflict (more than one state label),
-issue-parked and pr-parked (wontfix, needs-triage or ready-for-human),
-issue-ready, issue-needs-info, issue-new-trusted, issue-new-untrusted,
-pr-foreign and pr-open. Actions: none, report, queue, set-label:<label>,
-judge-readiness. A set-label action is allowed from
-sweep.writes labels on, judge-readiness only with judged and within
-sweep.max_items; no write is allowed when the switch is off or the viewer
-cannot write. --action NAME prints the same object with only the items that
-have this action and are allowed; counts still covers the whole plan.
-
---format report prints Markdown: the counts; the setting in force, or every
-reason why no write is allowed; the items under Needs you, Will do, Ready for
-the queue and Deferred; and the notes. An item with a title has a line of its
-own. Items without one that are alike in kind, author class and text share a
-line, which gives their count and the first 20 numbers.
-
-An item labelled needs-triage or ready-for-human waits for the owner, so every
-plan reports it, on one line with all others of its kind.
-
-A pull request from a fork or from an account without write access (pr-foreign)
-gets needs-triage. Every other one (pr-open) goes through the same checks, and
-the first that applies is its reason: a merge conflict; checks that failed;
-comments since the last push; changes requested by a reviewer with write
-access. A comment counts when a trusted account wrote it, the sweep's own left
-out: in the conversation, on a line of the diff, or as the text of a review.
-When none applies, a change to a risk path gets the risk:high label, and a pull
-request that is not a draft and whose checks passed waits for the owner's
-merge. If its base is the branch of another open pull request, the reason names
-the number that merges first. What is left is reported after sweep.stale_days
-without an update. The script never merges or approves.
-
-label and judge rebuild the entry of one open item from live data and refuse
-unless it carries exactly that action and allows it. An item labelled wontfix
-is never changed. label adds the label after removing the other state labels,
-and prints item, added and removed.
-
-label --all does this for every set-label action of a fresh plan that is
-allowed, at most 50 in one run, because GitHub limits writes per minute. It
-prints added (a count for each label), refused (a list of item and reason) and
-left (how many wait for another run). A failed call is listed like a refusal,
-and the exit status stays 0. The run ends early when no write is allowed any
-more, or at HTTP 403 or 429, GitHub's answers to too many requests.
-
-judge first creates or edits the sweep's one comment on the item (the body,
-then the marker <!-- factory-sweep v1 {"looks":N,"last_comment":ID_OR_NULL} -->),
-then sets ready-for-agent, needs-info or ready-for-human. It prints item,
-verdict, label and comment_id. The body is 1 to 2,000 characters and holds no
-mention and no "<!--"; needs-info and handback need one and ready takes none. A
-comment that holds the marker is never read as input.
-
-On GitLab the label history, the comments, the reviews and the switch are not
-read, so a merge request is never said to wait only for its merge; no write is
-allowed, and label and judge refuse. None of this has
-ever run against a live GitLab server. It was written from GitLab's
-documentation and tested with made-up answers.
+git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is read
+with gh, a host whose name contains "gitlab" with glab, and --host says it for
+any other name. On GitLab no write is supported, and none of it has ever run
+against a live server: it was written from GitLab's documentation and tested
+with made-up answers.
 
 Pure functions for tests:
   parse_remote(url) -> (host, path), or None
@@ -125,6 +62,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -175,7 +113,7 @@ FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
 BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
-BRIEF_HEADING = "## Agent Brief"
+BRIEF = re.compile(r"^## Agent Brief", re.M)
 # GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
 COPIED_POST = "originally posted by"
 BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)
@@ -190,7 +128,8 @@ EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
 WHO = "{ login type: __typename }"
 SAID = "body authorAssociation author %s" % WHO
-EDITS = "lastEditedAt includesCreatedEdit edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }" % WHO
+EDITS = """lastEditedAt includesCreatedEdit
+    edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }""" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { item: %s(number: $number) {
     labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
@@ -212,7 +151,9 @@ PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, WHO, SAID, """
     isCrossRepository isDraft mergeStateStatus
     baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
     commits(last: 1) { nodes { commit { committedDate } } }
-    reviews(last: 100) { pageInfo { hasPreviousPage } nodes { submittedAt %s comments(first: 100) { nodes { replyTo { id } } } } }
+    reviews(last: 100) {
+      pageInfo { hasPreviousPage } nodes { submittedAt %s comments(first: 100) { nodes { replyTo { id } } } }
+    }
     verdicts: latestOpinionatedReviews(first: 100) { nodes { state authorAssociation author %s } }
 """ % (SAID, WHO))
 
@@ -334,12 +275,6 @@ class Gate:
         return None
 
 
-def as_utc(moment: dt.datetime) -> dt.datetime:
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=dt.timezone.utc)
-    return moment.astimezone(dt.timezone.utc)
-
-
 def parse_time(value: Any) -> Optional[dt.datetime]:
     if not isinstance(value, str) or not value:
         return None
@@ -350,15 +285,10 @@ def parse_time(value: Any) -> Optional[dt.datetime]:
     if match and match.group(2):
         text = match.group(1) + match.group(2)[:7].ljust(7, "0") + match.group(3)
     try:
-        return as_utc(dt.datetime.fromisoformat(text))
+        moment = dt.datetime.fromisoformat(text)
     except ValueError:
         return None
-
-
-def iso_utc(moment: Optional[dt.datetime]) -> Optional[str]:
-    if moment is None:
-        return None
-    return as_utc(moment).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.replace(tzinfo=dt.timezone.utc) if moment.tzinfo is None else moment.astimezone(dt.timezone.utc)
 
 
 def whole_days(earlier: Optional[dt.datetime], now: dt.datetime) -> Optional[int]:
@@ -850,7 +780,7 @@ class GitHub(Tracker):
             return Decision(row, "none", "pull request #%d closes it" % pull)
         briefs = [
             comment for comment in self.threads[entry.number]
-            if not comment.marked and has_brief(comment.body) and self.is_vouched(comment)
+            if not comment.marked and BRIEF.search(comment.body) and self.is_vouched(comment)
         ]
         by_trusted = self.is_trusted(entry.author)
         if not briefs and not entry.vouched:
@@ -1079,10 +1009,6 @@ def is_cut(item: Dict[str, Any], key: str) -> bool:
     return dig(item, key, "pageInfo", "hasPreviousPage") is not False
 
 
-def has_brief(body: str) -> bool:
-    return any(line.startswith(BRIEF_HEADING) for line in body.splitlines())
-
-
 def same_login(one: Account, other: Account) -> bool:
     return bool(one.login) and (one.login.lower(), bool(one.bot)) == (other.login.lower(), bool(other.bot))
 
@@ -1119,10 +1045,6 @@ def has_label(entry: Entry, label: str) -> bool:
     return label in lowered_labels(entry)
 
 
-def is_stale(entry: Entry, now: dt.datetime, settings: Settings) -> bool:
-    return entry.updated is not None and now - entry.updated > dt.timedelta(days=settings.stale_days)
-
-
 def touches_risk_path(tracker: Tracker, entry: Entry) -> bool:
     globs = tracker.settings.risk_paths
     return bool(globs) and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in globs)
@@ -1145,17 +1067,19 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
     if pull.objections:
         return Decision(row, "report", "changes requested by %s" % counted(pull.objections, "reviewer"))
     reasons: List[str] = []
+    stale_days = tracker.settings.stale_days
     if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
         reasons.append("changes a risk path")
     action = SET_LABEL + "risk:high" if reasons else "report"
     finished = pull.comments is not None and set(pull.checks) <= {"pass", "skipping"}
-    passed = "checks passed" if pull.checks else "no checks ran"
     if finished and (not pull.draft or has_label(entry, "agent")):
-        waits = "%s; %s" % (passed, "an agent's draft that waits for your review" if pull.draft else "only your merge is missing")
-        reasons.append(waits if pull.draft else NOT_MERGEABLE_YET.get(pull.merge_state, waits))
-        reasons += ["#%d merges first" % pull.merges_after] if pull.merges_after else []
-    elif is_stale(entry, now, tracker.settings):
-        reasons.append("no update for more than %s" % counted(tracker.settings.stale_days, "day"))
+        passed = "checks passed" if pull.checks else "no checks ran"
+        merge = NOT_MERGEABLE_YET.get(pull.merge_state, "%s; only your merge is missing" % passed)
+        reasons.append("%s; an agent's draft that waits for your review" % passed if pull.draft else merge)
+        if pull.merges_after:
+            reasons.append("#%d merges first" % pull.merges_after)
+    elif entry.updated is not None and now - entry.updated > dt.timedelta(days=stale_days):
+        reasons.append("no update for more than %s" % counted(stale_days, "day"))
     return Decision(row, action if reasons else "none", "; ".join(reasons))
 
 
@@ -1214,16 +1138,14 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = Tr
 
 
 def count_items(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    by_action: Dict[str, int] = {}
-    for item in items:
-        by_action[item["action"]] = by_action.get(item["action"], 0) + 1
+    kinds, classes, actions = (Counter(item[key] for item in items) for key in ("kind", "author_class", "action"))
     return {
-        "issues": sum(1 for item in items if item["kind"] == "issue"),
-        "pull_requests": sum(1 for item in items if item["kind"] == "pull_request"),
-        "untrusted": sum(1 for item in items if item["author_class"] == "untrusted"),
-        "bots": sum(1 for item in items if item["author_class"] == "bot"),
-        "deferred": sum(1 for item in items if "deferred" in item),
-        "by_action": {action: by_action[action] for action in sorted(by_action)},
+        "issues": kinds["issue"],
+        "pull_requests": kinds["pull_request"],
+        "untrusted": classes["untrusted"],
+        "bots": classes["bot"],
+        "deferred": sum("deferred" in item for item in items),
+        "by_action": dict(sorted(actions.items())),
     }
 
 
@@ -1251,7 +1173,7 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
         "can_write": can_write,
         "enabled": enabled,
         "writes": settings.writes,
-        "generated_at": iso_utc(now),
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "limits": {"max_items": settings.max_items, "stale_days": settings.stale_days},
         "counts": count_items(items),
         "notes": notes + tracker.notes,

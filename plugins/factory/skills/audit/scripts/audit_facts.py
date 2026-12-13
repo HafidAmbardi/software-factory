@@ -56,7 +56,8 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cach
 TOP_LEVEL_EXCLUDED = {"reports", "research_notes"}
 DESCRIPTION_WORD = re.compile(r"[^\W_]+")
 SIMILARITY_THRESHOLD = 0.5
-HANDLED_LINE = re.compile(r"^\s*[-*]\s*(.*?)\s->\s*pull request #\d+\s*$")
+FINDINGS_FILE = "docs/factory/findings.md"
+HANDLED_LINE = re.compile(r"^\s*[-*]\s*(.*\s->\s*pull request #\d+)\s*$")
 DEFAULT_BUDGET = {"session_start_characters": 5400, "description_characters": 350, "listed_skills": 5}
 
 CONFIG_SCHEMA: Dict[str, Any] = {
@@ -816,30 +817,64 @@ def eval_facts(repo: Path, records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def handled_by_pull_request(repo: Path, audit_date: Optional[dt.date]) -> Dict[str, Any]:
-    text = read_text(repo / "docs" / "factory" / "findings.md") or ""
-    total = 0
-    recent = 0
-    areas: Dict[str, int] = {}
+def git_output(repo: Path, *args: str, stdin: str = "") -> Optional[str]:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            input=stdin,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return completed.stdout.strip() if completed.returncode == 0 else None
+
+
+def findings_at_last_audit(repo: Path, report: str) -> Optional[str]:
+    if git_output(repo, "rev-parse", "--is-shallow-repository") != "false":
+        return None
+    commit = git_output(repo, "rev-list", "-1", "HEAD", "--", report)
+    if not commit:
+        return None
+    # For a file that the commit does not have, `git show` fails as it does for an error.
+    # `git cat-file --batch` succeeds, with nothing after its first line.
+    answer = git_output(repo, "cat-file", "--batch", stdin="%s:./%s\n" % (commit, FINDINGS_FILE))
+    return None if answer is None else answer.partition("\n")[2]
+
+
+def handled_lines(text: str) -> List[str]:
+    lines: List[str] = []
     in_handled = False
     for line in text.splitlines():
         if line.startswith("## "):
             in_handled = line[3:].strip() == "Handled"
-            continue
-        if not in_handled:
-            continue
-        match = HANDLED_LINE.match(line)
-        if not match:
-            continue
-        total += 1
-        fields = [field.strip() for field in match.group(1).split("|")]
-        date = parse_date(fields[0])
-        if audit_date is not None and (date is None or date <= audit_date):
-            continue
-        recent += 1
-        if len(fields) > 1 and fields[1]:
-            areas[fields[1]] = areas.get(fields[1], 0) + 1
-    return {"total": total, "since_last_audit": recent, "areas": areas}
+        elif in_handled:
+            lines.extend(HANDLED_LINE.findall(line))
+    return lines
+
+
+def handled_by_pull_request(repo: Path, audit: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    lines = handled_lines(read_text(repo / FINDINGS_FILE) or "")
+    counted_by = None
+    recent = lines
+    if audit:
+        earlier = findings_at_last_audit(repo, audit["file"])
+        if earlier is not None:
+            counted_by = "commit"
+            known = handled_lines(earlier)
+            recent = [line for line in lines if line not in known]
+        else:
+            counted_by = "date"
+            day = parse_date(audit["date"])
+            recent = [line for line in lines if (parse_date(line) or dt.date.min) > day]
+    areas: Dict[str, int] = {}
+    for line in recent:
+        fields = line.partition(" -> ")[0].split("|")
+        if len(fields) > 1 and fields[1].strip():
+            areas[fields[1].strip()] = areas.get(fields[1].strip(), 0) + 1
+    return {"total": len(lines), "since_last_audit": len(recent), "areas": areas, "counted_by": counted_by}
 
 
 def instruction_facts(repo: Path) -> List[Dict[str, Any]]:
@@ -993,7 +1028,7 @@ def build_report(
     }
     report["prompt_budget"] = prompt_budget(repo, config, records)
     report["evals"] = eval_facts(repo, records)
-    report["handled_by_pull_request"] = handled_by_pull_request(repo, audit_date)
+    report["handled_by_pull_request"] = handled_by_pull_request(repo, audit)
     return report
 
 

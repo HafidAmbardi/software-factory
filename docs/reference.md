@@ -268,7 +268,10 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - `results`: for each case, the newest `docs/factory/evals/YYYY-MM-DD.json` that holds it: `file`, and `delta`, which is null when the record has no number there. A run of one case on a new day leaves the results of the others as they were.
   - `skills_without_case`, and `unmeasured`: a skill with its `reason`. A skill is measured when at least one of its cases has a number as its `delta` and the skill's `hash` is still the recorded one. Otherwise the reason is `no eval case`, or says for its cases which of these it was: `no recorded result`, `no difference recorded: the run was cut short or had no baseline`, `changed since it was measured`. A record that cannot be read and a case whose name is not text never count, and the reason names the file.
   - `no_gain`: skills whose every case is measured in that sense, with a `delta` of zero or less.
-- `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit.
+- `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit. `counted_by` says how the lines since the last audit were told apart:
+  - `commit`: they were not yet handled at the commit that last changed the newest report.
+  - `date`: they are dated after that report. This is used without git, in a shallow clone, and while the report is not committed. It misses a fix for an older finding, because a line carries the date of the finding.
+  - null: there is no report, so every line counts.
 
 ### `skills/audit/scripts/scout_facts.py`
 

@@ -167,11 +167,10 @@ class PushScanTest(unittest.TestCase):
 
     def test_every_branch_of_one_push_is_scanned(self) -> None:
         self.verify(self.clone)
-        self.start_branch(self.clone, "a-clean")
-        self.commit(self.clone, "app.py", "print()\n")
-        self.start_branch(self.clone, "b-leak")
-        self.commit(self.clone, "app.py", SECRET)
-        result = self.push(self.clone, "a-clean", "b-leak")
+        for branch, text in (("a-clean", "print()\n"), ("b-leak", SECRET), ("c-clean", "print()\n")):
+            self.start_branch(self.clone, branch)
+            self.commit(self.clone, "app.py", text)
+        result = self.push(self.clone, "a-clean", "b-leak", "c-clean")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.remote_branches(), ["before-setup", "main"])
 
@@ -200,6 +199,12 @@ class PushScanTest(unittest.TestCase):
         self.start_branch(fresh, "leak")
         self.commit(fresh, "app.py", SECRET)
         self.assert_stopped(fresh, "leak")
+
+    def test_a_clone_without_a_hooks_folder_is_covered_too(self) -> None:
+        hooks = self.clone / ".git" / "hooks"
+        shutil.rmtree(hooks)
+        self.assertNotIn(NO_SCAN, self.verify(self.clone))
+        self.assertTrue((hooks / "pre-push").is_file())
 
     def test_a_branch_from_before_setup_can_still_be_pushed(self) -> None:
         self.verify(self.clone)

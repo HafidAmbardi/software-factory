@@ -22,6 +22,7 @@ GIT = shutil.which("git") or "git"
 SECRET = "api_key = live-1234\n"
 NOT_CONFIGURED = "no quick checks are configured yet"
 NO_SCAN = "pushes without a secret scan"
+NOT_SCANNED = "no secret scan ran"
 SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ (-[^`\n]*)")
 SCAN_FLAGS = "--redact --ignore-gitleaks-allow --report-format json --report-path -"
 
@@ -165,6 +166,25 @@ class PushScanTest(unittest.TestCase):
         result = self.push(self.clone, "old-leak")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_secret_that_only_another_remote_has_is_not_pushed(self) -> None:
+        self.git(self.base, "init", "-q", "--bare", "-b", "main", "public.git")
+        self.git(self.clone, "remote", "add", "public", "../public.git")
+        self.verify(self.clone)
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", SECRET)
+        self.git(self.clone, "push", "-q", "--no-verify", "origin", "leak")
+        result = run_in(self.clone, [GIT, "push", "public", "leak"], self.path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git(self.base / "public.git", "for-each-ref"), "")
+
+    def test_a_commit_named_by_an_expression_with_spaces_is_scanned(self) -> None:
+        self.verify(self.clone)
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", SECRET)
+        self.git(self.clone, "commit", "-q", "--allow-empty", "-m", "Fix main menu")
+        self.assertNotEqual(self.push(self.clone, ":/Fix main menu:refs/heads/topic").returncode, 0)
+        self.assertNotIn("topic", self.remote_branches())
+
     def test_every_branch_of_one_push_is_scanned(self) -> None:
         self.verify(self.clone)
         for branch, text in (("a-clean", "print()\n"), ("b-leak", SECRET), ("c-clean", "print()\n")):
@@ -212,6 +232,15 @@ class PushScanTest(unittest.TestCase):
         self.commit(self.clone, "app.py", "print()\n")
         result = self.push(self.clone, "before-setup")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(NOT_SCANNED, result.stderr)
+
+    def test_a_push_from_another_folder_says_that_nothing_was_scanned(self) -> None:
+        self.verify(self.clone)
+        self.start_branch(self.clone, "elsewhere")
+        self.commit(self.clone, "app.py", "print()\n")
+        command = [GIT, "--git-dir=%s" % (self.clone / ".git"), "push", "origin", "elsewhere"]
+        self.assertIn(NOT_SCANNED, run_in(self.base / "bin", command, self.path).stderr)
+        self.assertNotIn(NOT_SCANNED, self.push(self.clone, "elsewhere:again").stderr)
 
     def test_a_hook_manager_that_passes_no_refs_still_gets_a_scan(self) -> None:
         self.start_branch(self.clone, "leak")
@@ -219,6 +248,14 @@ class PushScanTest(unittest.TestCase):
         self.assertEqual(run_in(self.clone, ["scripts/pre-push"], self.path).returncode, 0)
         self.commit(self.clone, "app.py", SECRET)
         self.assertNotEqual(run_in(self.clone, ["scripts/pre-push"], self.path).returncode, 0)
+
+    def test_the_commit_that_the_pre_commit_framework_names_is_scanned(self) -> None:
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", SECRET)
+        named = ["PRE_COMMIT_TO_REF=%s" % self.git(self.clone, "rev-parse", "leak"), "PRE_COMMIT_REMOTE_NAME=origin"]
+        self.git(self.clone, "checkout", "-q", "main")
+        self.assertEqual(run_in(self.clone, ["scripts/pre-push"], self.path).returncode, 0)
+        self.assertNotEqual(run_in(self.clone, ["env", *named, "scripts/pre-push"], self.path).returncode, 0)
 
     def test_a_hook_that_is_already_there_is_kept_and_reported(self) -> None:
         hook = self.clone / ".git" / "hooks" / "pre-push"

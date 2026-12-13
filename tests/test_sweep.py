@@ -354,6 +354,7 @@ class GitHubWorld(World):
     config_path = base + "/contents/.factory/config.json"
     listing_path = base + "/issues?state=open&per_page=100&sort=created&direction=asc"
     switch_path = base + "/actions/variables/AGENTS_ENABLED"
+    present_name = "octo/widgets"
 
     def __init__(self, case: unittest.TestCase, remote: Optional[str] = "https://github.com/octo/widgets.git",
                  viewer_permission: str = "admin") -> None:
@@ -407,7 +408,7 @@ class GitHubWorld(World):
     def facts(self, number: int, **facts: Any) -> None:
         item = self.items.setdefault(number, {})
         item.update(facts)
-        self.route("QUERY", str(number), {"data": {"repository": {"item": item}}})
+        self.route("QUERY", str(number), {"data": {"repository": {"nameWithOwner": self.present_name, "item": item}}})
 
     def pull(self, number: int, head: Optional[str] = "octo/widgets", merge_state: str = "CLEAN",
              draft: bool = False, **fields: Any) -> int:
@@ -1202,6 +1203,17 @@ class IssueRowsTest(unittest.TestCase):
         self.assertEqual(decided(world.plan())[:12], [
             (number, "none", "pull request #%d closes it" % waits[number]) if number in waits else (number, "queue", ready)
             for number in range(1, 13)
+        ])
+
+    def test_pull_requests_are_found_when_origin_holds_a_former_name_of_the_repository(self) -> None:
+        world = GitHubWorld(self)
+        world.present_name = "octo/gadgets"
+        world.ready_issue(1)
+        world.facts(1, closing={"nodes": [closing(30, repo="octo/gadgets")]})
+        world.stacked_on(world.green_pull(2), 30, repo="octo/gadgets")
+        self.assertEqual(decided(world.plan()), [
+            (1, "none", "pull request #30 closes it"),
+            (2, "report", "checks passed; only your merge is missing; #30 merges first"),
         ])
 
     def test_newest_labelled_event_for_the_label_decides(self) -> None:

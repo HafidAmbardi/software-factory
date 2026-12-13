@@ -132,7 +132,7 @@ SAID = "body authorAssociation author %s" % WHO
 EDITS = """lastEditedAt includesCreatedEdit
     edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }""" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { item: %s(number: $number) {
+  repository(owner: $owner, name: $name) { nameWithOwner item: %s(number: $number) {
     labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
       nodes { ... on LabeledEvent { createdAt label { name } actor %s } }
     }
@@ -605,6 +605,7 @@ class GitHub(Tracker):
         self.base = "repos/%s" % repo
         self.listed: List[Entry] = []
         self.threads: Dict[int, List[Comment]] = {}
+        self.present_name = ""
         self.pauses_left = MERGE_PAUSES
         own = re.escape(repo)
         self.reference = r"(?:(?<![\w/.-])(?:%s)?#|https://%s/%s/issues/)(\d+)\b" % (own, re.escape(host), own)
@@ -678,9 +679,12 @@ class GitHub(Tracker):
             "query": ISSUE_QUERY if entry.kind == "issue" else PULL_QUERY,
             "variables": {"owner": owner, "name": name, "number": entry.number},
         }
-        item = dig(self.api.send("POST", "graphql", payload), "data", "repository", "item")
+        answer = dig(self.api.send("POST", "graphql", payload), "data", "repository")
+        item = dig(answer, "item")
         if not isinstance(item, dict):
             raise unexpected("POST graphql")
+        # After a rename, origin may still hold the former name, which GitHub redirects.
+        self.present_name = text_of(dig(answer, "nameWithOwner"))
         entry.vouched = (
             self.is_trusted(entry.author)
             and self.only_trusted(item, "renames")
@@ -750,7 +754,7 @@ class GitHub(Tracker):
         return decision
 
     def is_ours(self, row: Any) -> bool:
-        return text_of(dig(row, "repository", "nameWithOwner")).lower() == self.repo.lower()
+        return dig(row, "repository", "nameWithOwner") == self.present_name
 
     def closing_pull(self, entry: Entry, item: Dict[str, Any]) -> Optional[int]:
         linked = [

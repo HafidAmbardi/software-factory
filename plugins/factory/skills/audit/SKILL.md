@@ -35,13 +35,13 @@ Put every skill in `evals.unmeasured` into one finding, each with its reason, an
 
 ## 5. Prompt text
 
-`prompt_budget` counts the text this repository loads into every session, needed or not. `/context` in a live session shows what upstream plugins add. Report every sentence in `over`, and every pair in `similar_descriptions`, because skills that read alike get mixed up. Propose the first of these that works: delete it, move it to a file read on demand, let only the user start the skill, shorten it.
+`prompt_budget` counts the text this repository loads into every session, needed or not. What upstream plugins add shows only in `/context`, which only the user can type. Ask for that number when they are present, else list it under "Not checked". Report every sentence in `over`, and every pair in `similar_descriptions`, because skills that read alike get mixed up. Propose the first of these that works: delete it, move it to a file read on demand, let only the user start the skill, shorten it.
 
 ## 6. Staleness and quiet changes
 
 Report dead references, instruction files over budget, descriptions over the limit, configuration errors, and anything `overdue`.
 
-`handled_by_pull_request.areas` counts the fixes since the last audit that went in without an experiment record. Read what those pull requests changed. A fix that changed what a part is meant to do is a high-risk finding. An area with two or more fixes is a finding too: say whether they share a cause.
+`handled_by_pull_request.areas` counts the fixes since the last audit that went in without an experiment record. When `counted_by` is `date`, the script could not read the git history and the count is too low. Say so in the report. Read what those pull requests changed. A fix that changed what a part is meant to do is a high-risk finding. An area with two or more fixes is a finding too: say whether they share a cause.
 
 Then check that the metrics can still read Claude Code's transcripts, whose format is undocumented. Run `python3 "${CLAUDE_SKILL_DIR}/../improve/scripts/collect_metrics.py" --repo-dir . --no-network --no-write`. A `sessions` block that is null, or that counts no prompts or no tokens for a window in which the repository was worked on, is a high-risk finding: the numbers the improvement loop compares would be wrong.
 

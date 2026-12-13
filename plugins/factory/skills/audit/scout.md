@@ -12,7 +12,7 @@ Scouting looks for a tool that could replace the owner of a job in `toolbox.json
 
 `errors` names the calls that failed. Settle the cause and run the script again before writing the report, because the next audit looks only at what came after this one. What still fails goes under "Not checked". Correct the lines in `watchlist.errors`.
 
-Compare the name and description of each addition with the jobs in `toolbox.json`. One that could own or take over a job is a candidate. The others need no watchlist line, and the report gives their number. Candidates among the additions come first, because an addition shows in one audit only. Both together stay within `scout.max_looked_at`, and a candidate left over gets a `watch` line that is due at once.
+Compare the name and description of each addition with the jobs in `toolbox.json`. One that could own or take over a job is a candidate. The others need no watchlist line, and the report gives their number. Candidates among the additions come first, because the next audit will not list most of them again. Both together stay within `scout.max_looked_at`, and a candidate left over gets a `watch` line that is due at once.
 
 A search of GitHub or the web happens only when the owner names a job and is present in the session. Topic pages, trending lists, awesome lists and star counts are never a source.
 
@@ -73,9 +73,9 @@ A candidate becomes a proposal only if it passes all eleven checks. The script a
 | 2 | Not already decided in the watchlist or a decision record | | all of it |
 | 3 | `original`: the author's own work | fails a fork and a commit that is not on the default branch | signs of a copy; the new owner when `moved_to` is set |
 | 4 | `age`: not new, and seen before | age of the repository and of its owner's account | the watch line of an earlier audit |
-| 5 | `licence`: one the owner accepts | passes the common permissive ones, fails none at all | any other, for the owner to decide on; a change since the last look |
+| 5 | `licence`: one the owner accepts | passes the common permissive ones when this commit has the same text, fails none at all | any other, for the owner to decide on; a change since the last look |
 | 6 | `maintained` | not archived, a commit on the path in 90 days | |
-| 7 | `no_opaque_code`: everything can be read | fails archives, bundles and binaries | minified and generated files |
+| 7 | `no_opaque_code`: everything can be read | fails archives, bundles and binaries | minified and generated files, and files that are not text |
 | 8 | `nothing_fetched_at_run_time` | | downloads, installs, package runners without a fixed version, remote instructions |
 | 9 | Everything that would run was read, at the recorded commit | lists it in `to_read` | every file there |
 | 10 | Small: few skills for the job, and little always-on text | | all of it |
@@ -100,6 +100,6 @@ A script parses the lines of `docs/factory/watchlist.md`. Each has six fields:
 
 Every candidate looked at leaves one line or updates the one it has.
 
-- A new candidate gets a `watch` line, due in 90 days, or a `rejected` line if it fails a fact check.
+- A new candidate gets a `watch` line, due in 90 days, or a `rejected` line if it fails a fact check other than `age`. Being new is a reason to wait.
 - A due `watch` line with new evidence may become `proposed`, within `scout.max_proposals`. Without new evidence after two looks, it becomes `rejected`.
 - A `rejected` line gets a look-again date `scout.recheck_days` ahead, and a condition when the notes name one. Use `never` only when the reason cannot change.

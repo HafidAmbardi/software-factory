@@ -8,6 +8,6 @@ Run the cases with:
 scripts/run_evals.py
 ```
 
-It calls the built-in `claude plugin eval` with and without the plugin, and stops at a list-price estimate of 5 dollars unless told otherwise. Every run spends your plan usage, so an agent runs it only when you or an improvement cycle asks for it. Claude Code asks once whether you trust the folder, and that answer is yours. The full result, with transcripts and local paths, stays in a folder that git ignores. The file here holds only names, numbers and hashes.
+It calls the built-in `claude plugin eval`, which runs each case three times with the plugin and three times without it, and stops at a list-price estimate of 5 dollars. A run that stops there measures nothing. Take one skill at a time, as in `scripts/run_evals.py --case 'intake-*'`, or raise `--max-cost-usd`. Every run spends your plan usage, so an agent runs it only when you or an improvement cycle asks for it. Claude Code asks once whether you trust the folder, and that answer is yours. The full result, with transcripts and local paths, stays in a folder that git ignores. The file here holds only names, numbers and hashes.
 
 **No run is recorded yet.** Until one is, the audit lists every skill as unmeasured.

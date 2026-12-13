@@ -273,7 +273,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - `skills_without_case`, and `unmeasured`: a skill with its `reason`. A skill is measured when at least one of its cases has a number as its `delta` and the skill's `hash` is still the recorded one. Otherwise the reason is `no eval case`, or says for its cases which of these it was: `no recorded result`, `no difference recorded: the run was cut short or had no baseline`, `changed since it was measured`. A record that cannot be read and a case whose name is not text never count, and the reason names the file.
   - `no_gain`: skills whose every case is measured in that sense, with a `delta` of zero or less.
 - `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit. `counted_by` says how the lines since the last audit were told apart:
-  - `commit`: they were not yet handled at the commit that last changed the newest report.
+  - `commit`: they were not yet handled at the commit that added the newest report.
   - `date`: they are dated after that report. This is used without git, in a shallow clone, and while the report is not committed. It misses a fix for an older finding, because a line carries the date of the finding.
   - null: there is no report, so every line counts.
 
@@ -402,7 +402,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 **Watchlist**, `docs/factory/watchlist.md` (factory repo only): three headings, `## Watching`, `## Rejected` and `## Closed`, each a list of lines in the form `- YYYY-MM-DD | candidate | job | verdict | look again | why`. The verdict is `watch` or `proposed` under Watching, `rejected` under Rejected and `adopted` under Closed. Look again is `never`, a date, or a date followed by `, or when <condition>`. `plugins/factory/skills/audit/scout.md` says who writes a line and when.
 
-**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names, numbers and hashes only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name`, its `score` and `delta` under `aggregates`, and `skills`, which maps each skill the case covers to the `hash` it had when it was measured. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
+**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names, numbers and hashes only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name`, its `score` and `delta` under `aggregates`, and `skills`, which maps each skill the case covers to the `hash` it had when it was measured. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null. So are `score` and `delta` when the run was cut short or the cost ceiling skipped one of the case's judges, because [such results are not comparable](https://code.claude.com/docs/en/plugin-evals.md).
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 

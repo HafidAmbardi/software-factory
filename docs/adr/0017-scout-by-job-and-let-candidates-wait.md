@@ -19,7 +19,7 @@ The owner asked that the audit "also search online for any new skills that could
 - `docs/factory/watchlist.md` holds one line per candidate with the verdict, the deciding fact and the date to look again. It starts with a verdict on every tool the owner listed on 14 December 2026.
 - The scout reads strangers' text, so it may write only two harmless things: watchlist lines and the audit report. It never installs, runs or clones a candidate. That is why the list is a file of its own and not part of `toolbox.json`, which is a risk path.
 - `scout_facts.py` settles what a fact can settle, and never passes code that nobody has read. It lists the files that the agent has to read and returns none of their text.
-- An addition to the marketplace or to `anthropics/skills` shows in one audit only. So additions are listed in full, and a candidate among them comes before a watchlist line whose date has come.
+- An addition to the marketplace or to `anthropics/skills` is gone from the list by the next audit, unless it came on the day of this one or the day before. So additions are listed in full, and a candidate among them comes before a watchlist line whose date has come.
 - A tool is adopted only by an improvement cycle or an owner request. A proposal in an audit is neither.
 - A new repository waits 90 days and for a second sighting. A good tool will sometimes be adopted a quarter late. That is the price of not chasing news.
 - The "Deliberately not used" table of the toolbox page keeps ideas and kinds of tool. Single tools moved to the watchlist.

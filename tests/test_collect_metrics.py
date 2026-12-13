@@ -48,7 +48,7 @@ def pr(number: int, hours: float, title: str = "Change", body: str = "", labels:
         "additions": 10,
         "deletions": 2,
         "labels": labels or [],
-        "commits": commits or [{"oid": "%040d" % number, "messageHeadline": "Do it", "messageBody": ""}],
+        "commits": commits or [{"oid": "%040d" % number, "message": "Do it"}],
     }
 
 
@@ -60,7 +60,7 @@ class SummarizePullRequestsTest(unittest.TestCase):
     def test_counts_and_rates(self) -> None:
         prs = [
             pr(1, 2, labels=[{"name": "agent"}]),
-            pr(2, 4, commits=[{"oid": "a", "messageHeadline": "Fix", "messageBody": "Body\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
+            pr(2, 4, commits=[{"oid": "a", "message": "Fix\n\nBody\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
             pr(3, 6, title="Revert \"Change\""),
             pr(4, 8, body="This reverts commit abc."),
             pr(5, 10),

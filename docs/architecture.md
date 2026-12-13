@@ -66,7 +66,7 @@ flowchart TD
   size -- yes --> build[Build test-first]
   size -- no --> typed[You type three commands: spec, tickets, implement] --> build
   build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
-  lane -- queue --> q1[Tickets labelled ready-for-agent] --> q2[One worktree per ticket] --> build
+  lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] --> build
 
   pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
   risk -- yes --> human[You approve and merge]

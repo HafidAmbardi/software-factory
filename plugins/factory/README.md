@@ -1,28 +1,40 @@
 # factory
 
-A Claude Code plugin that turns a prompt into a checked and reviewed pull request, and keeps its own setup current.
+A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
+
+It decides how much process a change needs and keeps a few safety nets in place. To clarify requests, build test-first and debug, it calls upstream skills, which it names and does not copy.
+
+## Commands
+
+Ask for a change in plain words, and intake starts by itself. It picks a lane (fast, bug, full or queue) and says which before any work.
 
 | Skill | Started by | What it does |
 |---|---|---|
-| `factory:intake` | the model, on any request that changes files | Picks a lane (fast, bug, full or queue), says which, and runs it |
-| `/factory:setup` | you | Makes a new or existing repository ready: instructions, verify command, CI and safety rules |
-| `factory:audit` | you, the model or a schedule | Reports stale, obsolete and redundant parts of the setup |
-| `factory:improve` | you, the model or a schedule | Tests at most one change per cycle and records the verdict |
+| `factory:intake` | the model, when a request will change files | Picks the lane and runs it. Asked to go through the open issues and pull requests, it runs a sweep instead. |
+| `/factory:setup` | only you | Makes a repository ready. Run it once, then after each factory update. |
+| `/factory:launch-check` | only you, before a release | Checks legal pages, store rules, security and marketing pages, and writes a report. It is not legal advice. |
+| `/factory:audit` | you, the model or a schedule | Reports stale, obsolete and redundant parts of the setup, and applies nothing. |
+| `/factory:improve` | you, the model or a schedule | Tests at most one change to the setup per cycle and records the verdict. |
 
-Four hooks come with it: a routing note at session start, a note when maintenance is overdue, a verify run before the agent stops, and a guard that stops destructive shell commands and asks before a push to the default branch or a merge. The hooks do nothing in a repository that has no `.factory/config.json`.
+## Hooks
 
-## Requirements
+Four hooks run, and only in a repository that has `.factory/config.json`:
 
-- Python 3.9 or newer, and git, on the PATH.
-- The `gh` command, signed in, for the audit, the metrics and the GitHub part of setup.
-- The `mattpocock-skills` plugin: `claude plugin install mattpocock-skills@claude-plugins-official`.
+- **At session start**, a short routing note, and a line when an audit or an improvement cycle is overdue.
+- **At each prompt**, a snapshot of the work tree, so that the last hook knows what the turn changed.
+- **Before a shell command**, the guard. It blocks destructive commands and asks you about risky ones, such as a push to the default branch or a merge. A script or an alias gets past it.
+- **When the agent stops** after changing files, your quick checks. While they fail the agent keeps working, for at most two rounds. Then it stops and tells you.
 
-## Use
+## What it needs
 
-Type `/factory:setup` once in a repository. After that, ask for what you want in plain words. Intake does the routing and tells you which lane it picked.
+- Python 3.9 or newer, as `python3`, and git, both on the PATH.
+- The GitHub CLI (`gh`), signed in, for pull requests, the sweep, the audit and the metrics. On GitLab the sweep reads through `glab` and only reports.
+- The upstream skills: `claude plugin install mattpocock-skills@claude-plugins-official`.
 
 ## What it reaches
 
-The hooks touch only the local repository. The setup, audit and metrics scripts use the network only through `gh`, and only to read from GitHub.
+The hooks make no network call of their own, and the scripts reach only GitHub or GitLab, through `gh` or `glab`. The metrics count prompts and tokens in your local Claude Code transcripts and write the totals to your repository. There is no telemetry.
 
-Settings, hook behaviour and script contracts are described in `docs/reference.md` of the factory repository.
+## Documentation
+
+The [repository](https://github.com/HafidAmbardi/software-factory#readme) has the quick start, the reasons and the records. The [reference](https://github.com/HafidAmbardi/software-factory/blob/main/docs/reference.md) describes every setting, hook and script. Both are private for now and need an account with access.

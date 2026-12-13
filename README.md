@@ -1,42 +1,149 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img src="docs/assets/banner-light.svg" alt="Software factory is a Claude Code plugin that turns a request into a checked, reviewed pull request." width="100%">
+</picture>
+
 # Software factory
 
-A Claude Code setup that turns a prompt into a checked and reviewed pull request, and that measures whether it is actually helping.
+A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
-It is one plugin, `factory`, plus the maintained tools it relies on and a record of every decision behind it. It works in a new repository and in an existing one.
+[![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
+Version 0.2.0, private pre-release. The [audit reports](docs/factory/audits/) say what has been tested and what has not.
 
-## What it does
+It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
-| Part | What you get |
+An illustrative session:
+
+```text
+you     Fix the typo "recieve" in the README.
+claude  Lane: fast. One word changes, and the result is not in doubt.
+        Quick verify passes. The review found nothing. Pull request #41 is open.
+
+you     Keep people signed in for 30 days instead of 7.
+claude  Lane: full. It is one line, but src/auth/ is a risk path.
+        One question first: should open sessions keep their 7 days?
+you     Yes.
+claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
+        and standards, security. Pull request #42 waits for you to merge.
+```
+
+## Why
+
+- **A typo skips the ceremony of a migration.** Each change takes one of four lanes, which sets how much process it gets. ([decision 0005](docs/adr/0005-route-requests-by-lane.md))
+- **"Done" means the checks pass.** An agent that changed files keeps working while your quick checks fail, for at most two rounds. Then you are told. ([hook tests](tests/test_hooks.py))
+- **You decide what merges.** At first, everything waits for you. Sign-in, billing, migrations and CI always do. ([decision 0011](docs/adr/0011-approval-by-risk.md))
+- **The setup changes on evidence.** An improvement cycle tests at most one change, by a rule written beforehand. Its default verdict is no change. ([decision 0010](docs/adr/0010-measured-improvement-with-stop-rules.md))
+
+> [!NOTE]
+> [No eval run is recorded yet](docs/factory/evals/README.md), so nothing here shows that the factory beats Claude Code alone.
+
+## Quick start
+
+You need Claude Code, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. This repository is private, so the first command needs an account with access.
+
+1. **Install.** In a terminal:
+
+   ```bash
+   claude plugin marketplace add HafidAmbardi/software-factory
+   claude plugin install factory@software-factory
+   claude plugin install mattpocock-skills@claude-plugins-official
+   ```
+
+   The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug.
+
+2. **Set up.** Start Claude Code in your own repository and type:
+
+   ```text
+   /factory:setup
+   ```
+
+   Setup shows a plan and waits for your yes. Then it writes its files on a branch, runs your checks and lists what only you can do.
+
+3. **Ask.** Say what you want in plain words:
+
+   ```text
+   The CSV export lost its header row last week. Please fix it.
+   ```
+
+   Before any work, the answer names the lane: `Lane: bug. The header row was there before last week.` If you disagree, name another lane.
+
+## How a request flows
+
+A question is answered directly. A request that changes files goes to intake, which picks the lane.
+
+| Lane | For | What happens | Checked by |
+|---|---|---|---|
+| **fast** | a small change with a clear result | the change, test first if behaviour changes | quick verify, one reviewer |
+| **bug** | something that worked and is now broken | a failing test, then the fix | full verify, one reviewer |
+| **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | full verify, two or three reviewers |
+| **queue** | tickets labelled `ready-for-agent` | a worktree and a draft pull request per ticket | the same as fast or full |
+
+Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. A higher trust level lets low-risk changes merge once their checks pass, but never a change to a risk path, such as `**/billing/**`.
+
+```mermaid
+flowchart TD
+  accTitle: The path of one request
+  accDescr: Intake sends a request that changes files to the fast, bug, full or queue lane. Every lane ends in the verify command, a review and a pull request. You merge a change to a risk path, and every change while the trust level is 0. Other changes merge when the checks pass.
+  request[Your request] --> intake{Intake picks a lane}
+  intake -- fast --> fast[Make the change]
+  intake -- bug --> bug[Failing test, then the fix]
+  intake -- full --> full[Questions, design check, test-first build]
+  intake -- queue --> queue[One worktree per ticket]
+  fast --> verify[Verify command]
+  bug --> verify
+  full --> verify
+  queue --> verify
+  verify --> review[Review] --> pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
+  risk -- yes --> you[You merge]
+  risk -- no --> auto[Merges when the checks pass]
+```
+
+The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.
+
+**The sweep** is not a lane. A script goes through the open issues and pull requests and gives each its next step from labels, permissions, checks and dates. Text by people without write access never reaches the model. A sweep changes no code, and nothing on GitHub until you allow it. On GitLab it only reports. ([decision 0018](docs/adr/0018-sweep-the-tracker-with-a-script.md))
+
+## What you can type
+
+Intake needs no command. Only you can start setup and the launch check. The other two may also start from a plain request or a schedule.
+
+| You type | What happens |
 |---|---|
-| Intake | Each request that changes files is routed to a lane: fast, bug, full or queue. Small work stays light. Risky work gets clarifying questions, a design check, tests first and up to three reviewers. |
-| Setup | `/factory:setup` reads a repository, writes the agent instructions, the verify command, CI and safety rules, and lists what only you can do. |
-| Hooks | An agent that changed files is kept working while the checks fail (for at most two rounds), destructive commands are blocked, and you are told when maintenance is overdue. |
-| Audit | `/factory:audit` compares the setup with new Claude Code releases and new upstream versions, and reports what is stale, obsolete or redundant. |
-| Improvement loop | `/factory:improve` tests at most one change per cycle against evidence and records the result. Its default answer is "no change". |
+| `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
+| `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a release. It is not legal advice. |
+| `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
+| `/factory:improve` | Runs one improvement cycle and records the verdict. |
+| "Go through our open issues and pull requests" | Runs a sweep and puts what needs you first. |
 
-Most of the engineering method is not written here. It comes from maintained upstream skills, listed in [docs/toolbox.md](docs/toolbox.md). This repository holds the glue between them.
+The marketplace also lists two optional upstream plugins, `pstack` and `security-audit`. The [toolbox](docs/toolbox.md) says what each is for.
 
-## Start
+## What it changes, and what it will not do
 
-Add the marketplace from wherever this repository lives (a local path, or its owner and name on GitHub), then install the two required plugins:
+- **Files.** Setup adds `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `scripts/verify`, a CI workflow, a pull request template, `.factory/config.json`, `.claude/settings.json` and pages under `docs/`. It turns Claude's attribution lines off and never overwrites a file. ([every file](docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo))
+- **Hooks.** Four run, only where `.factory/config.json` exists: a note at session start, a work-tree snapshot at each prompt, the guard before a shell command, and your quick checks when the agent stops.
+- **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
+- **Always waits for you.** Merges that touch a risk path, plugin installs, GitHub settings, closing issues and answering strangers.
+- **Network and privacy.** The hooks make no network call of their own, and the scripts reach only GitHub or GitLab. The metrics count prompts and tokens in your local Claude Code transcripts. There is no telemetry.
 
-```
-claude plugin marketplace add <location of this repository>
-claude plugin install factory@software-factory
-claude plugin install mattpocock-skills@claude-plugins-official
-```
+## Status and evidence
 
-In the repository you want to work in, type `/factory:setup` once. After that, ask for what you want in plain words. Intake picks the lane and tells you which one it picked.
+On 14 December 2026:
 
-## Read next
+- **Checked.** Unit tests for the hooks and scripts, the repository checks and Claude Code's plugin validator run on every pull request. ([workflow](.github/workflows/verify.yml))
+- **Measured.** The guard asks about 16 of 16 command shapes that push to the default branch or merge, up from none. A replay of 2,816 real commands raised no wrong question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
+- **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
+
+## Documentation
 
 | If you want to know | Read |
 |---|---|
-| Why it is built this way | [docs/philosophy.md](docs/philosophy.md) |
-| How the parts connect, with diagrams | [docs/architecture.md](docs/architecture.md) |
-| What was decided and why | [docs/adr/](docs/adr/README.md) |
-| Everything else | [docs/README.md](docs/README.md), the map of the documentation |
+| Why it is built this way | [Philosophy](docs/philosophy.md) |
+| How the parts connect | [Architecture](docs/architecture.md) |
+| What was decided, and why | [Decision records](docs/adr/README.md) |
+| What each setting, hook and script does | [Reference](docs/reference.md) |
+| Anything else | [Documentation map](docs/README.md) |
 
-## Status
+## Contributing and licence
 
-Version 0.1.0. The unit tests and the repository checks pass. What has and has not been exercised in a live session is listed in the [first audit report](docs/factory/audits/2026-12-14.md).
+Its owner maintains this repository. If something is unclear or broken, [open an issue](https://github.com/HafidAmbardi/software-factory/issues). Outside contributions are not accepted yet. Work on the factory itself starts with [AGENTS.md](AGENTS.md).
+
+There is no licence yet, so all rights are reserved.

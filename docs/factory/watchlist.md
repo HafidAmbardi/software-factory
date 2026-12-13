@@ -31,6 +31,7 @@ Verdicts:
 - 2026-12-14 | paper-design/shaders | animated-gradient | watch | 2027-03-14, or when a product needs an animated gradient or grain | Apache-2.0 with no outside packages, but still at version 0.0.x, so it needs an exact pin.
 - 2026-12-14 | motiondivision/motion | animation-library | watch | 2027-03-14, or when a product needs gestures, springs or shared-element motion | MIT; the one general animation add-on the notes allow, and platform CSS covers most motion first.
 - 2026-12-14 | greensock/GSAP | animation-library | watch | 2027-03-14, or when a product needs timeline or scroll-scrubbed animation | Free of charge but not open source, and the licence can be withdrawn, so each use needs the owner.
+- 2026-12-14 | coreyhaines31/marketingskills skills/copywriting | marketing-copy | watch | 2027-03-14, or when a product needs marketing copy | No recorded result shows better copy with it than without it; the skill is text only and MIT, but the plugin around it brings 53 skills and a compiled file.
 
 ## Rejected
 

@@ -43,7 +43,7 @@ jobs:
       - name: Secrets in the history
         run: betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -
       - name: Workflow files
-        run: zizmor --offline --collect=workflows .
+        run: zizmor --offline --strict-collection --collect=workflows .
       - name: Dependencies with a known vulnerability
         run: osv-scanner scan -r .
       # npm ci checks each package against the hash in the lock file and runs no install script.

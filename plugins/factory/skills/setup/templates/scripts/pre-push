@@ -9,25 +9,29 @@ if [ "${1:-}" = --install ]; then
   fi
   if [ ! -e "$hook" ] && [ -z "$(git config core.hooksPath)" ] &&
     mkdir -p "$(dirname "$hook")" &&
-    printf '#!/bin/sh\n[ ! -x scripts/pre-push ] || exec scripts/pre-push\n' >"$hook" &&
+    printf '%s\n' '#!/bin/sh' '[ ! -x scripts/pre-push ] || exec scripts/pre-push "$@"' \
+      'echo "pre-push: no secret scan ran, because this folder has no scripts/pre-push." >&2' >"$hook" &&
     chmod +x "$hook"; then
     exit 0
   fi
-  echo "scripts/pre-push: this clone pushes without a secret scan. $hook belongs to another tool or cannot be written here. Run scripts/verify where it can write that file, or call scripts/pre-push from the hook that is there, with a copy of its standard input." >&2
+  echo "scripts/pre-push: this clone pushes without a secret scan. $hook belongs to another tool or cannot be written here. Run scripts/verify where it can write that file, or call scripts/pre-push from the hook that is there, with its arguments and a copy of its standard input." >&2
   exit 0
 fi
 
+# Git gives one line for each ref: its name here, its commit, its name there, the commit there. The first can hold spaces.
 commits=
-while read -r _ commit _; do
-  commits="$commits $commit"
+while read -r line; do
+  line="${line% * *}"
+  commits="$commits ${line##* }"
 done
 
-# The pre-commit framework gives its hooks an empty standard input.
-for commit in ${commits:-HEAD}; do
+# The pre-commit framework passes no input and names the commit and the remote in its environment.
+remote="${1:-${PRE_COMMIT_REMOTE_NAME:-}}"
+for commit in ${commits:-${PRE_COMMIT_TO_REF:-HEAD}}; do
   case "$commit" in
     *[!0]*)
       betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path - \
-        --log-opts="$commit --not --remotes" || {
+        --log-opts="$commit --not --remotes${remote:+=$remote}" || {
         echo "scripts/pre-push: nothing was pushed, because the secret scan did not pass. Take a secret out of the commit that added it. Deleting it in a later commit still publishes it." >&2
         exit 1
       }

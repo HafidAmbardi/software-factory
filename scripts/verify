@@ -8,14 +8,28 @@ quick() {
   python3 -m unittest discover -s tests
 }
 
+claude_command() {
+  if [ -n "${CLAUDE_BIN:-}" ]; then
+    printf '%s\n' "$CLAUDE_BIN"
+  # Claude Code sets CLAUDE_CODE_EXECPATH in the sessions it starts. The desktop app puts no claude command on PATH.
+  elif [ -n "${CLAUDE_CODE_EXECPATH:-}" ] && command -v "$CLAUDE_CODE_EXECPATH" >/dev/null 2>&1; then
+    printf '%s\n' "$CLAUDE_CODE_EXECPATH"
+  else
+    printf 'claude\n'
+  fi
+}
+
 validate_manifests() {
-  claude_bin="${CLAUDE_BIN:-claude}"
+  claude_bin="$(claude_command)"
   if ! command -v "$claude_bin" >/dev/null 2>&1; then
-    echo "scripts/verify: plugin validation skipped, no claude command found (set CLAUDE_BIN to its path)" >&2
-    return 0
+    echo "scripts/verify: the plugin manifests were not validated, because \"$claude_bin\" is not a command. Set CLAUDE_BIN to the path of Claude Code." >&2
+    return 1
   fi
   "$claude_bin" plugin validate . --strict
-  "$claude_bin" plugin validate plugins/factory --strict
+  for manifest in plugins/*/.claude-plugin/plugin.json; do
+    [ -f "$manifest" ] || continue
+    "$claude_bin" plugin validate "${manifest%/.claude-plugin/plugin.json}" --strict
+  done
 }
 
 full() {
@@ -25,9 +39,10 @@ full() {
 
 case "${1:-}" in
   --quick) quick ;;
+  --manifests) validate_manifests ;;
   "") full ;;
   *)
-    echo "usage: scripts/verify [--quick]" >&2
+    echo "usage: scripts/verify [--quick | --manifests]" >&2
     exit 2
     ;;
 esac

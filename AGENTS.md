@@ -10,7 +10,7 @@ A Claude Code plugin marketplace that holds one plugin, `factory`, and the recor
 | Quick check while working | `scripts/verify --quick` |
 | Run the tests only | `python3 -m unittest discover -s tests` |
 | Regenerate the generated docs | `python3 scripts/gen_docs.py` |
-| Validate the plugin manifests | `claude plugin validate . --strict` |
+| Validate the plugin manifests | `scripts/verify --manifests` |
 | Run the eval cases (uses plan usage) | `claude plugin eval plugins/factory --no-publish --max-cost-usd 5` |
 
 ## How work flows here

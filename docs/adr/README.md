@@ -22,6 +22,8 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0013](0013-data-safety-by-reach.md) | Protect data by what an agent can reach, not by what it is told | accepted |
 | [0014](0014-owner-requests-skip-the-loop.md) | An owner request skips the improvement loop, and the audit judges it afterwards | accepted |
 | [0015](0015-defect-fixes-write-no-experiment-record.md) | A defect fix writes no experiment record | accepted |
+| [0016](0016-budget-for-always-loaded-text.md) | Hold always-loaded text to a budget | accepted |
+| [0017](0017-scout-by-job-and-let-candidates-wait.md) | Scout for tools by job, and let candidates wait | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

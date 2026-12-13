@@ -25,7 +25,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 
-The factory repo adds `toolbox.json` (section 3), `.claude-plugin/marketplace.json` and `plugins/factory/`.
+The factory repo adds `toolbox.json` (section 3), `docs/factory/watchlist.md` and `docs/factory/evals/YYYY-MM-DD.json` (section 6), `.claude-plugin/marketplace.json` and `plugins/factory/`.
 
 ## 2. `.factory/config.json`
 
@@ -41,10 +41,12 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
   "pull_requests": { "fast_lane": true },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
   "trust_level": 0,
-  "routing": { "reminder": "prompt" },
+  "routing": { "reminder": "session" },
   "hooks": { "verify_on_stop": true, "verify_timeout_seconds": 120, "max_stop_blocks": 2, "guard_bash": true },
   "guard": { "allow": [] },
   "cadence": { "audit_days": 30, "improve_days": 14 },
+  "budget": { "session_start_characters": 5400, "description_characters": 350, "listed_skills": 5 },
+  "scout": { "enabled": true, "max_looked_at": 5, "max_proposals": 1, "min_age_days": 90, "recheck_days": 180 },
   "improve": { "max_changes_per_cycle": 1, "min_evidence": 2, "cooldown_days": 14, "pause_after_no_change_cycles": 3, "max_cost_usd": 5 },
   "alarms": { "min_prs": 10, "first_pass_ci_rate_min": 0.7, "revert_rate_max": 0.05, "relative_drop": 0.2 }
 }
@@ -59,13 +61,15 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
 | `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
-| `routing.reminder` | `prompt`: remind on every prompt. `session`: once per session. `off`: never. |
+| `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
 | `hooks.max_stop_blocks` | How many times in a row the Stop hook may keep the agent working before it lets it stop and tells you. 0 means it only tells you. |
 | `hooks.guard_bash` | Whether the destructive-command guard is on. |
 | `guard.allow` | Regular expressions. A shell command that matches one skips the guard. |
 | `cadence.audit_days`, `cadence.improve_days` | How old the newest audit or experiment record may get before the session-start note mentions it. |
+| `budget.*` | What the audit accepts as always-loaded text: characters at session start, characters of one skill description, skills one plugin offers to the model (decision 0016). The settings template leaves the block out, so the values above apply. |
+| `scout.*` | Limits for the audit's scouting step, which runs only in a repository that has a `toolbox.json` (decision 0017). Left out of the settings template. |
 | `improve.*` | Limits for one improvement cycle (see `docs/factory/experiments/README.md`). |
 | `alarms.*` | When a metrics snapshot raises a drift alarm. No alarm is raised below `min_prs` merged pull requests. |
 
@@ -122,7 +126,7 @@ Two modules beside the hook scripts hold what the hooks share, and the scripts i
 ### `on_prompt.py` (UserPromptSubmit)
 
 - Input fields used: `prompt`, `session_id`.
-- Routing note: when `routing.reminder` is `prompt` and the prompt, after leading whitespace, does not start with `/`, prints the note to stdout (plain text, at most 600 characters). The note states facts, not orders: that this repository uses the software-factory workflow, that a new request which will change files starts with the `factory:intake` skill, which picks a lane (fast, bug, full or queue) and says which, and that a question, a read-only request or a reply inside a task already under way needs no lane.
+- Routing note: when `routing.reminder` is `prompt` and the prompt, after leading whitespace, does not start with `/`, prints the note to stdout (plain text, at most 250 characters). The note states facts, not orders: that a new request which will change files starts with the `factory:intake` skill, which picks a lane (fast, bug, full or queue), and that a question, a read-only request or a reply inside a running task needs none.
 - Turn snapshot: when `hooks.verify_on_stop` is not false, the project is inside a git work tree, and the session's state has no `turn_start_fingerprint`, stores the current fingerprint there. The Stop hook compares against it to see whether the turn changed anything. A prompt that arrives while a turn is still open does not replace the snapshot.
 - The note is written and flushed before the snapshot is taken, so a slow repository cannot lose the note.
 - Always exits 0.
@@ -130,7 +134,7 @@ Two modules beside the hook scripts hold what the hooks share, and the scripts i
 ### `session_start.py` (SessionStart)
 
 - Input field used: `source`.
-- When `routing.reminder` is `session`, prints the routing note.
+- When `routing.reminder` is `session`, the default, prints the routing note, whatever the `source`. Claude Code starts this hook again after a resume, a clear and a compaction, so the note is back when the old one is gone.
 - When `source` is `startup` and something is overdue, prints one header line saying that what follows is a note to pass on to the user and not a task to start, then one line per overdue item: what it is, the date of the last one (or that none is recorded), and the command that runs one (`/factory:audit`, `/factory:improve`). Nothing is run.
   - audit: the newest file in `docs/factory/audits/` whose name starts with a `YYYY-MM-DD` date is older than `cadence.audit_days`, or no such file exists;
   - improve: the newest `opened:` date in the front matter of `docs/factory/experiments/NNNN-*.md` is older than `cadence.improve_days`, or no record with a valid date exists.
@@ -248,9 +252,27 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 - `dead_references`: a list of `{ "file", "line", "target" }`.
   - Relative Markdown links, inline or reference style, whose target does not exist. `http(s)` and other scheme links, `#anchors` and the anchor part of a link are ignored. Links inside fenced code blocks and inline code are not checked.
   - Mentions of `/factory:<skill>` for a skill that does not exist under `plugins/factory/skills/`. Mentions are checked everywhere, including inside code.
-  - Scans `*.md` outside `reports/` and `research_notes/` at the root, any `templates/` directory, `.git`, `node_modules`, virtual environments and caches.
+  - Scans `*.md` outside `reports/` and `research_notes/` at the root, `.claude/worktrees/`, any `templates/` directory, `.git`, `node_modules`, virtual environments and caches.
 - `config`: `present`, `errors` (unknown keys and wrong types, at the top level and one level down, such as `hooks.max_stop_blocks`; or one line when the file is not a JSON object).
 - `overdue`: `audit`, `improve` (booleans, by the cadence settings; true when there is no record, as in section 4).
+- `prompt_budget`: the text this repository and its plugins put in front of the agent whether or not it is needed, in characters.
+  - `instruction_characters`: `AGENTS.md` and `CLAUDE.md`, each with its `characters`. A line that only imports another file counts as 0.
+  - `listed`: for each plugin with a manifest, how many skills the model may start and the `characters` of their names, `description` and `when_to_use`. Skills that only the user may start are left out, as Claude Code leaves them out.
+  - `hook_notes`: for each plugin with a `ROUTING_NOTE`, its length under `per_prompt_characters` or `session_start_characters`, by `routing.reminder`. Both are 0 without a config file, because the hooks then print nothing.
+  - `session_start_characters` and `per_prompt_characters`: the sums.
+  - `similar_descriptions`: pairs of model-started skills whose descriptions share at least half of their words, with the `overlap`.
+  - `limits`: the `budget` settings in force. `over`: one sentence for each limit that is passed, and one when anything is added to every prompt.
+  - Not counted: upstream plugins, other people's settings and Claude Code's own text. `/context` and `/skill-doctor` show those in a live session.
+- `evals`: what was measured.
+  - `cases` (a count) and `by_skill`. A case covers a skill when its folder has the skill's name or starts with it and a hyphen, or when the skill is in the case's `tags`.
+  - `results`: the newest `docs/factory/evals/YYYY-MM-DD*` file: `file`, `date`, `age_days`, `cases_passed`, `cases_total`, `mean_delta`, `claude_version`, `partial` and `cases`. Null when there is none.
+  - `skills_without_case`, and `unmeasured`: a skill with its `reason`, which is `no eval case`, `no recorded result`, `not in the last recorded result` or `changed after the last recorded result`.
+  - `no_gain`: skills whose every case in the newest result has a `delta` of zero or less.
+- `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit.
+
+### `skills/audit/scripts/scout_facts.py`
+
+__SCOUT__
 
 ### `skills/improve/scripts/collect_metrics.py`
 
@@ -285,7 +307,7 @@ Shared facts come from running `plugins/factory/skills/audit/scripts/audit_facts
 
 Its own checks:
 
-- Every `*.json` file parses, outside `.git`, `node_modules`, `reports`, `research_notes` and any `results` folder under an `evals` folder.
+- Every `*.json` file parses, outside `.git`, `node_modules`, `reports`, `research_notes`, `.claude/worktrees` and any `results` folder under an `evals` folder.
 - `.claude-plugin/marketplace.json` has `name`, `owner.name` and a `plugins` list. Each plugin has `name` and `source`. A string source starts with `./`, exists, and holds `.claude-plugin/plugin.json`. An object source has a `source` kind, a `repo` or `url`, and a `sha` of 40 lowercase hex characters.
 - Each `plugins/*/.claude-plugin/plugin.json` has a kebab-case `name`, a `version` of the form N.N.N and a non-empty `description`.
 - Each `SKILL.md` under `plugins/*/skills/`, outside any `templates/` folder, has front matter with `name` and `description`, and the name equals its folder name.
@@ -347,6 +369,10 @@ touches: plugins/factory/skills/intake/SKILL.md
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
+
+**Watchlist**, `docs/factory/watchlist.md` (factory repo only): three headings, `## Watching`, `## Rejected` and `## Closed`, each a list of lines in the form `- YYYY-MM-DD | candidate | job | verdict | look again | why`. The verdict is `watch` or `proposed` under Watching, `rejected` under Rejected and `adopted` under Closed. Look again is `never`, a date, or a date followed by `, or when <condition>`. `plugins/factory/skills/audit/scout.md` says who writes a line and when.
+
+**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names and numbers only.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 

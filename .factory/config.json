@@ -33,6 +33,8 @@
   },
   "guard": { "allow": [] },
   "cadence": { "audit_days": 30, "improve_days": 14 },
+  "budget": { "session_start_characters": 5400, "description_characters": 350, "listed_skills": 5 },
+  "scout": { "enabled": true, "max_looked_at": 5, "max_proposals": 1, "min_age_days": 90, "recheck_days": 180 },
   "improve": {
     "max_changes_per_cycle": 1,
     "min_evidence": 2,

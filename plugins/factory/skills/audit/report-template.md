@@ -19,6 +19,19 @@ One paragraph: the state of the setup, and the one thing that most needs attenti
 
 Claude Code versions covered, and the entries that mattered. One line each.
 
+## Prompt text and measured skills
+
+| Measure | Now | Limit or last audit |
+|---|---|---|
+| Characters at session start | | |
+| Characters added to every prompt | | 0 |
+| Skills measured, of all skills | | |
+| Date of the last recorded eval run | | |
+
+## Scouting
+
+Candidates looked at, one line each with the verdict and the deciding fact, and how many were skipped. Write "nothing to look at" when that is so.
+
 ## Upstream status
 
 | Upstream | Pinned | Head | Commits behind | Proposal |

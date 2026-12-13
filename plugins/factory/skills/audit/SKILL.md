@@ -5,7 +5,7 @@ description: Audit the factory setup for stale, obsolete and redundant parts. Co
 
 # Audit
 
-An audit reports and proposes. It changes nothing except the report file it writes.
+An audit reports and proposes. It writes two things: its report, and the lines its scouting step keeps in `docs/factory/watchlist.md`. It changes nothing else.
 
 ## 1. Gather facts
 
@@ -23,21 +23,33 @@ For each entry in `upstreams` with `behind` above zero, read the diff of the fil
 
 A `pin_mismatch` is always a finding.
 
-## 4. Redundancy
+## 4. Redundancy and benefit
 
 Report each of these as a finding:
 - a job with two owners (`jobs.duplicates`);
 - a custom skill or hook whose job a built-in or an upstream skill now covers;
-- a skill with no eval case, or whose last eval run showed no gain over running without it;
+- a skill whose recorded eval run shows no gain over running without it (`evals.no_gain`), with the verdict `remove` or `replace`;
 - a skill that `/skill-doctor` shows as never used, when that report is available.
 
-## 5. Staleness
+Put every skill in `evals.unmeasured` into one finding, each with its reason. Only the user can run the evals, so give them the command. In the factory repo it is `scripts/run_evals.py`.
+
+## 5. Prompt text
+
+`prompt_budget` counts the characters this setup puts in front of the agent whether or not they are needed. Report every sentence in `over`, and every pair in `similar_descriptions`, because skills that read alike get mixed up. Propose the first of these that works: delete it, move it to a file read on demand, let only the user start the skill, shorten it.
+
+## 6. Staleness and quiet changes
 
 Report dead references, instruction files over budget, descriptions over the limit, configuration errors, and anything `overdue`.
 
+`handled_by_pull_request.areas` counts the fixes since the last audit that went in without an experiment record. Read what those pull requests changed. A fix that changed what a part is meant to do is a high-risk finding. An area with two or more fixes is a finding too: say whether they share a cause.
+
 Then check that the metrics can still read Claude Code's transcripts, whose format is not a documented interface. Run `python3 "${CLAUDE_SKILL_DIR}/../improve/scripts/collect_metrics.py" --repo-dir . --no-network --no-write`. A `sessions` block that is null, or that counts no prompts or no tokens for a window in which the repository was worked on, is a high-risk finding: the numbers the improvement loop compares would be wrong.
 
-## 6. Write the report
+## 7. Scout
+
+Skip this step when the repository has no `toolbox.json` or `scout.enabled` is false. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/scout_facts.py" --repo .` and read the JSON. When `to_look_at` is empty and no owner has a doubt, write "nothing to look at" in the report and go on. Otherwise read [scout.md](scout.md) and follow it.
+
+## 8. Write the report
 
 Copy [report-template.md](report-template.md) to `docs/factory/audits/<today>.md` and fill it in. Rank findings by risk, then by effort saved. At most ten findings; say how many were left out.
 
@@ -45,6 +57,6 @@ Each finding gets one verdict: `keep`, `update`, `replace`, `remove`, `bump`, `h
 
 "No findings" is a valid audit. Say so plainly and still write the report, because the next audit reads its front matter.
 
-## 7. Hand over
+## 9. Hand over
 
 Tell the user the three findings that matter most and where the report is. Apply nothing. A finding becomes a change only through `/factory:improve` or the user's own request.

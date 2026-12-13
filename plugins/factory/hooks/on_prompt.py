@@ -6,7 +6,7 @@ root is `CLAUDE_PROJECT_DIR`, else the input's `cwd`. Without
 `.factory/config.json` at the project root it does nothing.
 
 Routing note: when `routing.reminder` is `prompt` and the prompt, after leading
-whitespace, does not start with `/`, prints the note (plain text, at most 600
+whitespace, does not start with `/`, prints the note (plain text, at most 250
 characters) to stdout and flushes it.
 
 Turn snapshot, taken after the note: when `hooks.verify_on_stop` is not false,

@@ -82,6 +82,14 @@ _Avoid_: issue, lesson, learning
 A periodic check of the **Factory** against new Claude Code releases and new **Upstream** versions. It reports and proposes; it changes nothing.
 _Avoid_: health check, review
 
+**Scouting**:
+The step of an **Audit** that looks for a better owner for a **Job**. It starts from the **Watchlist** and from a few quiet sources, never from what is popular.
+_Avoid_: tool discovery, research sweep
+
+**Watchlist**:
+One line for every tool that was looked at for a **Job**, with the verdict, the reason and the date to look again.
+_Avoid_: backlog, wishlist, radar
+
 **Improvement cycle**:
 One run of the loop that tests at most one change to the **Factory** against evidence. Its default verdict is no change.
 _Avoid_: optimisation run, self-improvement pass

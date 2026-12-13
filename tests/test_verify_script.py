@@ -135,6 +135,13 @@ class ManifestStepTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("Set CLAUDE_BIN", result.stderr)
 
+    def test_fails_when_the_claude_on_path_cannot_run(self) -> None:
+        on_path = self.path_without_claude / "claude"
+        on_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        result = self.run_manifests({})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Set CLAUDE_BIN", result.stderr)
+
     def test_fails_when_the_marketplace_is_invalid(self) -> None:
         claude = self.fake_claude("claude-a", exit_code=1)
         result = self.run_manifests({"CLAUDE_BIN": str(claude)})

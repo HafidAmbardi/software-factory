@@ -161,7 +161,7 @@ LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
 RATE_LIMIT_STATUSES = (403, 429)
-FAILING_RESULTS = ("failure", "timed_out", "startup_failure", "error")
+FAILED_BUCKETS = ("fail", "cancel")
 REVIEW_VERDICTS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 GITLAB_PIPELINE_STATES = {"failed": "failing", "success": "passing"}
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
@@ -465,29 +465,18 @@ class Api:
         self.program = program
         self.hostname = hostname
 
-    def call(
-        self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None, accept: str = ""
-    ) -> List[Any]:
-        command = [self.program, "api", "--hostname", self.hostname]
-        if paginate:
-            command.append("--paginate")
-        if accept:
-            command += ["--header", "Accept: %s" % accept]
-        if method != "GET":
-            command += ["--method", method]
-        command.append(path)
-        if payload is not None:
-            command += ["--input", "-"]
-        call = "%s %s" % (method, path)
+    def run(
+        self, arguments: List[str], call: str, payload: Optional[Dict[str, Any]] = None, timeout: int = API_TIMEOUT_SECONDS
+    ) -> subprocess.CompletedProcess:
         try:
-            completed = subprocess.run(
-                command,
+            return subprocess.run(
+                [self.program, *arguments],
                 input=None if payload is None else json.dumps(payload),
                 stdin=subprocess.DEVNULL if payload is None else None,
                 capture_output=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=PAGED_TIMEOUT_SECONDS if paginate else API_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
         except FileNotFoundError as exc:
             raise SweepError("%s is not installed" % self.program) from exc
@@ -495,6 +484,22 @@ class Api:
             raise ApiFailure(call) from exc
         except OSError as exc:
             raise SweepError("%s could not be started" % self.program) from exc
+
+    def call(
+        self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None, accept: str = ""
+    ) -> List[Any]:
+        arguments = ["api", "--hostname", self.hostname]
+        if paginate:
+            arguments.append("--paginate")
+        if accept:
+            arguments += ["--header", "Accept: %s" % accept]
+        if method != "GET":
+            arguments += ["--method", method]
+        arguments.append(path)
+        if payload is not None:
+            arguments += ["--input", "-"]
+        call = "%s %s" % (method, path)
+        completed = self.run(arguments, call, payload, PAGED_TIMEOUT_SECONDS if paginate else API_TIMEOUT_SECONDS)
         if completed.returncode != 0:
             # gh and glab report a failed request only on stderr, as "<program>: <message> (HTTP <status>)".
             status = HTTP_STATUS.search(completed.stderr)
@@ -508,14 +513,13 @@ class Api:
         documents = self.call("GET", path, accept=accept)
         return documents[0] if documents else None
 
-    def rows(self, path: str, key: Optional[str] = None) -> List[Dict[str, Any]]:
+    def rows(self, path: str) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
         # With --paginate, gh and glab write one JSON document per page, back to back.
         for page in self.call("GET", path, paginate=True):
-            listed = dig(page, key) if key else page
-            if not isinstance(listed, list):
+            if not isinstance(page, list):
                 raise unexpected("GET %s" % path)
-            rows.extend(row for row in listed if isinstance(row, dict))
+            rows.extend(row for row in page if isinstance(row, dict))
         return rows
 
     def send(self, method: str, path: str, payload: Optional[Dict[str, Any]] = None) -> Any:
@@ -762,18 +766,20 @@ class GitHub(Tracker):
         return paths
 
     def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
-        commit = "%s/commits/%s" % (self.base, pull.head_sha)
-        results = [
-            (text_of(run.get("name")), run.get("conclusion") if run.get("status") == "completed" else "pending")
-            for run in self.api.rows(commit + "/check-runs", "check_runs")
-        ]
-        results += [(text_of(row.get("context")), row.get("state")) for row in self.api.rows(commit + "/status", "statuses")]
-        failed = {name for name, result in results if result in FAILING_RESULTS}
+        call = "gh pr checks %d" % entry.number
+        arguments = ["pr", "checks", str(entry.number), "--repo", "%s/%s" % (self.host, self.repo), "--json", "bucket"]
+        completed = self.api.run(arguments, call)
+        # Versions of gh differ in the exit status for failed checks. Without any check they print only this message.
+        if not completed.stdout.strip() and "no checks reported" in completed.stderr:
+            return "none", 0
+        try:
+            buckets = [dig(row, "bucket") for row in json.loads(completed.stdout)]
+        except (TypeError, ValueError) as exc:
+            raise ApiFailure(call) from exc
+        failed = sum(buckets.count(bucket) for bucket in FAILED_BUCKETS)
         if failed:
-            return "failing", len(failed)
-        if any(result == "pending" for _, result in results):
-            return "pending", 0
-        return ("passing" if results else "none"), 0
+            return "failing", failed
+        return ("passing" if buckets and set(buckets) <= {"pass", "skipping"} else "pending"), 0
 
     def feedback(self, entry: Entry, pull: Pull) -> Optional[Tuple[int, int]]:
         path = "%s/commits/%s" % (self.base, pull.head_sha)

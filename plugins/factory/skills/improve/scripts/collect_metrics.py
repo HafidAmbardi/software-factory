@@ -140,11 +140,8 @@ def is_agent_pr(pr: Dict[str, Any]) -> bool:
     for commit in commits:
         if not isinstance(commit, dict):
             continue
-        message = "\n".join(
-            part for part in (commit.get("messageHeadline"), commit.get("messageBody"))
-            if isinstance(part, str)
-        )
-        if CO_AUTHOR_CLAUDE.search(message):
+        message = commit.get("message")
+        if isinstance(message, str) and CO_AUTHOR_CLAUDE.search(message):
             return True
     return False
 
@@ -464,6 +461,17 @@ def git_origin_slug(repo: Path) -> Optional[str]:
     return "%s/%s" % (match.group(1), match.group(2))
 
 
+def commits_of(answer: Any) -> List[Dict[str, str]]:
+    commits: List[Dict[str, str]] = []
+    for row in answer if isinstance(answer, list) else []:
+        sha = row.get("sha") if isinstance(row, dict) else None
+        detail = row.get("commit") if isinstance(row, dict) else None
+        message = detail.get("message") if isinstance(detail, dict) else None
+        if isinstance(sha, str) and sha:
+            commits.append({"oid": sha, "message": message if isinstance(message, str) else ""})
+    return commits
+
+
 def fetch_pull_requests(
     slug: str, now: dt.datetime, days: int, gh: Callable[[List[str]], Any]
 ) -> Tuple[Optional[Dict[str, Any]], List[str]]:
@@ -473,7 +481,7 @@ def fetch_pull_requests(
         prs = gh([
             "pr", "list", "--repo", slug, "--state", "merged",
             "--limit", str(PR_LIST_LIMIT), "--search", "merged:>=%s" % since,
-            "--json", "number,title,body,createdAt,mergedAt,headRefName,additions,deletions,labels,commits",
+            "--json", "number,title,body,createdAt,mergedAt,headRefName,additions,deletions,labels",
         ])
     except _GhError as exc:
         return None, ["Pull request data unavailable: %s." % exc]
@@ -486,27 +494,26 @@ def fetch_pull_requests(
     looked_up = 0
     for pr in prs:
         if looked_up >= CHECK_LOOKUP_LIMIT:
-            notes.append("Check runs were read for the first %d pull requests only." % CHECK_LOOKUP_LIMIT)
+            notes.append("Commits and check runs were read for the first %d pull requests only." % CHECK_LOOKUP_LIMIT)
             break
-        if not isinstance(pr, dict):
-            continue
-        commits = pr.get("commits")
-        if not isinstance(commits, list) or not commits or not isinstance(commits[0], dict):
-            continue
-        sha = commits[0].get("oid")
-        if not isinstance(sha, str) or not sha:
+        if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
             continue
         looked_up += 1
         try:
-            data = gh(["api", "repos/%s/commits/%s/check-runs?per_page=100" % (slug, sha)])
+            pr["commits"] = commits_of(gh(["api", "repos/%s/pulls/%d/commits?per_page=100" % (slug, pr["number"])]))
+            if not pr["commits"]:
+                continue
+            data = gh(["api", "repos/%s/commits/%s/check-runs?per_page=100" % (slug, pr["commits"][0]["oid"])])
         except _GhError:
             failures += 1
             continue
         runs = data.get("check_runs") if isinstance(data, dict) else None
         if isinstance(runs, list):
-            conclusions[pr.get("number")] = [r.get("conclusion") for r in runs if isinstance(r, dict)]
+            conclusions[pr["number"]] = [r.get("conclusion") for r in runs if isinstance(r, dict)]
     if failures:
-        notes.append("Check runs could not be read for %d pull requests; they are left out of the rate." % failures)
+        notes.append(
+            "Commits or check runs could not be read for %d pull requests; they are left out of the rate." % failures
+        )
     return summarize_pull_requests(prs, conclusions, now, days), notes
 
 

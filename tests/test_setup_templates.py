@@ -1,0 +1,238 @@
+"""Tests for the files that setup copies into a product repo."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import List, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "plugins" / "factory" / "skills" / "setup" / "templates"
+DASH = "/bin/dash"
+GIT = shutil.which("git") or "git"
+SECRET = "api_key = live-1234\n"
+NOT_CONFIGURED = "no quick checks are configured yet"
+NO_SCAN = "pushes without a secret scan"
+
+# Reads commits only, takes the range from --log-opts and exits with 1 on a hit, as Betterleaks 1.10.1 does.
+FAKE_BETTERLEAKS = r"""#!/bin/sh
+range="--full-history --all"
+for argument in "$@"; do
+  case "$argument" in --log-opts=*) range="${argument#--log-opts=}" ;; esac
+done
+cat >/dev/null
+if git log -p -U0 $range | grep -q "^+.*api_key"; then
+  echo '[{"Fingerprint": "app.py:generic-api-key:1"}]'
+  exit 1
+fi
+echo '[]'
+"""
+
+
+def write_executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def run_in(directory: Path, command: List[str], path: str = "/usr/bin:/bin") -> "subprocess.CompletedProcess[str]":
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update({
+        "PATH": path,
+        "HOME": tempfile.gettempdir(),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    })
+    return subprocess.run(
+        command, cwd=str(directory), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        universal_newlines=True, timeout=60,
+    )
+
+
+def build_remote_and_clone(base: Path, shell: str) -> None:
+    def git(directory: Path, *arguments: str) -> None:
+        run_in(directory, [GIT, *arguments]).check_returncode()
+
+    clone = base / "clone"
+    git(base, "init", "-q", "--bare", "-b", "main", "remote.git")
+    git(base, "init", "-q", "-b", "main", "clone")
+    git(clone, "remote", "add", "origin", "../remote.git")
+    (clone / "app.py").write_text("before setup\n", encoding="utf-8")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-q", "-m", "Before setup")
+    git(clone, "branch", "before-setup")
+    for name in ("verify", "pre-push"):
+        text = (TEMPLATES / "scripts" / name).read_text(encoding="utf-8")
+        write_executable(clone / "scripts" / name, text.replace("#!/bin/sh", "#!" + shell, 1))
+    git(clone, "add", "-A")
+    git(clone, "commit", "-q", "-m", "After setup")
+    git(clone, "push", "-q", "origin", "main", "before-setup")
+
+
+class PushScanTest(unittest.TestCase):
+    shell = "/bin/sh"
+    seed: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.seed = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.seed, ignore_errors=True)
+        build_remote_and_clone(cls.seed, cls.shell)
+
+    def setUp(self) -> None:
+        scratch = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        self.base = scratch / "base"
+        shutil.copytree(self.seed, self.base)
+        self.clone = self.base / "clone"
+        write_executable(self.base / "bin" / "betterleaks", FAKE_BETTERLEAKS)
+        self.path = "%s:/usr/bin:/bin" % (self.base / "bin")
+        self.no_tools = self.base / "no-tools"
+        self.no_tools.mkdir()
+
+    def git(self, directory: Path, *arguments: str) -> str:
+        result = run_in(directory, [GIT, *arguments], self.path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def commit(self, directory: Path, name: str, text: str) -> None:
+        (directory / name).write_text(text, encoding="utf-8")
+        self.git(directory, "add", "-A")
+        self.git(directory, "commit", "-q", "-m", "Change " + name)
+
+    def verify(self, directory: Path) -> str:
+        result = run_in(directory, ["scripts/verify", "--quick"], self.path)
+        self.assertIn(NOT_CONFIGURED, result.stderr)
+        return result.stderr
+
+    def push(self, directory: Path, *arguments: str, path: Optional[str] = None) -> "subprocess.CompletedProcess[str]":
+        return run_in(directory, [GIT, "push", "origin", *arguments], path or self.path)
+
+    def remote_branches(self) -> List[str]:
+        return self.git(self.base / "remote.git", "for-each-ref", "--format=%(refname:short)").splitlines()
+
+    def assert_stopped(self, directory: Path, branch: str) -> None:
+        result = self.push(directory, branch)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nothing was pushed", result.stderr)
+        self.assertNotIn(branch, self.remote_branches())
+
+    def start_branch(self, directory: Path, branch: str) -> None:
+        self.git(directory, "checkout", "-q", "-b", branch, "origin/main")
+
+    def test_a_commit_that_holds_a_secret_is_not_pushed(self) -> None:
+        self.assertNotIn(NO_SCAN, self.verify(self.clone))
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", SECRET)
+        self.assert_stopped(self.clone, "leak")
+
+    def test_a_clean_commit_is_pushed(self) -> None:
+        self.verify(self.clone)
+        self.start_branch(self.clone, "clean")
+        self.commit(self.clone, "app.py", "print()\n")
+        result = self.push(self.clone, "clean")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("clean", self.remote_branches())
+
+    def test_deleting_the_secret_in_a_later_commit_is_not_enough(self) -> None:
+        self.verify(self.clone)
+        self.start_branch(self.clone, "leak")
+        self.commit(self.clone, "app.py", SECRET)
+        self.commit(self.clone, "app.py", "print()\n")
+        self.assert_stopped(self.clone, "leak")
+
+    def test_a_commit_that_the_remote_already_has_is_not_scanned_again(self) -> None:
+        self.start_branch(self.clone, "old-leak")
+        self.commit(self.clone, "app.py", SECRET)
+        self.git(self.clone, "push", "-q", "origin", "old-leak")
+        self.verify(self.clone)
+        self.commit(self.clone, "README.md", "print()\n")
+        result = self.push(self.clone, "old-leak")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_branch_of_one_push_is_scanned(self) -> None:
+        self.verify(self.clone)
+        self.start_branch(self.clone, "a-clean")
+        self.commit(self.clone, "app.py", "print()\n")
+        self.start_branch(self.clone, "b-leak")
+        self.commit(self.clone, "app.py", SECRET)
+        result = self.push(self.clone, "a-clean", "b-leak")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.remote_branches(), ["before-setup", "main"])
+
+    def test_a_missing_scanner_stops_a_push_but_not_a_deletion(self) -> None:
+        self.verify(self.clone)
+        deletion = self.push(self.clone, "--delete", "before-setup", path=str(self.no_tools))
+        self.assertEqual(deletion.returncode, 0, deletion.stderr)
+        self.start_branch(self.clone, "unscanned")
+        self.commit(self.clone, "app.py", "print()\n")
+        self.assertNotEqual(self.push(self.clone, "unscanned", path=str(self.no_tools)).returncode, 0)
+        self.assertEqual(self.remote_branches(), ["main"])
+
+    def test_one_verify_run_in_a_worktree_covers_every_worktree(self) -> None:
+        self.git(self.clone, "worktree", "add", "-q", "-b", "in-worktree", "../worktree", "origin/main")
+        worktree = self.base / "worktree"
+        self.assertNotIn(NO_SCAN, self.verify(worktree))
+        self.start_branch(self.clone, "in-clone")
+        for directory, branch in ((worktree, "in-worktree"), (self.clone, "in-clone")):
+            self.commit(directory, "app.py", SECRET)
+            self.assert_stopped(directory, branch)
+
+    def test_a_fresh_clone_is_covered_once_verify_has_run(self) -> None:
+        self.git(self.base, "clone", "-q", "remote.git", "fresh")
+        fresh = self.base / "fresh"
+        self.verify(fresh)
+        self.start_branch(fresh, "leak")
+        self.commit(fresh, "app.py", SECRET)
+        self.assert_stopped(fresh, "leak")
+
+    def test_a_branch_from_before_setup_can_still_be_pushed(self) -> None:
+        self.verify(self.clone)
+        self.git(self.clone, "checkout", "-q", "before-setup")
+        self.commit(self.clone, "app.py", "print()\n")
+        result = self.push(self.clone, "before-setup")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_hook_that_is_already_there_is_kept_and_reported(self) -> None:
+        hook = self.clone / ".git" / "hooks" / "pre-push"
+        write_executable(hook, "#!/bin/sh\nexit 0\n")
+        self.assertIn(NO_SCAN, self.verify(self.clone))
+        self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
+        write_executable(hook, '#!/bin/sh\nexec scripts/pre-push "$@"\n')
+        self.assertNotIn(NO_SCAN, self.verify(self.clone))
+
+    def test_a_shared_hooks_folder_gets_no_file_and_is_reported(self) -> None:
+        shared = self.base / "company-hooks"
+        shared.mkdir()
+        self.git(self.clone, "config", "core.hooksPath", str(shared))
+        self.assertIn(NO_SCAN, self.verify(self.clone))
+        self.assertEqual(list(shared.iterdir()), [])
+
+    def test_a_hooks_folder_that_cannot_be_written_is_reported(self) -> None:
+        hooks = self.clone / ".git" / "hooks"
+        hooks.chmod(0o555)
+        self.addCleanup(hooks.chmod, 0o755)
+        if os.access(hooks, os.W_OK):
+            self.skipTest("this user can write to a read-only folder")
+        self.assertIn(NO_SCAN, self.verify(self.clone))
+
+    def test_verify_runs_outside_a_repository(self) -> None:
+        shutil.copytree(self.clone / "scripts", self.base / "export" / "scripts")
+        self.assertNotIn(NO_SCAN, self.verify(self.base / "export"))
+
+
+@unittest.skipUnless(os.access(DASH, os.X_OK), "dash is not installed")
+class PushScanUnderDashTest(PushScanTest):
+    shell = DASH
+
+
+if __name__ == "__main__":
+    unittest.main()

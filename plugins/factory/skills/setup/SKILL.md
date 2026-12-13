@@ -47,7 +47,7 @@ Read only the playbooks that match the detection.
 | Always | [playbooks/scheduling.md](playbooks/scheduling.md) | how audits, improvement cycles and the queue run on a schedule |
 | Docs or tickets that live outside the repository | [playbooks/connectors.md](playbooks/connectors.md) | which connectors to use and how their content reaches the repository |
 
-For any other language, fill `scripts/verify` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet.
+For any other language, fill `scripts/verify` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet. [Security checks](playbooks/git-github.md#security-checks) apply there too.
 
 Then replace every `<angle-bracket placeholder>` in `AGENTS.md`, `CODING_STANDARDS.md` and `docs/architecture.md` with facts from this repository. `AGENTS.md` stays under 150 lines.
 

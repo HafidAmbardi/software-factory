@@ -32,7 +32,7 @@ full() {
 
 Where `package.json` already has `typecheck`, `lint` and `test` scripts, call those instead.
 
-[Security checks](git-github.md#security-checks) covers the secret scan in the two `betterleaks` lines and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
+[Security checks](git-github.md#security-checks) covers the two `betterleaks` lines, the scan before each push and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
 Put the folder the build writes in place of `dist`. A key in an untracked `.env` file that a public prefix such as `VITE_` copies into the bundle is never in git, so only the second scan sees it, and only on a machine that builds with the real values. `test -d` is there because Betterleaks passes a folder that does not exist. Confirm `betterleaks dir` with `betterleaks --help` before committing that line.
 

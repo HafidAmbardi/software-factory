@@ -29,7 +29,7 @@ full() {
 
 Swap `mypy .` for `pyright` if that is what the repository uses. Use the repository's runner (`uv run`, `poetry run`) in front of each command when it has one.
 
-[Security checks](git-github.md#security-checks) covers the secret scan in the last line and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
+[Security checks](git-github.md#security-checks) covers the secret scan in the last line, the one before each push and the dependency audit in CI. Read that section even when the repository has no GitHub remote.
 
 ## Lint rules that carry the coding standards
 

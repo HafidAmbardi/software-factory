@@ -22,7 +22,9 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -139,6 +141,13 @@ def read_text(path: Path) -> Optional[str]:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+
+
+def read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
 
 
 def read_json(path: Path) -> Tuple[Any, Optional[str]]:
@@ -512,6 +521,17 @@ def has_evals(plugin: Optional[Path], skill_name: str) -> bool:
     )
 
 
+def folder_hash(folder: Path) -> str:
+    combined = hashlib.sha256()
+    for path in sorted(folder.rglob("*"), key=lambda path: path.as_posix()):
+        relative = path.relative_to(folder)
+        cached = path.suffix == ".pyc" or not SKIP_DIRS.isdisjoint(relative.parts)
+        if path.is_file() and not cached and not path.name.startswith("."):
+            content = hashlib.sha256(read_bytes(path)).hexdigest()
+            combined.update(os.fsencode(relative.as_posix()) + b"\0" + content.encode("ascii") + b"\n")
+    return combined.hexdigest()
+
+
 def skill_records(repo: Path) -> List[Dict[str, Any]]:
     records: List[Dict[str, Any]] = []
     for path, plugin in skill_files(repo):
@@ -524,6 +544,7 @@ def skill_records(repo: Path) -> List[Dict[str, Any]]:
             "when_to_use": fields.get("when_to_use", ""),
             "body_lines": len(body),
             "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
+            "hash": folder_hash(path.parent),
         })
     return records
 
@@ -537,6 +558,7 @@ def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any
             "body_lines": record["body_lines"],
             "model_invocable": record["model_invocable"],
             "has_evals": has_evals(record["plugin"], record["name"]),
+            "hash": record["hash"],
         }
         for record in records
     ]

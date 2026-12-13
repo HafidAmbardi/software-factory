@@ -1108,6 +1108,7 @@ class IssueRowsTest(unittest.TestCase):
             "## Agent Brief\n\nDo this.": True,
             "Sorted.\r\n\r\n### Agent brief (second plan)\r\nDo this.": True,
             "Agent brief: in `docs/a.md`, do this.": True,
+            "Agent brief (the install section): do this.": True,
             "> *Written by an agent.*\n\n**Agent brief:** do this.": True,
             "The agent brief: it is still missing.": False,
             "Agent brief needed, please.": False,

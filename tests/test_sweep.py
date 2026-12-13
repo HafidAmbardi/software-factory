@@ -17,7 +17,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 from urllib.parse import quote
 
-SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "intake" / "scripts" / "sweep.py"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "plugins" / "factory" / "skills" / "intake" / "scripts" / "sweep.py"
 NOW = dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.timezone.utc)
 NOW_TEXT = "2026-12-14T12:00:00Z"
 REAL_GIT = shutil.which("git") or "git"
@@ -156,6 +157,12 @@ def check(name: str, conclusion: Optional[str] = "success", status: str = "compl
 
 def marker(looks: int, last_comment: Optional[int] = None) -> str:
     return '<!-- factory-sweep v1 {"looks":%d,"last_comment":%s} -->' % (looks, json.dumps(last_comment))
+
+
+def documented_settings() -> Dict[str, Any]:
+    reference = (REPO_ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
+    section = reference.split("## 2. `.factory/config.json`", 1)[1]
+    return json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
 
 
 def item_of(plan: Dict[str, Any], number: int) -> Dict[str, Any]:
@@ -351,6 +358,7 @@ class GitHubWorld(World):
             },
             "base": {"ref": base_branch, "repo": {"full_name": "octo/widgets", "default_branch": "main"}},
         })
+        self.files(number)
         return number
 
     def events(self, number: int, *events: Dict[str, Any]) -> None:
@@ -681,6 +689,26 @@ class SettingsTest(unittest.TestCase):
                 plan = world.plan()
                 self.assertEqual(plan["writes"], "none")
                 self.assertEqual(len(plan["notes"]), 1)
+
+    def test_risk_paths_take_the_documented_default(self) -> None:
+        globs = documented_settings()["risk_paths"]
+        for name, text in (
+            ("no file", None),
+            ("no key", json.dumps({"version": 1})),
+            ("wrong type", json.dumps({"risk_paths": "docs/**"})),
+            ("not JSON", "{not json"),
+        ):
+            with self.subTest(config=name):
+                world = GitHubWorld(self)
+                if text is not None:
+                    world.config_text(text)
+                for number, glob in enumerate(globs, start=1):
+                    world.files(world.pull(number), glob.replace("**", "some/folder"))
+                    world.checks(number)
+                world.files(world.pull(len(globs) + 1), "docs/guide.md")
+                world.checks(len(globs) + 1)
+                self.assertEqual([item["row"] for item in world.plan()["items"]],
+                                 ["pr-risk-unlabelled"] * len(globs) + ["pr-owner"])
 
 
 class TrustTest(unittest.TestCase):
@@ -1117,8 +1145,9 @@ class PullRowsTest(unittest.TestCase):
         world.route("GET", "repos/octo/widgets/pulls/9/files", pages=[[{"filename": "README.md"}], [{"filename": "infra/main.tf"}]])
         self.assertEqual(world.item(9)["row"], "pr-risk-unlabelled")
 
-    def test_files_are_not_read_without_risk_paths(self) -> None:
+    def test_files_are_not_read_when_the_list_of_risk_paths_is_empty(self) -> None:
         world = GitHubWorld(self)
+        world.settings(risk_paths=[])
         world.checks(world.pull(9), check("build"))
         item = world.item(9)
         self.assertEqual((item["row"], item["flags"]), ("pr-owner", []))
@@ -2159,6 +2188,7 @@ class GitLabTest(unittest.TestCase):
 
     def test_merge_request_is_not_said_to_wait_only_for_its_merge(self) -> None:
         world = GitLabWorld(self)
+        world.settings(risk_paths=[])
         world.merge_request(21, labels=["agent"], pipeline="success")
         item = world.item(21)
         self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-agent", "none", "passing"))

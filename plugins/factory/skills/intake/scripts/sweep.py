@@ -7,6 +7,7 @@ Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
+Every command also takes --host github|gitlab.
 
 The script decides from fields alone what to do with each open issue and pull
 request, so that a model reads its output and never the tracker. Text written
@@ -22,14 +23,16 @@ below do not excuse). --now exists for tests; the default is the current time.
 Host: the origin remote, as https://host/owner/name(.git),
 git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is
 read with `gh api`. A host whose name contains "gitlab" is read with
-`glab api`. sweep.host (auto, github, gitlab) overrides the name.
+`glab api`. --host github or --host gitlab says it for any other name.
 
-Settings, from .factory/config.json: sweep.writes (none, labels or judged;
-default none), sweep.max_items (10), sweep.stale_days (14),
-sweep.trusted_logins ([]), sweep.host (auto) and risk_paths (the globs in
-docs/reference.md, section 2). In a glob, ** spans any number of path
-segments and * stays inside one. A value that is not valid takes the default
-and adds a line to the plan's notes.
+Settings: sweep.writes (none, labels or judged; default none), sweep.max_items
+(10), sweep.stale_days (14), sweep.trusted_logins ([]) and risk_paths (the
+globs in docs/reference.md, section 2). They come from .factory/config.json on
+the default branch, read through the host, and never from the checkout: there
+a branch under review could allow itself anything. In a glob, ** spans any
+number of path segments and * stays inside one. A file that is missing or
+cannot be read, and a value that is not valid, take the default and add a line
+to the plan's notes.
 
 Trust: an account is `bot` (type Bot, or a login ending in [bot]), `trusted`
 (listed in sweep.trusted_logins, or holding admin or write permission) or
@@ -134,7 +137,7 @@ SETTABLE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-h
 KNOWN_LABELS = STATE_LABELS + ("agent", "risk:high")
 VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handback": "ready-for-human"}
 WRITE_STAGES = ("none", "labels", "judged")
-HOST_SETTINGS = ("auto", "github", "gitlab")
+CONFIG_FILE = ".factory/config.json"
 DEFAULT_RISK_PATHS = (
     ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
     "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**",
@@ -189,7 +192,6 @@ class Settings:
     max_items: int = 10
     stale_days: int = 14
     trusted_logins: Tuple[str, ...] = ()
-    host: str = "auto"
     risk_paths: Tuple[str, ...] = DEFAULT_RISK_PATHS
     notes: List[str] = field(default_factory=list)
 
@@ -421,28 +423,27 @@ def chosen(source: Dict[str, Any], key: str, name: str, valid: Callable[[Any], b
         return default
     if valid(source[key]):
         return source[key]
-    notes.append("%s in .factory/config.json is not valid; the default was used." % name)
+    notes.append("%s in %s is not valid; the default was used." % (name, CONFIG_FILE))
     return default
 
 
-def load_settings(repo: Path) -> Settings:
+def load_settings(read: Callable[[], Any]) -> Settings:
     settings = Settings()
-    path = repo / ".factory" / "config.json"
-    if not path.is_file():
-        return settings
+    problem = "on the default branch could not be read as a JSON object"
     try:
-        config = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        config = read()
+    except ApiFailure as failure:
         config = None
+        if failure.status == 404:
+            problem = "does not exist on the default branch"
     if not isinstance(config, dict):
-        settings.notes.append(".factory/config.json could not be read as a JSON object; the defaults were used.")
+        settings.notes.append("%s %s, so the defaults hold." % (CONFIG_FILE, problem))
         return settings
     notes = settings.notes
     sweep = chosen(config, "sweep", "sweep", lambda value: isinstance(value, dict), {}, notes)
     settings.writes = chosen(sweep, "writes", "sweep.writes", lambda value: value in WRITE_STAGES, settings.writes, notes)
     settings.max_items = chosen(sweep, "max_items", "sweep.max_items", is_count, settings.max_items, notes)
     settings.stale_days = chosen(sweep, "stale_days", "sweep.stale_days", is_count, settings.stale_days, notes)
-    settings.host = chosen(sweep, "host", "sweep.host", lambda value: value in HOST_SETTINGS, settings.host, notes)
     logins = chosen(sweep, "trusted_logins", "sweep.trusted_logins", is_strings, [], notes)
     settings.trusted_logins = tuple(login.lower() for login in logins)
     settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, settings.risk_paths, notes))
@@ -454,10 +455,14 @@ class Api:
         self.program = program
         self.hostname = hostname
 
-    def call(self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None) -> List[Any]:
+    def call(
+        self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None, accept: str = ""
+    ) -> List[Any]:
         command = [self.program, "api", "--hostname", self.hostname]
         if paginate:
             command.append("--paginate")
+        if accept:
+            command += ["--header", "Accept: %s" % accept]
         if method != "GET":
             command += ["--method", method]
         command.append(path)
@@ -489,8 +494,8 @@ class Api:
         except ValueError as exc:
             raise ApiFailure(call) from exc
 
-    def get(self, path: str) -> Any:
-        documents = self.call("GET", path)
+    def get(self, path: str, accept: str = "") -> Any:
+        documents = self.call("GET", path, accept=accept)
         return documents[0] if documents else None
 
     def pages(self, path: str) -> List[Any]:
@@ -515,10 +520,10 @@ class Tracker:
     program = ""
     writes_supported = False
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
+    def __init__(self, host: str, repo: str) -> None:
         self.host = host
         self.repo = repo
-        self.settings = settings
+        self.settings = Settings()
         self.api = Api(self.program, host)
         self.notes: List[str] = []
         self.viewer = Account("", None, False)
@@ -551,6 +556,15 @@ class Tracker:
             self.notes.append(text)
 
     def sign_in(self) -> None:
+        self.viewer = self.account(self.api.get("user"), lookup=True)
+        if not self.viewer.login:
+            raise unexpected("GET user")
+        self.settings = load_settings(self.config_file)
+
+    def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
+        raise NotImplementedError
+
+    def config_file(self) -> Any:
         raise NotImplementedError
 
     def has_write_access(self, account: Account) -> bool:
@@ -592,15 +606,13 @@ class GitHub(Tracker):
     program = "gh"
     writes_supported = True
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
-        super().__init__(host, repo, settings)
+    def __init__(self, host: str, repo: str) -> None:
+        super().__init__(host, repo)
         self.base = "repos/%s" % repo
         self.threads: Dict[int, List[Comment]] = {}
 
-    def sign_in(self) -> None:
-        self.viewer = self.account(self.api.get("user"), lookup=True)
-        if not self.viewer.login:
-            raise unexpected("GET user")
+    def config_file(self) -> Any:
+        return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
 
     def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
         login = text_of(dig(user, "login"))
@@ -825,18 +837,16 @@ class GitLab(Tracker):
     kind = "gitlab"
     program = "glab"
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
-        super().__init__(host, repo, settings)
+    def __init__(self, host: str, repo: str) -> None:
+        super().__init__(host, repo)
         self.base = "projects/%s" % quote(repo, safe="")
         self.details: Dict[int, Any] = {}
         self.authors_looked_up = 0
 
-    def sign_in(self) -> None:
-        self.viewer = self.account(self.api.get("user"))
-        if not self.viewer.login:
-            raise unexpected("GET user")
+    def config_file(self) -> Any:
+        return self.api.get("%s/repository/files/%s/raw" % (self.base, quote(CONFIG_FILE, safe="")))
 
-    def account(self, user: Any) -> Account:
+    def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
         bot, user_id = dig(user, "bot"), dig(user, "id")
         return Account(
             text_of(dig(user, "username")),
@@ -1313,21 +1323,19 @@ def run_judge(tracker: GitHub, number: int, verdict: str, body_file: Optional[st
     return {"item": number, "verdict": verdict, "label": label, "comment_id": comment_id}
 
 
-def open_tracker(repo_dir: Path) -> Tracker:
+def open_tracker(repo_dir: Path, kind: Optional[str]) -> Tracker:
     remote = parse_remote(origin_url(repo_dir))
     if remote is None:
         raise SweepError("the origin remote is not a repository address the sweep can read")
     host, path = remote
-    settings = load_settings(repo_dir)
     name = host.split(":")[0]
-    kind = settings.host
-    if kind == "auto":
+    if kind is None:
         kind = GitHub.kind if name == "github.com" else GitLab.kind if "gitlab" in name else ""
     if kind == GitLab.kind:
-        return GitLab(host, path, settings)
+        return GitLab(host, path)
     if kind == GitHub.kind and path.count("/") == 1:
-        return GitHub(host, path, settings)
-    raise SweepError("the origin remote is not a GitHub or GitLab repository the sweep can read; sweep.host names the host")
+        return GitHub(host, path)
+    raise SweepError("the origin remote is not a GitHub or GitLab repository the sweep can read; --host says which of the two it is")
 
 
 def item_number(text: str) -> int:
@@ -1361,6 +1369,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     judge.add_argument("--body-file", default=None, help="comment text; needed for needs-info and handback")
     for command in (plan, label, judge):
         command.add_argument("--repo-dir", required=True, help="repository root")
+        command.add_argument("--host", choices=(GitHub.kind, GitLab.kind), default=None, help="when the address of origin does not say it")
         command.add_argument("--now", type=moment, default=None, help="the current time, for tests")
     args = parser.parse_args(argv)
     if args.command == "plan" and args.action and args.format == "report":
@@ -1371,7 +1380,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
 
 
 def run(args: argparse.Namespace) -> str:
-    tracker = open_tracker(Path(args.repo_dir))
+    tracker = open_tracker(Path(args.repo_dir), args.host)
     now = args.now or dt.datetime.now(dt.timezone.utc)
     if args.command == "plan":
         tracker.sign_in()

@@ -1297,6 +1297,7 @@ class PullRowsTest(unittest.TestCase):
 
     def test_agent_pull_request_with_passed_checks_waits_for_the_merge(self) -> None:
         world = GitHubWorld(self)
+        world.settings()
         world.green_agent_pull(9, title="Add the footer")
         plan = world.plan()
         item = item_of(plan, 9)
@@ -2474,6 +2475,7 @@ class GitLabTest(unittest.TestCase):
                          {("glab", "GET", "gitlab.com")})
         self.assertEqual(sorted(world.requested()), sorted([
             "GET user",
+            "GET " + GitLabWorld.config_path,
             "GET " + GitLabWorld.issues_path,
             "GET " + GitLabWorld.merge_requests_path,
             self.member % 1,
@@ -2608,7 +2610,7 @@ class GitLabTest(unittest.TestCase):
         self.assertEqual(item_of(plan, 1)["reason"], "label history is not read on GitLab; the owner starts the queue")
         self.assertEqual(item_of(plan, 3)["labels"], ["needs-triage"])
         self.assertNotIn("zq-", out)
-        self.assertEqual(len(world.calls()), 4)
+        self.assertEqual(len(world.calls()), 5)
 
     def test_at_most_50_authors_are_looked_up(self) -> None:
         world = GitLabWorld(self)

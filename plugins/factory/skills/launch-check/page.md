@@ -31,7 +31,7 @@ Run the checks on a local build through `/run`. Where the product already has th
 | Analytics | Not an evidence question | No analytics request before consent (S1 in [legal.md](legal.md)). Which tool: owner | machine, owner |
 | A real photo of the team | Measured, small ([NN/g, 2010](https://www.nngroup.com/articles/photos-as-web-content/)) and Guideline ([Stanford, 2002](https://credibility.stanford.edu/guidelines/index.html)) | Owner supplies it; no stock photo in its place | owner |
 
-Case studies, FAQs, a response-time promise, reviews, testimonials, client logos, statistics and a team photo are the owner's content. An invented one found on the page is a failed check, because no tool can tell an invented testimonial from a real one.
+Case studies, FAQs, a response-time promise, reviews, testimonials, client logos, statistics and a team photo are the owner's content. One on the page without a note of where it came from is a `fail`, because no tool can tell an invented testimonial from a real one.
 
 ## Items found wrong or out of date
 

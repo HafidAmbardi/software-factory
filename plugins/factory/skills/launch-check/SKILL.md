@@ -1,12 +1,12 @@
 ---
 name: launch-check
-description: Check a product before launch against legal pages, store rules, 24 attack items and marketing-page basics. Runs the tools that own each check, changes no product code, and writes a dated report of machine checks, owner decisions and questions for a lawyer.
+description: Check a product before launch against legal pages, store rules, 24 attack items and marketing-page basics. Changes no product code, and writes a dated report that says whether to launch, what blocks it, what the owner decides and what needs a lawyer.
 disable-model-invocation: true
 ---
 
 # Launch check
 
-Run by hand before a release, from the product repo's root. The launch check reports and proposes. It changes no product code and writes one file, `docs/factory/launch/YYYY-MM-DD.md`. Each failed check becomes one line the owner can turn into a ticket, and the fix then goes through the normal lanes.
+Run by hand before a launch, from the product repo's root. The launch check installs nothing, changes no product code and writes one file, `docs/factory/launch/YYYY-MM-DD.md`.
 
 It is not legal advice. The rules in the reference files were read on 14 December 2026, and several were changing on that date.
 
@@ -46,7 +46,7 @@ A running site is checked through the built-in `/run` where the product can be s
 
 When the rules were read more than 90 days ago, open the source of a rule again before you report a line that rests on it. If it does not open, the line says so.
 
-Done when every check in every area that applies has pass, fail, or "not run" with the reason, and each pass or fail names its evidence: the command, the file and line, or the request.
+Done when every check in every area that applies is `pass`, `fail` or `not run`. A `pass` or `fail` names its evidence: the command, the file and line, or the request. `not run` is for what neither the code nor a local copy can show, and names the reason.
 
 ## 3. Collect what only the owner or a lawyer can decide
 
@@ -60,18 +60,23 @@ Done when every owner and lawyer question names the fact it rests on.
 
 Write `docs/factory/launch/YYYY-MM-DD.md` with today's date. If the file exists, add a suffix rather than replace it.
 
-- First line: `This is not legal advice.`
-- Then: the commit checked, the areas that applied and why, and the date the rules were read (14 December 2026).
-- `## Checked by machine`: one line per check: `pass` or `fail`, what was checked, the evidence, the source.
-- `## For the owner to decide`: one line per question, including each missing tool.
+- First line: whether to launch, in one sentence, then `This is not legal advice.` The answer is "not yet" while anything blocks or a stop sign is open.
+- Then: the commit checked, the areas that applied and why, and the date the rules were read.
+- `## Blocks the launch`: each `fail` that exposes data, accounts or money, breaks a law or a store rule, or keeps people from finding or using the product. Worst first.
+- `## Can wait`: every other `fail`.
+- `## For the owner to decide`: one line per question, and one line for all missing tools.
 - `## Needs a lawyer`: the stop signs first, then one line per question.
+- `## Not checked`: each `not run` with its reason.
+- `## Passed`: one line per `pass`.
 
-Write each failed check as a line that stands alone as a ticket title: what fails, where, and the rule it breaks.
+One fault is one line, however many checks it fails. The line stands alone as a ticket title: what is wrong, where, and each rule it breaks.
+
+If the repository's remote is public, or you cannot tell, open security faults stay out of the file and out of tickets, where strangers would read them. Give them to the owner directly and offer a draft [security advisory](https://docs.github.com/en/code-security/concepts/vulnerability-reporting-and-management/repository-security-advisories), which is private until published. The file says only that the owner has them.
 
 Done when the file exists and every line in it points at evidence or a source.
 
 ## 5. Hand over
 
-Tell the owner the three counts (failed machine checks, owner decisions, lawyer questions), every stop sign found, and where the report is.
+Tell the owner whether to launch, what blocks it, every stop sign found, how many lines the other lists have, and where the report is.
 
-Offer to open one ticket per failed check in the issue tracker the repository uses. Open none until the owner says yes. A fix is a separate request that starts at `factory:intake`.
+Offer to open one ticket per fault in the issue tracker the repository uses. Open none until the owner says yes. A fix is a separate request that starts at `factory:intake`.

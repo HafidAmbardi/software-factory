@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img src="docs/assets/banner-light.svg" alt="Software factory is a Claude Code plugin that turns a request into a checked, reviewed pull request." width="100%">
+  <img src="docs/assets/banner-light.svg" alt="Software factory: an engineering drawing of one change in exploded view, with request, plan, test, code and review as parts on one axis." width="100%">
 </picture>
 
 # Software factory

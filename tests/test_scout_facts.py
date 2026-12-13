@@ -42,7 +42,7 @@ CLEAN_CHECKS = {
     "nothing_fetched_at_run_time": "read",
 }
 UNSETTLED_CHECKS = dict(dict.fromkeys(CLEAN_CHECKS, "unknown"), nothing_fetched_at_run_time="read")
-FILE_FACTS = ("files", "truncated", "licence_file", "opaque", "to_read", "leads")
+FILE_FACTS = ("file_count", "truncated", "licence_file", "opaque", "to_read", "leads")
 REPOSITORY_FACTS = ("created_at", "pushed_at", "age_days", "archived", "fork", "parent", "licence", "owner_type")
 COUNT_WORDS = ("star", "download", "install", "watcher", "follower", "subscriber")
 
@@ -851,7 +851,7 @@ class CandidateTest(ScoutCase):
         account = {"created_at": "2015-05-05T00:00:00Z", "age_days": days_between("2015-05-05")}
         self.assertEqual(data["account"], account)
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 2})
-        self.assertEqual(data["files"], 8)
+        self.assertEqual(data["file_count"], 8)
         self.assertFalse(data["truncated"])
         self.assertEqual(data["licence_file"], described("LICENSE", 12))
         self.assertEqual(data["opaque"], {"count": 0, "files": []})
@@ -870,7 +870,7 @@ class CandidateTest(ScoutCase):
         self.candidate(ref="1111111", sha=PIN_ONE)
         data = self.look_at(candidate="acme/tool@1111111")
         self.assertEqual((data["candidate"], data["repo"], data["sha"]), ("acme/tool@1111111", "acme/tool", PIN_ONE))
-        self.assertEqual(data["files"], 8)
+        self.assertEqual(data["file_count"], 8)
         self.assertEqual(data["errors"], [])
 
     def test_a_fork_is_not_original(self) -> None:
@@ -978,7 +978,7 @@ class CandidateTest(ScoutCase):
         self.candidate(files={name: "Text.\n" for name in inert + to_read})
         data = self.look_at()
         self.assertEqual(paths_in(data["to_read"]), to_read)
-        self.assertEqual(data["files"], len(inert) + len(to_read))
+        self.assertEqual(data["file_count"], len(inert) + len(to_read))
 
     def test_an_executable_a_link_and_a_submodule_are_never_inert(self) -> None:
         self.candidate(files={
@@ -1069,7 +1069,7 @@ class CandidateTest(ScoutCase):
         data = self.look_at("--path", "plugins/a/")
         self.assertEqual(data["path"], "plugins/a")
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 1})
-        self.assertEqual(data["files"], 1)
+        self.assertEqual(data["file_count"], 1)
         self.assertEqual(paths_in(data["to_read"]), ["plugins/a/run.sh"])
         self.assertEqual(data["leads"]["count"], 0)
         self.assertEqual(data["checks"], CLEAN_CHECKS)

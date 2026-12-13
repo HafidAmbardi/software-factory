@@ -1,0 +1,18 @@
+{
+  "name": "factory",
+  "version": "0.1.0",
+  "description": "Routes each request to a lane, sets a repository up for agents, audits the setup for stale or redundant parts, and runs a measured improvement loop.",
+  "author": {
+    "name": "software-factory"
+  },
+  "network": {
+    "hosts": ["api.github.com", "github.com"]
+  },
+  "keywords": [
+    "workflow",
+    "routing",
+    "setup",
+    "audit",
+    "evals"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-13T17:19:17Z",
+  "window_days": 30,
+  "fingerprint": {
+    "config_hash": "0c61aa99e9ba67cac77db53bef1b13f7d8bad54551041b533d79f5ca8c26eb55",
+    "files": 42,
+    "factory_version": "0.1.0"
+  },
+  "pull_requests": null,
+  "sessions": {
+    "sessions": 4,
+    "user_prompts": 5,
+    "input_tokens": 884,
+    "output_tokens": 1255627,
+    "cache_read_tokens": 59476201,
+    "cache_creation_tokens": 4588516,
+    "by_branch": {
+      "HEAD": {
+        "sessions": 4,
+        "user_prompts": 5,
+        "input_tokens": 884,
+        "output_tokens": 1255627,
+        "cache_read_tokens": 59476201,
+        "cache_creation_tokens": 4588516
+      }
+    }
+  },
+  "per_merged_pr": {
+    "user_prompts": null,
+    "output_tokens": null
+  },
+  "alarms": [],
+  "notes": [
+    "Run with --no-network; pull request data was not read.",
+    "No pull request data, so no alarm was evaluated."
+  ]
+}

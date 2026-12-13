@@ -1,0 +1,61 @@
+# Toolbox
+
+Every tool the factory relies on, and the jobs each one does. One job has one owner: `scripts/check_repo.py` fails the build when two tools claim the same job.
+
+The two tables are generated from [toolbox.json](../toolbox.json). Edit that file, then run `python3 scripts/gen_docs.py`.
+
+## Tools and their jobs
+
+<!-- generated:toolbox-tools:start -->
+| Tool | Kind | What it is | Jobs |
+|---|---|---|---|
+| `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, issue-triage, tracker-conventions |
+| `pstack` | upstream | Lauren Tan's skills, Claude Code build: generates a per-repo skill that drives the real app, and sweeps comments. | real-app-verification-skill, comment-sweep |
+| `security-audit` | upstream | Cloudflare's multi-agent security audit skill, for scheduled deep audits. | deep-security-audit |
+| `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
+| `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
+| `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
+| `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
+| `skill-doctor` | built-in | `/skill-doctor`: per-skill context cost and recent use. | skill-usage-report |
+| `doctor-prompt-audit` | built-in | `/doctor prompt-audit`: finds conflicting or outdated lines in instruction files. | instruction-audit |
+| `auto-memory` | built-in | Claude Code's built-in memory of corrections, plus written rules. | remember-corrections |
+| `built-in search` | built-in | Grep, glob, read and the Explore agent. | code-search |
+| `language-server plugins` | built-in | Anthropic's official language-server plugins: exact definitions, references and type errors, one plugin per language. | code-navigation |
+| `skill-creator` | built-in | Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions. | skill-authoring |
+| `factory:intake` | local | Picks a lane for each request and runs it. | route |
+| `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
+| `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
+| `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
+| `factory hooks` | local | Routing note, overdue note, verify before stopping, destructive-command guard. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
+<!-- generated:toolbox-tools:end -->
+
+## Upstream versions
+
+<!-- generated:toolbox-upstreams:start -->
+| Upstream | Source | Version tracking | Reviewed pin | Licence | Required | Last reviewed |
+|---|---|---|---|---|---|---|
+| mattpocock-skills | mattpocock/skills | official-marketplace | `49dd158` | MIT | yes | 2026-12-13 |
+| pstack | cursor/plugins | pinned | `67f6abc` | MIT | no | 2026-12-13 |
+| security-audit | cloudflare/security-audit-skill | pinned | `b76cf16` | MIT | no | 2026-12-13 |
+<!-- generated:toolbox-upstreams:end -->
+
+"Version tracking" says who moves the version.
+
+- `official-marketplace`: Anthropic's marketplace holds a commit it has screened and moves it over time. The pin shown is the one seen at the last audit.
+- `pinned`: this repository's marketplace file holds the commit. Only a reviewed pull request moves it, after the audit has read what changed.
+
+## Deliberately not used
+
+An audit should not keep proposing these without new evidence. Each row says what would change the answer.
+
+| Tool or idea | Why it is left out | What would bring it in |
+|---|---|---|
+| A session-memory tool such as claude-mem | Its measured benefit came from having a rule written down, which a rule file gives at about half the tokens. Claude Code's built-in memory covers the rest. | Recorded findings that built-in memory and written rules failed to prevent |
+| A code-graph tool | Plain search ties on small repositories and simple lookups. The gain appears on reference-finding in large ones. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
+| An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
+| Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |
+| A reviewer from another model vendor | The owner's plan covers Claude models only. | A plan change |
+| UI and UX skills | Deferred by the owner. | The owner's decision |
+| A separate template repository | It would drift from the plugin and cannot update a project made from it. | Nothing foreseen |
+
+The reasons and sources are in the decision records: [0003](adr/0003-depend-on-maintained-upstreams.md), [0006](adr/0006-three-maintained-reviewers.md), [0008](adr/0008-search-and-language-servers-first.md) and [0009](adr/0009-one-root-instruction-file.md).

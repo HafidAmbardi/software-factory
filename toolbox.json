@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "upstream": [
+    {
+      "name": "mattpocock-skills",
+      "what": "Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow.",
+      "repo": "mattpocock/skills",
+      "tracking": "official-marketplace",
+      "pinned_sha": "49dd158d1076134a641b33efb035946536778336",
+      "paths": ["skills/engineering", "skills/productivity", ".claude-plugin"],
+      "license": "MIT",
+      "required": true,
+      "install": "claude plugin install mattpocock-skills@claude-plugins-official",
+      "jobs": [
+        "clarify",
+        "glossary-and-decision-records",
+        "spec",
+        "tickets",
+        "build-test-first",
+        "diagnose-bug",
+        "review-spec-and-standards",
+        "pull-request-body",
+        "session-retro",
+        "module-design",
+        "architecture-survey",
+        "plan-oversized-work",
+        "prototype",
+        "issue-triage",
+        "tracker-conventions"
+      ],
+      "last_reviewed": "2026-12-13",
+      "review_scope": "Front matter of 27 skills at head 7dd7987; full text of ask-matt, grill-with-docs, to-spec, to-tickets, implement, retro, code-review and domain-modeling. Scripts and remaining skills not read."
+    },
+    {
+      "name": "pstack",
+      "what": "Lauren Tan's skills, Claude Code build: generates a per-repo skill that drives the real app, and sweeps comments.",
+      "repo": "cursor/plugins",
+      "tracking": "pinned",
+      "pinned_sha": "67f6abcbeaa4b549c30f7fd7074424b3f747dcab",
+      "paths": ["harness/pstack/claude-code"],
+      "license": "MIT",
+      "required": false,
+      "install": "claude plugin install pstack@software-factory",
+      "jobs": [
+        "real-app-verification-skill",
+        "comment-sweep"
+      ],
+      "last_reviewed": "2026-12-13",
+      "review_scope": "Read no-comments, comment-sicko, create-verification-skill, the Claude Code adapter doc and the README. Other skills and scripts not read. Install from this marketplace not yet exercised."
+    },
+    {
+      "name": "security-audit",
+      "what": "Cloudflare's multi-agent security audit skill, for scheduled deep audits.",
+      "repo": "cloudflare/security-audit-skill",
+      "tracking": "pinned",
+      "pinned_sha": "b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6",
+      "paths": ["skills/security-audit"],
+      "license": "MIT",
+      "required": false,
+      "install": "claude plugin install security-audit@software-factory",
+      "jobs": [
+        "deep-security-audit"
+      ],
+      "last_reviewed": "2026-12-13",
+      "review_scope": "File listing and README install section only. Skill text and scripts not read. The repo has no plugin manifest, so install from this marketplace is not yet exercised."
+    }
+  ],
+  "builtin": [
+    { "name": "code-review", "what": "Claude Code's built-in diff review for bugs, with effort levels.", "jobs": ["review-bugs"] },
+    { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
+    { "name": "simplify", "what": "Claude Code's built-in cleanup pass on changed code.", "jobs": ["cleanup"] },
+    { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
+    { "name": "skill-doctor", "what": "`/skill-doctor`: per-skill context cost and recent use.", "jobs": ["skill-usage-report"] },
+    { "name": "doctor-prompt-audit", "what": "`/doctor prompt-audit`: finds conflicting or outdated lines in instruction files.", "jobs": ["instruction-audit"] },
+    { "name": "auto-memory", "what": "Claude Code's built-in memory of corrections, plus written rules.", "jobs": ["remember-corrections"] },
+    { "name": "built-in search", "what": "Grep, glob, read and the Explore agent.", "jobs": ["code-search"] },
+    {
+      "name": "language-server plugins",
+      "what": "Anthropic's official language-server plugins: exact definitions, references and type errors, one plugin per language.",
+      "jobs": ["code-navigation"],
+      "install": "claude plugin install pyright-lsp@claude-plugins-official (Python) or typescript-lsp@claude-plugins-official (TypeScript)"
+    },
+    {
+      "name": "skill-creator",
+      "what": "Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions.",
+      "jobs": ["skill-authoring"],
+      "install": "claude plugin install skill-creator@claude-plugins-official"
+    }
+  ],
+  "local": [
+    { "name": "factory:intake", "what": "Picks a lane for each request and runs it.", "jobs": ["route"] },
+    { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
+    { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
+    { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
+    { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, destructive-command guard.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
+  ]
+}

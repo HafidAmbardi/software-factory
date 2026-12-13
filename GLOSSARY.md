@@ -1,0 +1,103 @@
+# Software factory
+
+The words this repository uses for its own parts. Skills, docs and code use these words and avoid the alternatives listed.
+
+## Language
+
+### The parts
+
+**Factory**:
+The `factory` plugin, the **Upstream** tools it relies on, and the records in this repository, taken together.
+_Avoid_: harness, framework, system
+
+**Factory repo**:
+This repository, where the **Factory** is built and its records are kept.
+_Avoid_: template repo, plugin repo
+
+**Product repo**:
+A repository in which **Setup** has been run. The **Factory repo** is also one.
+_Avoid_: target repo, consuming repo, project
+
+**Toolbox**:
+The list of every tool the **Factory** relies on and the **Job** each one does, kept in `toolbox.json`.
+_Avoid_: stack, dependency list
+
+**Job**:
+One thing the **Factory** needs done. Exactly one tool in the **Toolbox** owns it.
+_Avoid_: capability, feature
+
+**Upstream**:
+A tool that someone else maintains and that the **Factory** installs instead of copying.
+_Avoid_: vendor, third party, dependency
+
+**Pin**:
+The exact commit of an **Upstream** that was last reviewed.
+_Avoid_: version lock
+
+### Doing work
+
+**Intake**:
+The step that reads a request, picks a **Lane** and runs it.
+_Avoid_: router, dispatcher, triage
+
+**Lane**:
+One of four fixed routes a request takes: fast, bug, full or queue. The lane sets how much ceremony a change gets.
+_Avoid_: mode, track, pipeline
+
+**Setup**:
+The one-time step that makes a repository a **Product repo**.
+_Avoid_: bootstrap, init, onboarding
+
+**Verify command**:
+The single command, `scripts/verify`, that says whether a repository is healthy. It has a quick form and a full form.
+_Avoid_: checks script, CI script
+
+**Gate**:
+A check that a machine runs and that blocks a change when it fails.
+_Avoid_: guardrail, quality check
+
+**Risk path**:
+A file pattern whose changes always take the full **Lane** and always need the owner's approval.
+_Avoid_: sensitive file, critical path
+
+**Protected path**:
+A file pattern an agent must never edit to make a **Gate** pass.
+_Avoid_: locked file
+
+**Trust level**:
+A number from 0 to 2 that says how much may merge without the owner. It rises only through a **Decision record** that cites metrics.
+_Avoid_: autonomy level
+
+### Keeping the factory honest
+
+**Finding**:
+One written observation of something that went wrong during work.
+_Avoid_: issue, lesson, learning
+
+**Audit**:
+A periodic check of the **Factory** against new Claude Code releases and new **Upstream** versions. It reports and proposes; it changes nothing.
+_Avoid_: health check, review
+
+**Improvement cycle**:
+One run of the loop that tests at most one change to the **Factory** against evidence. Its default verdict is no change.
+_Avoid_: optimisation run, self-improvement pass
+
+**Experiment record**:
+The file an **Improvement cycle** leaves behind, whatever its verdict.
+_Avoid_: test log, trial
+
+**Metrics snapshot**:
+A dated file of delivery numbers for the last 30 days.
+_Avoid_: report, dashboard
+
+**Drift alarm**:
+A signal from a **Metrics snapshot** that delivery got worse. It prompts an **Improvement cycle**; it does not prove what caused the change.
+_Avoid_: alert, regression
+
+**Fingerprint**:
+A hash of the instruction files, skills and hooks. Two **Metrics snapshots** with the same fingerprint were taken under the same setup.
+_Avoid_: config version
+
+**Decision record**:
+A short file in `docs/adr/` that states one decision and its reason.
+_Avoid_: design doc, RFC

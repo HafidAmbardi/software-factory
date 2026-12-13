@@ -1,0 +1,50 @@
+# Documentation map
+
+Start here. Each page has one job, and each question below has one page that answers it.
+
+| Question | Page |
+|---|---|
+| Why is the factory built this way? | [philosophy.md](philosophy.md) |
+| What are the parts, and how do they connect? | [architecture.md](architecture.md) |
+| What was decided, and why? | [adr/](adr/README.md) |
+| Which tool does which job, at which version? What is deliberately left out? | [toolbox.md](toolbox.md) |
+| What exactly does each setting, hook and script do? | [reference.md](reference.md) |
+| Is the setup still current? | [factory/audits/](factory/audits/) |
+| Did a change make things better? | [factory/experiments/](factory/experiments/README.md) |
+| What went wrong lately? | [factory/findings.md](factory/findings.md) |
+| How is delivery trending? | [factory/metrics/](factory/metrics/) |
+| What changed between versions? | [CHANGELOG.md](../CHANGELOG.md) |
+| What do the factory's words mean? | [GLOSSARY.md](../GLOSSARY.md) |
+| What standards does code follow here? | [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
+
+## How the records fit together
+
+Each kind of event leaves one kind of record. Nothing is recorded twice.
+
+| When this happens | It is written here | By |
+|---|---|---|
+| A choice is made that is hard to reverse, surprising, and a real trade-off | a decision record in `docs/adr/` | whoever makes the choice, in the same pull request |
+| Something goes wrong during work | a line in `docs/factory/findings.md` | the lane that hit it, or you |
+| The setup is checked against new releases | a report in `docs/factory/audits/` | `/factory:audit` |
+| A change to the setup is considered | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
+| Delivery numbers are collected | a snapshot in `docs/factory/metrics/` | `/factory:improve` |
+| A version is released | an entry in `CHANGELOG.md` | the pull request that bumps the version |
+
+```mermaid
+flowchart LR
+  work[Work in a lane] -->|something went wrong| findings[Findings]
+  audit[Audit] -->|stale or redundant part| reports[Audit report]
+  findings -->|same cause twice| cycle[Improvement cycle]
+  reports -->|remove, replace or bump| cycle
+  metrics[Metrics snapshot] -->|drift alarm| cycle
+  cycle --> record[Experiment record]
+  record -->|adopted| changelog[Changelog entry]
+  record -->|hard to reverse| decision[Decision record]
+```
+
+## Reading order for a first visit
+
+1. [philosophy.md](philosophy.md): nine principles, ten minutes.
+2. [architecture.md](architecture.md): three diagrams.
+3. [adr/](adr/README.md): skim the titles, open the ones that surprise you.
+4. [toolbox.md](toolbox.md): what is installed, and what was left out on purpose.

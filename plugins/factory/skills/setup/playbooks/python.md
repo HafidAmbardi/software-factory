@@ -1,0 +1,83 @@
+# Playbook: Python
+
+Fill these in from what `detect_repo.py` found. Prefer the tools the repository already uses. Add a tool only where a row below has nothing behind it.
+
+## `scripts/verify`
+
+| Mode | Runs | Target time |
+|---|---|---|
+| `--quick` | format check, lint, type check, unit tests that do not need services | about a minute |
+| full | everything in quick, the whole test suite, import contracts | whatever CI allows |
+
+A typical pair, using Ruff, a type checker and pytest:
+
+```sh
+quick() {
+  ruff format --check .
+  ruff check .
+  mypy .
+  pytest -q -x -m "not slow and not integration"
+}
+
+full() {
+  quick
+  pytest -q
+  lint-imports
+}
+```
+
+Swap `mypy .` for `pyright` if that is what the repository uses. Use the repository's runner (`uv run`, `poetry run`) in front of each command when it has one.
+
+## Lint rules that carry the coding standards
+
+Add to the Ruff `select` list in `pyproject.toml`:
+
+| Rule | What it enforces |
+|---|---|
+| `ERA001` | no commented-out code |
+| `FIX` | no `TODO`, `FIXME`, `XXX` or `HACK` comments; open an issue instead |
+| `PGH003` | no blanket `# type: ignore`; name the error code |
+| `PGH004` | no blanket `# noqa`; name the rule |
+| `RUF100` | no suppression that suppresses nothing |
+
+Check each rule code against the installed Ruff version before committing the config. Ruff has no custom-rule plugins, so a project-specific mistake becomes a small test or an AST script under `scripts/checks/`, wired into `full`.
+
+## Types
+
+Turn on strict mode in the type checker (`strict = true` for mypy, `typeCheckingMode = "strict"` for pyright). In an existing codebase where that produces hundreds of errors, enable it per package and list the remaining packages as tickets.
+
+## Architecture as import contracts
+
+If the code has layers, state them in `.importlinter` so the build enforces them:
+
+```ini
+[importlinter]
+root_package = <package>
+
+[importlinter:contract:layers]
+name = Layers point inward
+type = layers
+layers =
+    <package>.entrypoints
+    <package>.adapters
+    <package>.application
+    <package>.domain
+
+[importlinter:contract:unit-tests-stay-pure]
+name = Unit tests do not import adapters
+type = forbidden
+source_modules = tests.unit
+forbidden_modules = <package>.adapters
+```
+
+Copy the same rules, in words, into the Architecture section of `CODING_STANDARDS.md` and the table in `docs/architecture.md`. If the code has no layers yet, do not invent them here; note it as a design question for the user.
+
+## CI
+
+In `.github/workflows/verify.yml`, before the Verify step, add a Python setup step and the install command. Pin the action to a full commit SHA: read the latest release tag with `gh api repos/actions/setup-python/releases/latest --jq .tag_name`, then its SHA with `gh api repos/actions/setup-python/git/ref/tags/<tag> --jq .object.sha`, and keep the tag as a trailing version note on the same line.
+
+Install with lifecycle hooks off where the tool allows it, and from the lockfile only (`uv sync --frozen`, `pip install --require-hashes -r requirements.txt`).
+
+## Dependency updates
+
+Add a `pip` (or `uv`) entry to `.github/dependabot.yml` with a weekly interval.

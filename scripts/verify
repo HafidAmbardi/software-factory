@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+
+quick() {
+  python3 scripts/check_repo.py
+  python3 -m unittest discover -s tests
+}
+
+validate_manifests() {
+  claude_bin="${CLAUDE_BIN:-claude}"
+  if ! command -v "$claude_bin" >/dev/null 2>&1; then
+    echo "scripts/verify: plugin validation skipped, no claude command found (set CLAUDE_BIN to its path)" >&2
+    return 0
+  fi
+  "$claude_bin" plugin validate . --strict
+  "$claude_bin" plugin validate plugins/factory --strict
+}
+
+full() {
+  quick
+  validate_manifests
+}
+
+case "${1:-}" in
+  --quick) quick ;;
+  "") full ;;
+  *)
+    echo "usage: scripts/verify [--quick]" >&2
+    exit 2
+    ;;
+esac

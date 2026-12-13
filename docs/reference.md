@@ -1,0 +1,385 @@
+# Reference: files, settings and script contracts
+
+This page is the contract between the parts of the factory. Skills, hooks, scripts and tests are written against it. If a part and this page disagree, one of them has a bug.
+
+"Factory repo" means this repository. "Product repo" means any repository that `/factory:setup` has been run in. The factory repo is also a product repo: it uses its own workflow.
+
+## 1. Files the factory reads and writes in a product repo
+
+| Path | Written by | Purpose |
+|---|---|---|
+| `.factory/config.json` | setup, then you | Settings for lanes, hooks and the improvement loop (section 2) |
+| `AGENTS.md` | setup, then pull requests | Short map for agents: commands, lanes, rules that are not obvious |
+| `CLAUDE.md` | setup | One line, `@AGENTS.md`, so Claude Code loads the map |
+| `CODING_STANDARDS.md` | setup, then pull requests | Standards read at review time |
+| `GLOSSARY.md` | upstream `domain-modeling` skill | Project words and their meaning |
+| `docs/adr/NNNN-slug.md` | upstream `domain-modeling` skill, intake | Decision records |
+| `docs/architecture.md` | setup, then pull requests | Diagrams and the module map |
+| `docs/factory/findings.md` | intake, you | Inbox of observed problems (section 6) |
+| `docs/factory/audits/YYYY-MM-DD.md` | audit | Audit reports (section 6) |
+| `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
+| `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |
+| `scripts/verify` | setup | The one command that says whether the repo is healthy |
+| `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
+| `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
+| `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach |
+| `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
+
+The factory repo adds `toolbox.json` (section 3), `.claude-plugin/marketplace.json` and `plugins/factory/`.
+
+## 2. `.factory/config.json`
+
+Every key is optional. A missing key takes the default shown. A hook that finds no `.factory/config.json` at the project root does nothing and exits 0. Scripts run without the file and use the defaults.
+
+```json
+{
+  "version": 1,
+  "verify": { "quick": "scripts/verify --quick", "full": "scripts/verify" },
+  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
+  "protected_paths": [],
+  "review": { "max_rounds": 2 },
+  "pull_requests": { "fast_lane": true },
+  "queue": { "wip_limit": 2, "max_attempts": 2 },
+  "trust_level": 0,
+  "routing": { "reminder": "prompt" },
+  "hooks": { "verify_on_stop": true, "verify_timeout_seconds": 120, "max_stop_blocks": 2, "guard_bash": true },
+  "guard": { "allow": [] },
+  "cadence": { "audit_days": 30, "improve_days": 14 },
+  "improve": { "max_changes_per_cycle": 1, "min_evidence": 2, "cooldown_days": 14, "pause_after_no_change_cycles": 3, "max_cost_usd": 5 },
+  "alarms": { "min_prs": 10, "first_pass_ci_rate_min": 0.7, "revert_rate_max": 0.05, "relative_drop": 0.2 }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `verify.quick`, `verify.full` | Shell commands run from the project root. Quick is what the Stop hook runs; full is what CI runs. |
+| `risk_paths` | Globs. A change that touches one always takes the full lane and needs your approval at every trust level. |
+| `protected_paths` | Globs an agent must never edit to make a check pass (for example an acceptance suite). |
+| `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
+| `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
+| `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
+| `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. Raised only by a decision record that cites metrics. |
+| `routing.reminder` | `prompt`: remind on every prompt. `session`: once per session. `off`: never. |
+| `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
+| `hooks.verify_timeout_seconds` | Time limit for that run. |
+| `hooks.max_stop_blocks` | How many times in a row the Stop hook may keep the agent working before it lets it stop and tells you. 0 means it only tells you. |
+| `hooks.guard_bash` | Whether the destructive-command guard is on. |
+| `guard.allow` | Regular expressions. A shell command that matches one skips the guard. |
+| `cadence.audit_days`, `cadence.improve_days` | How old the newest audit or experiment record may get before the session-start note mentions it. |
+| `improve.*` | Limits for one improvement cycle (see `docs/factory/experiments/README.md`). |
+| `alarms.*` | When a metrics snapshot raises a drift alarm. No alarm is raised below `min_prs` merged pull requests. |
+
+## 3. `toolbox.json` (factory repo only)
+
+Every tool the factory relies on, the jobs it does, where it comes from and the version last reviewed. A job may be claimed by exactly one tool. `scripts/check_repo.py` fails when two tools claim one job.
+
+```json
+{
+  "version": 1,
+  "upstream": [
+    {
+      "name": "mattpocock-skills",
+      "what": "one line on what the tool is",
+      "repo": "mattpocock/skills",
+      "tracking": "official-marketplace",
+      "pinned_sha": "49dd158d1076134a641b33efb035946536778336",
+      "paths": ["skills/engineering", "skills/productivity", ".claude-plugin"],
+      "license": "MIT",
+      "required": true,
+      "install": "claude plugin install mattpocock-skills@claude-plugins-official",
+      "jobs": ["clarify"],
+      "last_reviewed": "2026-12-13",
+      "review_scope": "what was actually read"
+    }
+  ],
+  "builtin": [ { "name": "code-review", "jobs": ["review-bugs"] } ],
+  "local": [ { "name": "factory:intake", "jobs": ["route"] } ]
+}
+```
+
+`upstream` lists tools maintained by someone else and installed as plugins. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
+
+`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit) or `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`).
+
+## 4. Hooks (`plugins/factory/hooks/`)
+
+Four hooks are registered in `hooks/hooks.json` as Python 3 commands. Each reads one JSON object on stdin. Each resolves the project root from the `CLAUDE_PROJECT_DIR` environment variable, falling back to the `cwd` field of the input. Each is a no-op without `.factory/config.json`. A hook must never raise an unhandled exception: on any internal error it exits 0 silently, because a broken hook must not block work.
+
+Two modules beside the hook scripts hold what the hooks share, and the scripts import them:
+
+- `hook_context.py`: reading the input, resolving the project root, loading the config, reading one setting with its default, and the text of the routing note.
+- `turn_state.py`: the work-tree fingerprint and the per-session state described below.
+
+### `turn_state.py` (shared module, not a hook)
+
+- Fingerprint: sha256 over, taken at the git top-level directory, the output of `git rev-parse --verify -q HEAD` (empty with no commits), `git status --porcelain=v1 -z`, `git diff --no-color --no-ext-diff --binary HEAD` (without `HEAD` when there are no commits), and the path and content hash of every untracked, non-ignored file. An untracked file larger than 1 MB contributes its size and modification time instead of its content, and so does every untracked file once 32 MB of content have been hashed, which keeps the hooks fast in a repository with a large untracked folder. Every git call runs with `GIT_OPTIONAL_LOCKS=0`, so a hook never holds git's index lock while another git command runs.
+- State: one JSON file per project and session, in the directory named by `CLAUDE_PLUGIN_DATA` if set, else `<system temp dir>/software-factory-hooks/`. File name: `turn-<first 12 hex of sha1(real path of the project root)>-<session id>.json`. Characters of the session id outside `[A-Za-z0-9_.-]` become `_`; a missing id becomes `unknown`.
+- Fields: `turn_start_fingerprint`, `passed_fingerprint`, `released_fingerprint`, `blocked_fingerprint`, `consecutive_blocks`.
+- A missing or unreadable file reads as no state. A write replaces the file in one step (temporary file, then rename).
+- Closing a turn clears `turn_start_fingerprint` and `blocked_fingerprint` and resets `consecutive_blocks`, so the next prompt takes a fresh snapshot and the block limit counts per turn.
+- Pruning: deletes state files in that directory that have not been modified for 30 days.
+
+### `on_prompt.py` (UserPromptSubmit)
+
+- Input fields used: `prompt`, `session_id`.
+- Routing note: when `routing.reminder` is `prompt` and the prompt, after leading whitespace, does not start with `/`, prints the note to stdout (plain text, at most 600 characters). The note states facts, not orders: that this repository uses the software-factory workflow, that a new request which will change files starts with the `factory:intake` skill, which picks a lane (fast, bug, full or queue) and says which, and that a question, a read-only request or a reply inside a task already under way needs no lane.
+- Turn snapshot: when `hooks.verify_on_stop` is not false, the project is inside a git work tree, and the session's state has no `turn_start_fingerprint`, stores the current fingerprint there. The Stop hook compares against it to see whether the turn changed anything. A prompt that arrives while a turn is still open does not replace the snapshot.
+- The note is written and flushed before the snapshot is taken, so a slow repository cannot lose the note.
+- Always exits 0.
+
+### `session_start.py` (SessionStart)
+
+- Input field used: `source`.
+- When `routing.reminder` is `session`, prints the routing note.
+- When `source` is `startup` and something is overdue, prints one header line saying that what follows is a note to pass on to the user and not a task to start, then one line per overdue item: what it is, the date of the last one (or that none is recorded), and the command that runs one (`/factory:audit`, `/factory:improve`). Nothing is run.
+  - audit: the newest file in `docs/factory/audits/` whose name starts with a `YYYY-MM-DD` date is older than `cadence.audit_days`, or no such file exists;
+  - improve: the newest `opened:` date in the front matter of `docs/factory/experiments/NNNN-*.md` is older than `cadence.improve_days`, or no record with a valid date exists.
+  - "Older than N days" means more than N whole days lie between that date and today.
+- At every session start, whatever the `source`, prunes old state files (see `turn_state.py`).
+
+### `verify_on_stop.py` (Stop)
+
+Keeps the agent from stopping while the quick verify command fails. It acts only on changes made during the turn, and it never loops forever.
+
+- Exits 0 at once when `hooks.verify_on_stop` is false, when the project is not inside a git work tree, or when `verify.quick` is empty.
+- The input field `stop_hook_active` is not used. The hook bounds its own loop with `consecutive_blocks` and `blocked_fingerprint`, which work whether or not Claude Code sets that field.
+- It computes the current fingerprint and takes the first case that applies:
+  1. The fingerprint equals `turn_start_fingerprint`: the turn changed nothing. Closes the turn, exits 0. A question asked in a repository with failing work in progress is therefore never blocked.
+  2. The fingerprint equals `passed_fingerprint` or `released_fingerprint`: this exact state already passed, or was already handed to a person. Closes the turn, exits 0.
+  3. There is no `turn_start_fingerprint` (the prompt hook did not run for this turn) and the work tree is clean: exits 0.
+  4. The fingerprint equals `blocked_fingerprint`: nothing changed since the last block, so verify would fail the same way. Releases (see below).
+  5. The program in `verify.quick`, which is its first word that is not a `NAME=value` assignment, contains a `/` and names no file (a relative path is looked up under the project root): prints a JSON object `{"systemMessage": "..."}` saying the verify command is missing and that `/factory:setup` creates it, closes the turn, exits 0.
+  6. Otherwise runs `verify.quick` through the shell from the project root. The limit is `hooks.verify_timeout_seconds`, capped at 240 because the hook itself is registered with a 300 second limit; a value that is not a positive number means 120. On timeout the whole process group is killed.
+     After a run, "the fingerprint" means that of the work tree as the run left it, because a verify command may write files.
+     - Pass: stores the fingerprint as `passed_fingerprint`, closes the turn, exits 0.
+     - Fail or timeout, with `consecutive_blocks` below `hooks.max_stop_blocks`: increments the counter, stores the fingerprint as `blocked_fingerprint`, writes the block message to stderr and exits 2. Exit 2 keeps the agent working. The turn stays open.
+     - Fail or timeout at the limit: releases.
+- Release: stores the fingerprint as `released_fingerprint`, closes the turn, prints a `systemMessage` saying verify still fails, that the agent was allowed to stop and that a person should look, and exits 0.
+- Block message: one line naming the command and its exit status (or the timeout); one line saying to fix what this turn's changes broke and, if the failure comes from work that is not the agent's or the fix needs the person's answer, to say so and stop without more edits (case 4 then lets it stop); then the last 4,000 characters of the command's combined output.
+- `hooks.max_stop_blocks` of 0 means the hook never blocks: a failure only produces the release message.
+- If the shell cannot be launched, prints a `systemMessage` saying so, closes the turn and exits 0.
+
+### `guard_bash.py` (PreToolUse, matcher `Bash`)
+
+A seatbelt against destructive shell commands. It is not the control that protects production; keeping production write credentials out of reach is (see the database playbook).
+
+- Input fields used: `tool_name`, `tool_input.command`.
+- Exits 0 with no output when `hooks.guard_bash` is false, when the tool is not `Bash`, or when the command matches any regular expression in `guard.allow`. An invalid expression in `guard.allow` is skipped.
+- Deny list (the command never runs): `terraform destroy`, `terraform apply` with `-destroy`, `tofu destroy`, `pulumi destroy`; recursive forced `rm` of `/`, `/*`, `~`, `~/*`, `$HOME` or `.git`; SQL `DROP DATABASE`; `gh repo delete`; a force push (`--force`, `-f`, `--force-with-lease`) that names `main` or `master`; `aws rds delete-db-instance` and `delete-db-cluster`; `gcloud sql instances delete`; `supabase db reset --linked`; `railway` volume, environment or service delete; `fly` or `flyctl` apps or volumes destroy; `kubectl delete namespace` (or `ns`).
+- Ask list (a person must confirm): SQL `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE`; `git reset --hard`; `git clean` with `-f`; any other force push; `git branch -D`; `prisma migrate reset`; `alembic downgrade base`; `rails db:drop` and `db:reset`; `dropdb`.
+- Aliases and option orders of the listed commands match too: `fly ... delete`, `rake db:drop`, `git -C dir reset --hard`, `kubectl --context x delete ns`. A flag counts only inside the same shell segment as its command, so nothing after `;`, `&`, `|` or a newline is attached to it.
+- SQL keywords match case-insensitively. `TRUNCATE` matches only when an identifier follows, so the shell command `truncate -s 0 file` passes.
+- Matching runs over the whole command string, so a statement inside `psql -c "..."` is caught. The price is a false positive on a command that only mentions a pattern: `grep "DROP TABLE" docs/` asks, and `echo terraform destroy` is denied. `guard.allow` is the way out.
+- Known misses: a force push written as a `+main` refspec, and unusual spellings of the `rm` flags.
+- The reason given to the agent names what matched and says that a person can run the command themselves. It does not mention `guard.allow`: the way around the guard is the owner's to use, not the agent's.
+- On a match prints, and exits 0:
+
+```json
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "one sentence: what matched and what to do instead"
+  }
+}
+```
+
+  with `"ask"` in place of `"deny"` for the ask list. With no match it prints nothing and exits 0.
+
+## 5. Scripts
+
+All scripts are Python 3.9-compatible, standard library only, and print JSON to stdout unless noted. Exit status 0 means the script ran; findings are in the JSON, not the exit status, unless noted.
+
+### `skills/setup/scripts/detect_repo.py`
+
+`detect_repo.py [--repo PATH] [--github]`
+
+Reads the repository and reports facts. It never writes. Without `--github` it makes no network call. A `--repo` that is not a directory exits 2 with `{ "error": "..." }`. Manifests, lockfiles and compose files are read at the given root only, so in a monorepo it is run once per package. Dockerfiles and the migration, Terraform and Kubernetes signals come from a walk four levels deep that skips dependency and build folders. Output keys:
+
+- `root`: directory name only (never the absolute path).
+- `git`: `is_repo`, `default_branch`, `has_commits`, `remote_host` (`github`, `gitlab`, `bitbucket`, `other`, or null), `remote_slug` (the path part of the remote: `owner/name`, or longer for nested groups; null without a remote; credentials in the URL are never printed), `dirty`. Outside a git repository `has_commits` is false and `dirty` is null. `default_branch` is the branch `origin/HEAD` points at; without that, a local `main`, then a local `master`, then the branch that is checked out.
+- `github`: present only with `--github` and a GitHub remote. Keys: `gh_available`, `gh_authenticated`, `rulesets` (count), `branch_protection` (bool), `labels` (list of names), `actions_enabled`. A value that cannot be read is null. `branch_protection` false can also mean the account lacks admin rights, because GitHub answers "not found" in both cases.
+- `languages`: list of `{ "name", "evidence" }`, names in lower case (`python`, `javascript`, `typescript`, `go`, `rust`, `java`, `kotlin`, `ruby`, `php`, `csharp`), from manifest files (`package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `Gemfile`, `composer.json`, `*.csproj`). `typescript` is added when `tsconfig.json` or a `typescript` dependency is present.
+- `package_managers`: tool names (`npm`, `pnpm`, `yarn`, `bun`, `uv`, `poetry`, `pipenv`), from lockfiles.
+- `tooling`: `test` (for example `pytest`, `vitest`, `jest`), `lint` (`ruff`, `eslint`, `biome`), `typecheck` (`mypy`, `pyright`, `tsc`), `format` (`ruff format`, `black`, `prettier`), each a list, read from manifests and config files.
+- `scripts`: `{ "package_json": [script names], "makefile": [target names] }`.
+- `ci`: workflow file names under `.github/workflows/`.
+- `containers`: `dockerfiles` (paths), `compose_services` (names), `compose_databases` (services whose image name contains postgres, mysql, mariadb, mongo or redis).
+- `database`: `signals`, a list drawn from: `prisma`, `drizzle`, `alembic`, `django-migrations`, `rails-migrations`, `supabase`, `sql-migrations-dir`, `database-url-in-env-example`.
+- `deploy`: `signals` from: `vercel`, `fly`, `cloudflare-workers`, `render`, `railway`, `terraform`, `kubernetes`, `procfile`, `docker`.
+- `observability`: `signals` from dependency names: `posthog`, `sentry`, `opentelemetry`, `datadog`.
+- `agent_files`: booleans for `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude/settings.json`, `.mcp.json`, `.cursor/`, `CODING_STANDARDS.md`, `GLOSSARY.md`, `docs/adr/`, `.factory/config.json`, `scripts/verify`; plus `agents_md_lines` and `claude_md_lines`.
+- `secrets_hygiene`: `env_file_tracked` (a `.env` or `.env.*` file other than an example, sample or template is tracked by git), `gitignore_covers_env`. Both null outside a git repository.
+- `size`: `tracked_files`, and `lines_by_extension`, a map from extension (for example `".py"`) to line count for the ten most common extensions among tracked text files under 2 MB. Null and empty outside a git repository.
+
+### `skills/setup/scripts/apply_templates.py`
+
+`apply_templates.py --target PATH [--templates DIR] [--var NAME=VALUE ...] [--dry-run]`
+
+Copies the template tree into the target. `--templates` defaults to the `templates` directory beside the script's parent directory (`skills/setup/templates`). `.DS_Store`, `__pycache__` and `*.pyc` are never copied.
+
+- A placeholder is `__NAME__`. NAME starts with a capital letter, holds capitals, digits and single underscores, and does not end in an underscore. The placeholder must not touch a letter, digit or underscore on either side. So `__PROJECT_NAME__` is a placeholder, and `__init__` and `x__FOO__` are not.
+- Placeholders are replaced in file contents, not in file names. A file that is not valid UTF-8 is copied byte for byte.
+- Every placeholder found in any template must be given with `--var`; otherwise the script writes nothing, lists the missing names under `missing_vars`, leaves the other lists empty and exits 2. Templates must therefore avoid other capitalised double-underscore names such as `__FILE__`.
+- A target file that does not exist is created (parents too) with the executable bit preserved. A target file that exists is never changed.
+- Output: `{ "created": [], "identical": [], "differs": [], "missing_vars": [] }`, paths relative to the target. `differs` lists existing files whose content is not what the template would produce, and templates whose parent path is taken by a file. Merging those is a judgement call for the skill.
+- With `--dry-run` the same report is produced and nothing is written.
+- A missing target or templates directory, or a malformed `--var`, exits 2 with an `error` key beside the four empty lists. A write failure exits 1 with `error`.
+
+### `skills/audit/scripts/audit_facts.py`
+
+`audit_facts.py [--repo PATH] [--offline] [--claude-bin PATH]`
+
+Gathers facts for an audit. It never writes. With `--offline` it makes no network call. Network calls use the `gh` command only, with a 20-second limit each; when `gh` is missing or fails, the affected entry carries an `error` string and the script continues. Error strings never contain `gh` output. Paths in the output are relative to the repository. Output keys:
+
+- `generated_at` (UTC ISO 8601), `repo` (directory name).
+- `claude_code`: `installed_version` (from `--claude-bin`, else `claude` on PATH, else null).
+- `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
+- `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
+- `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read.
+  - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
+  - `license_changed` is null unless both `license_now` and the recorded `license` are known.
+  - Several problems in one entry are joined with `; ` in `error`.
+- `jobs`: `duplicates`, a list of `{ "job", "tools" }` for each job claimed by more than one tool across `upstream`, `builtin` and `local`.
+- `skills`: for each `SKILL.md` under `plugins/*/skills/` and `.claude/skills/`, outside any `templates/` folder: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`).
+- `description_budget`: `limit_per_skill` (1536), `over_limit` (names of skills whose `description_chars` exceeds it).
+- `instructions`: one entry per file, `AGENTS.md` and `CLAUDE.md` at the root, that exists: `path`, `lines`, `over_budget` (more than 150 lines).
+- `dead_references`: a list of `{ "file", "line", "target" }`.
+  - Relative Markdown links, inline or reference style, whose target does not exist. `http(s)` and other scheme links, `#anchors` and the anchor part of a link are ignored. Links inside fenced code blocks and inline code are not checked.
+  - Mentions of `/factory:<skill>` for a skill that does not exist under `plugins/factory/skills/`. Mentions are checked everywhere, including inside code.
+  - Scans `*.md` outside `reports/` and `research_notes/` at the root, any `templates/` directory, `.git`, `node_modules`, virtual environments and caches.
+- `config`: `present`, `errors` (unknown keys and wrong types, at the top level and one level down, such as `hooks.max_stop_blocks`; or one line when the file is not a JSON object).
+- `overdue`: `audit`, `improve` (booleans, by the cadence settings; true when there is no record, as in section 4).
+
+### `skills/improve/scripts/collect_metrics.py`
+
+`collect_metrics.py [--repo-dir PATH] [--github OWNER/NAME] [--days N] [--out-dir DIR] [--transcripts-dir DIR] [--no-network] [--no-write]`
+
+Prints one metrics snapshot (section 6) and writes it to `<out-dir>/<YYYY-MM-DD>.json` (local date, like the other records; `generated_at` inside is UTC). `--out-dir` defaults to `docs/factory/metrics` under the repo and is created when needed. A snapshot from the same day is overwritten. With `--no-write` nothing is written. `--days` defaults to 30.
+
+- `--github` defaults to the GitHub slug of the origin remote. With `--no-network`, without a slug, or when `gh` fails, the `pull_requests` block is null and a note says why. Network calls use `gh` only, with a 20-second limit each.
+- Pull requests come from `gh pr list --state merged --limit 200 --search "merged:>=<window start>"`. Check runs are read for the first commit of at most 100 of them. A note is added when the list hits 200, when check runs are read for only the first 100, and when some check-run lookups fail; those pull requests are left out of the rate.
+- Without `--transcripts-dir`, the folders read are `~/.claude/projects/<slug>` for the repository and for each of its git worktrees: folders whose name is the repository's slug followed by `--claude-worktrees-`, and the folders of the paths `git worktree list` prints. The slug is the absolute path with every `/` and `.` replaced by `-`; when that folder does not exist, the path with every character other than a letter or digit replaced by `-` is tried. With `--transcripts-dir`, only that folder is read. If no folder exists the `sessions` block is null. The worktree folder names follow Claude Code's naming as observed for the main checkout; they have not been checked against a real worktree session.
+- Every `*.jsonl` file in those folders and below them is read, which includes the transcripts of subagents. Files last modified before the window are skipped, and so are lines whose `timestamp` is before the window. Lines without a timestamp count.
+- Transcript files are not a documented interface, so every field read from them is optional, a malformed line is skipped and a parse failure yields null, never an error.
+- Without `.factory/config.json` the default alarm settings are used and a note says so.
+- The previous snapshot for the alarms is the newest other `YYYY-MM-DD.json` file in the out directory.
+- Notes never contain a path, a token or `gh` output.
+
+The module exposes pure functions that the tests call with canned data: `summarize_pull_requests(prs, first_check_conclusions, now, days)` returns the `pull_requests` block, `summarize_transcripts(records)` the `sessions` block, `compute_fingerprint(repo_dir)` the `fingerprint` block, and `evaluate_alarms(snapshot, previous, alarms_config)` a tuple `(alarms, notes)` of two lists of strings. All network access goes through one function, `run_gh(args)`, which tests replace.
+
+### `scripts/check_repo.py` (factory repo)
+
+`check_repo.py [--repo PATH]`
+
+`--repo` defaults to the parent of the script's directory. Prints one `path: problem` line per problem and exits 1 if there are any; otherwise prints one line with the number of checks that ran and exits 0. A check whose input file does not exist is skipped, except `.claude-plugin/marketplace.json` and `CHANGELOG.md`, which are required.
+
+Shared facts come from running `plugins/factory/skills/audit/scripts/audit_facts.py`, located relative to `check_repo.py`, with `--repo <repo> --offline`, so each fact has one implementation. Each of these becomes a problem: a duplicate job, a skill whose `description_chars` exceeds 1,536, a skill body over 500 lines, an instruction file over budget, a dead reference, a config error, and an upstream whose `pin_mismatch` is true.
+
+Its own checks:
+
+- Every `*.json` file parses, outside `.git`, `node_modules`, `reports`, `research_notes` and any `results` folder under an `evals` folder.
+- `.claude-plugin/marketplace.json` has `name`, `owner.name` and a `plugins` list. Each plugin has `name` and `source`. A string source starts with `./`, exists, and holds `.claude-plugin/plugin.json`. An object source has a `source` kind, a `repo` or `url`, and a `sha` of 40 lowercase hex characters.
+- Each `plugins/*/.claude-plugin/plugin.json` has a kebab-case `name`, a `version` of the form N.N.N and a non-empty `description`.
+- Each `SKILL.md` under `plugins/*/skills/`, outside any `templates/` folder, has front matter with `name` and `description`, and the name equals its folder name.
+- Each `plugins/*/hooks/hooks.json` parses, and every `${CLAUDE_PLUGIN_ROOT}/...` path named in a `command` exists in that plugin.
+- Every `toolbox.json` `local` entry whose name has the form `<plugin>:<skill>` names an existing folder `plugins/<plugin>/skills/<skill>/`. Other names are skipped.
+- Every folder directly under `plugins/*/evals/` other than `results` has a `prompt.md` and at least one `*.md` file in `graders/`.
+- For each plugin, `CHANGELOG.md` has a line that starts with `## <version>` for its `plugin.json` version, not followed by another digit or dot.
+- `scripts/gen_docs.py --repo <repo> --check`, located beside `check_repo.py`, passes. When it exits non-zero, each of its output lines is a problem.
+
+All subprocesses run with the current Python interpreter and a 120-second limit.
+
+### `scripts/gen_docs.py` (factory repo)
+
+`gen_docs.py [--repo PATH] [--check]`
+
+`--repo` defaults to the parent of the script's directory. Regenerates the text between `<!-- generated:NAME:start -->` and `<!-- generated:NAME:end -->` markers:
+
+| Block | File | Content |
+|---|---|---|
+| `adr-index` | `docs/adr/README.md` | Table `\| # \| Decision \| Status \|`, one row per `docs/adr/NNNN-*.md` (four digits), sorted by number. `#` links the file, such as `[0001](0001-record-decisions.md)`. Decision is the first `# ` heading, else the slug. Status is the front matter `status:` value, else `accepted`. |
+| `experiment-index` | `docs/factory/experiments/README.md` | Table `\| # \| Experiment \| Status \| Opened \| Closed \|` from the front matter keys `id`, `title`, `status`, `opened`, `closed` of each `docs/factory/experiments/NNNN-*.md`, sorted by number, the number (`id`, else the file number) linked to the file. With no records, the single line `No experiments recorded yet.` |
+| `toolbox-tools` | `docs/toolbox.md` | Table `\| Tool \| Kind \| What it is \| Jobs \|`, one row per `toolbox.json` entry in file order (`upstream`, `builtin`, `local`). Tool is the name in backticks, Kind is `upstream`, `built-in` or `local`, What it is is `what` (empty when absent), Jobs are joined with `, `. |
+| `toolbox-upstreams` | `docs/toolbox.md` | Table `\| Upstream \| Source \| Version tracking \| Reviewed pin \| Licence \| Required \| Last reviewed \|`. Source is `repo`, Reviewed pin is the first 7 characters of `pinned_sha` in backticks, Required is `yes` or `no`. |
+| `upstream-plugins` | `plugins/factory/skills/setup/upstream-plugins.md` | Table `\| Plugin \| Needed \| Install command \| Used for \|`: every `upstream` entry (Needed is `required` or `optional`), then every `builtin` entry with an `install` key (Needed is `recommended`). The install command is in backticks; Used for is the jobs joined with `, `. |
+
+- `|` inside cell text is escaped as `\|` and runs of whitespace become one space. Output is deterministic.
+- A missing target file, a target without its marker pair, or a missing or unreadable `toolbox.json` is a problem. It is printed as `path: problem` and the exit status is 1 in both modes.
+- With `--check` nothing is written. Each file whose blocks would change is printed as a `path: problem` line and the exit status is 1; otherwise 0.
+- Without `--check` only files whose content changes are rewritten, each with one `wrote path` line.
+
+## 6. Record formats
+
+Front matter is a block of `key: value` lines between two `---` lines at the top of the file. Values are plain strings; lists are comma-separated.
+
+**Audit report**, `docs/factory/audits/YYYY-MM-DD.md`:
+
+```
+---
+date: 2026-12-13
+claude_code_version: 2.1.345
+upstream_shas: mattpocock-skills=49dd158d1076134a641b33efb035946536778336, pstack=67f6abcbeaa4b549c30f7fd7074424b3f747dcab
+findings: 3
+---
+```
+
+**Experiment record**, `docs/factory/experiments/NNNN-slug.md`:
+
+```
+---
+id: 0001
+title: Short name of the change
+status: proposed
+opened: 2026-12-13
+closed:
+touches: plugins/factory/skills/intake/SKILL.md
+---
+```
+
+`status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
+
+**Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN` or ` -> dropped: reason`.
+
+**Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
+
+```json
+{
+  "schema": 1,
+  "generated_at": "2026-12-13T21:00:00Z",
+  "window_days": 30,
+  "fingerprint": { "config_hash": "sha256 hex", "files": 12, "factory_version": "0.1.0" },
+  "pull_requests": {
+    "merged": 0, "agent_merged": 0,
+    "first_pass_ci_rate": null, "median_hours_to_merge": null,
+    "reverts": 0, "revert_rate": null,
+    "lines_added": 0, "lines_deleted": 0
+  },
+  "sessions": { "sessions": 0, "user_prompts": 0, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_creation_tokens": 0, "by_branch": {} },
+  "per_merged_pr": { "user_prompts": null, "output_tokens": null },
+  "alarms": [],
+  "notes": []
+}
+```
+
+- `fingerprint.config_hash` is a sha256 over the sorted relative paths and content hashes of, when present: `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `.factory/config.json`, `toolbox.json`, `.claude-plugin/marketplace.json` (the last two hold the upstream pins), everything under `.claude/`, and everything under `plugins/*/skills/` and `plugins/*/hooks/`. Files named `settings.local.json` or `.DS_Store`, `*.pyc` files, `__pycache__` folders and `.claude/worktrees/` are left out. `files` is the number of files hashed. Two snapshots with the same hash were taken under the same setup.
+- `factory_version` is the `version` in `plugins/factory/.claude-plugin/plugin.json` when the repo contains it, else null.
+- Only pull requests merged within `window_days` before `generated_at` count.
+- An agent pull request is one labelled `agent`, or with a commit whose message has a `Co-Authored-By:` line naming Claude.
+- `first_pass_ci_rate` is the share of merged pull requests whose first commit's check runs all concluded `success`, `neutral` or `skipped`. A null conclusion counts as not passing. Pull requests with no check runs are left out of the rate.
+- A revert is a merged pull request whose title starts with `Revert` or whose body contains `This reverts commit`.
+- Rates are null when their denominator is zero. Rates are rounded to 4 decimals; `median_hours_to_merge` and `per_merged_pr` values to 2.
+- In `sessions`, every `*.jsonl` file in the transcript folder and below it is read, so the token counters include what subagents used. Assistant usage counts once per `requestId` (one API response can span several lines), falling back to `message.id`. When several lines share one, the largest value of each counter is kept.
+- A user prompt is a message a person typed in the main conversation: a `user` line whose message content is non-empty text, or a list with a `text` item and no `tool_result` item. Lines marked `isMeta`, `isSidechain` (a subagent's brief) or `isCompactSummary` do not count. Nor do lines whose `origin.kind` is anything but `human`, or whose text starts with `[Request interrupted` or `<task-notification`. The transcript format is Claude Code's own and not a documented interface, so the audit checks that these rules still fit.
+- `sessions` counts distinct `sessionId` values. `by_branch` maps each `gitBranch` value to the same counters; lines without a branch count only in the totals.
+- `per_merged_pr.user_prompts` and `per_merged_pr.output_tokens` are the session totals divided by `pull_requests.merged`. They are null when either block is null or no pull request was merged.
+- `evaluate_alarms` returns no alarm, and one note, when the `pull_requests` block is null or `merged` is below `alarms.min_prs`. Otherwise it raises one alarm string for each of: `first_pass_ci_rate` below `first_pass_ci_rate_min`; `revert_rate` above `revert_rate_max`; `first_pass_ci_rate` lower than the previous snapshot's by more than `relative_drop` as a fraction of the previous value. The drop alarm needs a previous snapshot with at least `min_prs` merged pull requests and a non-null, non-zero `first_pass_ci_rate`. The config hashes need not match.
+
+## 7. Rules for code in this repository
+
+- Python 3.9-compatible, standard library only, `from __future__ import annotations` at the top, type hints on every function, `argparse` for command lines.
+- No comments, except the ones `CODING_STANDARDS.md` allows. A module docstring that states the command-line contract counts as public interface documentation. Internal helpers carry no docstring; their names say what they do.
+- Scripts never print an absolute path that contains a home directory, a token, or the content of an environment variable.
+- Every `subprocess` call has a timeout and passes arguments as a list, except the verify command, which is a shell string by design.
+- Tests use `unittest`, live in `tests/` at the repository root, build their fixtures in temporary directories, and never touch the network. `python3 -m unittest discover -s tests` runs them all.

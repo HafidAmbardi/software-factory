@@ -1,0 +1,35 @@
+{
+  "name": "software-factory",
+  "owner": {
+    "name": "software-factory"
+  },
+  "metadata": {
+    "description": "The factory plugin, plus pinned copies of the third-party plugins it can use."
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./plugins/factory",
+      "description": "Routes each request to a lane, sets a repository up for agents, audits the setup for stale or redundant parts, and runs a measured improvement loop."
+    },
+    {
+      "name": "pstack",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/cursor/plugins.git",
+        "path": "harness/pstack/claude-code",
+        "sha": "67f6abcbeaa4b549c30f7fd7074424b3f747dcab"
+      },
+      "description": "Pinned copy of Lauren Tan's pstack, Claude Code build. Optional. Used for the verification-skill generator and the comment sweep."
+    },
+    {
+      "name": "security-audit",
+      "source": {
+        "source": "github",
+        "repo": "cloudflare/security-audit-skill",
+        "sha": "b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6"
+      },
+      "description": "Pinned copy of Cloudflare's security audit skill. Optional. Used for scheduled deep audits."
+    }
+  ]
+}

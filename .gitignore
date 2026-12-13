@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/
+plugins/*/evals/results/
+
+# Research inputs. They describe the owner's own setup and notes, so they stay
+# out of version control unless the owner removes the two lines below.
+reports/
+research_notes/

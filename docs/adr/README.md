@@ -1,0 +1,25 @@
+# Decision records
+
+One file per decision that is hard to reverse, would surprise a later reader, and was a real trade-off. Each states the decision and its reason in a few sentences. The format is the one the upstream `domain-modeling` skill uses, so that skill can add records here.
+
+To change a decision, add a new record that says which one it replaces, and set `status: superseded by NNNN` in the old one. The old record stays as it was.
+
+<!-- generated:adr-index:start -->
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-keep-records-in-the-repository.md) | Keep the factory's records in the repository | accepted |
+| [0002](0002-one-marketplace-repository.md) | One marketplace repository, with the project template inside the setup skill | accepted |
+| [0003](0003-depend-on-maintained-upstreams.md) | Depend on maintained upstream skills and write only glue | accepted |
+| [0004](0004-mattpocock-skills-as-backbone.md) | Use mattpocock-skills as the engineering backbone | accepted |
+| [0005](0005-route-requests-by-lane.md) | Route every request through one intake skill with four lanes | accepted |
+| [0006](0006-three-maintained-reviewers.md) | Review with up to three maintained reviewers, for at most two rounds | accepted |
+| [0007](0007-comment-keep-list.md) | Delete comments except five kinds | accepted |
+| [0008](0008-search-and-language-servers-first.md) | Search and language servers first; graph and memory tools only as experiments | accepted |
+| [0009](0009-one-root-instruction-file.md) | One short root instruction file instead of one per directory | accepted |
+| [0010](0010-measured-improvement-with-stop-rules.md) | Change the setup only on evidence, one change per cycle, with "no change" as the default | accepted |
+| [0011](0011-approval-by-risk.md) | People approve by risk, on a trust ladder | accepted |
+| [0012](0012-schedule-with-session-start-fallback.md) | Run maintenance on a schedule where one exists, with a session-start note as the fallback | accepted |
+| [0013](0013-data-safety-by-reach.md) | Protect data by what an agent can reach, not by what it is told | accepted |
+<!-- generated:adr-index:end -->
+
+The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

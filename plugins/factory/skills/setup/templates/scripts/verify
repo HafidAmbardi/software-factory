@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+
+quick() {
+  echo "scripts/verify: no quick checks are configured yet. Run /factory:setup, or fill in quick() in scripts/verify." >&2
+  return 1
+}
+
+full() {
+  quick
+}
+
+case "${1:-}" in
+  --quick) quick ;;
+  "") full ;;
+  *)
+    echo "usage: scripts/verify [--quick]" >&2
+    exit 2
+    ;;
+esac

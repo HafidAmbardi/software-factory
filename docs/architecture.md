@@ -1,0 +1,107 @@
+# Architecture
+
+The factory is one Claude Code plugin that sits between your prompt and a set of maintained tools. The plugin decides how much process a request needs and keeps a few safety nets in place. The tools do the engineering. The product repo holds the instructions, the checks and the records.
+
+## The parts
+
+```mermaid
+flowchart TB
+  you([You]) -->|a prompt| session[Claude Code session]
+
+  subgraph plugin [factory plugin: the glue]
+    hooks[Hooks: routing note, overdue note, verify before stopping, command guard]
+    intake[intake: picks a lane and runs it]
+    setup[setup: makes a repository ready]
+    audit[audit: finds stale and redundant parts]
+    improve[improve: one measured change per cycle]
+  end
+
+  subgraph tools [Maintained tools: the method]
+    backbone[mattpocock-skills: clarify, design, test-first build, review of spec and standards]
+    builtin[Built into Claude Code: code review, security review, plugin evals]
+    optional[Optional: pstack, security-audit, language servers]
+  end
+
+  subgraph repo [Product repo: instructions, checks, records]
+    instructions[AGENTS.md, CODING_STANDARDS.md, .factory/config.json]
+    verify[scripts/verify and CI]
+    records[docs/adr, GLOSSARY.md, docs/factory]
+  end
+
+  session --> hooks
+  session --> intake
+  intake --> backbone
+  intake --> builtin
+  intake --> verify
+  setup --> instructions
+  setup --> verify
+  audit --> records
+  improve --> records
+  verify --> pr[Pull request with evidence]
+  pr -->|you approve what is risky| main[(Default branch)]
+```
+
+| Part | Where it lives | Its job |
+|---|---|---|
+| `intake` skill | `plugins/factory/skills/intake/` | Pick one of four lanes for a request, say which, and run its steps |
+| `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
+| `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, and report |
+| `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
+| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, note overdue maintenance |
+| Toolbox | `toolbox.json` | Name the one tool that owns each job |
+| Verify command | `scripts/verify` in each product repo | Say whether the repository is healthy; CI runs the same command |
+| Records | `docs/adr/`, `docs/factory/` | Keep the reasons and the results |
+
+## The path of one request
+
+```mermaid
+flowchart TD
+  prompt[Your prompt] --> changes{Will it change files?}
+  changes -- no --> answer[Answered directly, no lane]
+  changes -- yes --> lane{intake picks a lane}
+
+  lane -- fast --> f1[Make the change] --> f2[Quick verify] --> f3[Bug review, low effort] --> pr
+  lane -- bug --> b1[Reproduce with a failing test] --> b2[Fix the cause] --> b3[Full verify] --> b4[Bug review] --> pr
+  lane -- full --> c1[Clarify: questions, glossary, decisions] --> c2[Design check] --> size{Fits one session?}
+  size -- yes --> build[Build test-first]
+  size -- no --> typed[You type three commands: spec, tickets, implement] --> build
+  build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
+  lane -- queue --> q1[Tickets labelled ready-for-agent] --> q2[One worktree per ticket] --> build
+
+  pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
+  risk -- yes --> human[You approve and merge]
+  risk -- no --> auto[Merges when checks pass]
+```
+
+Three things hold on every path. The verify command decides whether work is done. Review stops after two rounds. A change to a risk path always waits for you.
+
+## The improvement loop
+
+```mermaid
+flowchart TD
+  work[Normal work] --> findings[Findings inbox]
+  work --> metrics[Metrics snapshot]
+  auditreport[Audit report] --> evidence
+  findings --> evidence{Evidence? Two findings with one cause, a drift alarm, or an audit verdict}
+  metrics --> evidence
+
+  evidence -- no --> nochange[Record: no change]
+  nochange --> paused{Three such cycles in a row?}
+  paused -- yes --> sleep[Loop pauses until an alarm or a new finding]
+  paused -- no --> work
+
+  evidence -- yes --> plan[Write the record first: hypothesis, metric, decision rule]
+  plan --> change[One small change on a branch]
+  change --> test[Test it: eval cases with and without, or a check failing then passing]
+  test --> rule{Did it meet the rule written beforehand?}
+  rule -- yes --> adopt[Adopted: pull request and changelog entry]
+  rule -- no --> reject[Rejected or inconclusive: reverted and recorded]
+  adopt --> work
+  reject --> work
+```
+
+The loop is built to stop. It needs evidence to start, changes one thing, and treats an unclear result as a rejection. [Decision 0010](adr/0010-measured-improvement-with-stop-rules.md) explains why, and [the experiments page](factory/experiments/README.md) has the rules.
+
+## Where the exact behaviour is written
+
+[reference.md](reference.md) is the contract: every setting, every hook's inputs and outputs, every script's command line and output, and the format of each record.

@@ -60,7 +60,7 @@ Four upstream tools, all free: osv-scanner is under Apache-2.0, the others under
 | [Betterleaks](https://github.com/betterleaks/betterleaks) 1.10.1 | secrets in the git history, except in the changes of a merge commit | `full()`, and `scripts/pre-push` for new commits | `betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -` | none |
 | [zizmor](https://docs.zizmor.sh/usage/) 1.33.1 | unsafe workflow files | `full()` | `zizmor --offline --collect=workflows .` | none |
 | [osv-scanner](https://google.github.io/osv-scanner/usage/) 2.7.1 | dependencies with a known vulnerability | a CI step | `osv-scanner scan -r .` | sends package names and versions to OSV.dev |
-| [Supabase CLI](https://github.com/supabase/cli/blob/v3.6.0/apps/cli/docs/supabase/issues.md) 3.6.0 | tables and views open to the browser | `full()`, on Supabase only | in [database.md](database.md) | reads the local database; the CLI sends usage data unless `DO_NOT_TRACK=1` is set |
+| [Supabase CLI](https://github.com/supabase/cli/blob/v3.6.0/apps/cli/docs/supabase/issues.md) 3.6.0 | tables and views without row level security | CI steps, on Supabase only | in [database.md](database.md) | reads the local database; the CLI sends usage data unless `DO_NOT_TRACK=1` is set |
 
 A hit in `full()` fails the verify command, and so blocks the merge. The factory has run none of these tools, nor the security lint rules in the stack playbooks, so the first run on a repository is a trial: drop a rule that is mostly noise there before the setup is committed, and say in the setup report which rules were kept.
 

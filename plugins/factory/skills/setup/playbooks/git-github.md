@@ -73,10 +73,12 @@ A hit in `full()` fails the verify command, and so blocks the merge. The factory
 
 ## Workflow hardening
 
-Add the zizmor line to `full()`. It checks four rules in every workflow file: `permissions` defaults to read and is widened per job, nothing uses `pull_request_target`, no issue text, pull request text or branch name reaches a shell step, and every action is pinned to a full commit SHA. It also reports the `issue_comment` trigger, which an agent job that answers comments needs. Mark that line `# zizmor: ignore[dangerous-triggers]` and add the reason.
+Add the zizmor line to `full()`. It reports issue text, pull request text or a branch name that reaches a shell step, an action that is not pinned to a full commit SHA, and the triggers `pull_request_target`, `workflow_run` and `issue_comment`. An agent job that answers comments needs the last one. Mark that line `# zizmor: ignore[dangerous-triggers]` and add the reason.
 
-No tool checks the rest, so apply it to every workflow file by hand:
+That mark silences the rule for every trigger in the file. zizmor also passes whatever `permissions` a job lists for itself, and the list at the top of a file with one job. So apply all of these to every workflow file by hand:
 
+- `permissions` defaults to read; grant more per job.
+- No workflow checks out or runs pull-request code under `pull_request_target`.
 - No issue title, pull request title, body or branch name is interpolated into a prompt.
 - Agent jobs run only for owners and collaborators, never automatically for forks.
 - Agent jobs get no deploy secrets.

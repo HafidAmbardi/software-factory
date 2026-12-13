@@ -9,14 +9,17 @@ Without `.factory/config.json` at the project root it does nothing.
 It prints nothing when `hooks.guard_bash` is false, when the tool is not
 `Bash`, or when the command matches any regular expression in `guard.allow`.
 Otherwise the whole command string is matched against DENY_RULES, then
-ASK_RULES, then GITHUB_MERGE, and every `git push` in it is checked for the
-default branch. On a match it prints a PreToolUse `hookSpecificOutput` object
-with `permissionDecision` set to `deny` or `ask` and a short reason. With no
-match it prints nothing. It always exits 0, including on any internal error.
+ASK_RULES. With no match, the command is split into the simple commands a
+shell would run, in order, and each merge on GitHub and each push that reaches
+the default branch asks. On a match it prints a PreToolUse
+`hookSpecificOutput` object with `permissionDecision` set to `deny` or `ask`
+and a short reason. With no match it prints nothing. It always exits 0,
+including on any internal error.
 
 The default branch is main, master, or what origin/HEAD points to. A push that
-names no branch goes where the current branch of `cwd` goes. The last two
-checks match only where a shell command can start, so a quoted mention passes.
+names no branch goes where the current branch goes: that of `cwd`, or the one
+an earlier cd, checkout or switch in the same command leads to. Quoted text
+and the body of a here-document are not commands, so a mention passes.
 
 This is a seatbelt, not the control that protects production.
 """
@@ -25,9 +28,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Pattern, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Pattern, Set, Tuple
 
 SAME_COMMAND = r"[^;&|\n]*"
 GIT = r"\bgit\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S+)?\s+)*"
@@ -37,10 +41,21 @@ RECURSIVE_FLAG = r"(?=" + SAME_COMMAND + r"\s(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recurs
 FORCE_FLAG = r"(?=" + SAME_COMMAND + r"\s(?:-[a-zA-Z]*f[a-zA-Z]*|--force)(?=\s|$))"
 PRECIOUS_RM_TARGET = r"""\s["']?(?:/\*?|~/?\*?|\$HOME/?\*?|\$\{HOME\}/?\*?|(?:\./)?\.git/?)["']?(?=\s|$|[;&|])"""
 
-COMMAND_START = r"(?:^|[;&|(\n]|\b(?:do|then|else)\s)\s*(?:\w+=\S*\s+)*(?:sudo\s+)?"
-GIT_PUSH = re.compile(COMMAND_START + GIT + r"push\b(?P<arguments>" + SAME_COMMAND + r")")
-GITHUB_MERGE = re.compile(COMMAND_START + r"gh\s+(?:pr\s+merge\b|api\b" + SAME_COMMAND + r"\bpulls/\d+/merge\b)")
-REDIRECTION = re.compile(r"^\d*[<>]")
+OPERATORS = "();<>|&\n"
+HERE_DOCUMENT = re.compile(r"""(?<!<)<<-?[ \t]*["']?(\w+)""")
+CURRENT_BRANCH_LOOKUP = re.compile(
+    r"\$\(\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+HEAD)\s*\)"
+)
+ASSIGNMENT = re.compile(r"\w+=")
+RUNS_ANOTHER_COMMAND = {
+    "!", "{", "command", "do", "elif", "else", "env", "exec", "if", "nohup", "sudo", "then", "time", "timeout",
+    "until", "while", "xargs",
+}
+GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--exec-path", "--git-dir", "--namespace", "--work-tree"}
+PUSH_OPTIONS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec"}
+GH_OPTIONS_WITH_VALUE = {"-R", "--repo"}
+MERGE_ENDPOINT = re.compile(r"(?:^|/)pulls/[^/\s]+/merge$")
+MERGE_MUTATIONS = ("mergePullRequest", "enablePullRequestAutoMerge")
 USUAL_DEFAULT_BRANCHES = {"main", "master"}
 GIT_TIMEOUT_SECONDS = 5
 
@@ -127,31 +142,139 @@ def symbolic_ref(directory: str, name: str) -> Optional[str]:
     return completed.stdout.strip() or None
 
 
-def pushes_to_default_branch(command: str, directory: str) -> bool:
-    for match in GIT_PUSH.finditer(command):
-        words = [word.strip("\"'") for word in match.group("arguments").split()]
-        options = {word for word in words if word.startswith("-")}
-        if options & {"--dry-run", "-n"}:
+def without_here_documents(command: str) -> str:
+    kept: List[str] = []
+    waiting: List[str] = []
+    for line in command.split("\n"):
+        if waiting:
+            if line.strip() == waiting[0]:
+                waiting.pop(0)
             continue
-        if options & {"--all", "--branches", "--mirror"}:
+        kept.append(line)
+        waiting = HERE_DOCUMENT.findall(line)
+    return command if waiting else "\n".join(kept)
+
+
+def without_comment(line: str) -> str:
+    return re.sub(r"(?:^|(?<=\s))#.*", "", line) if line.count("#") and not re.search(r"[\"'].*#", line) else line
+
+
+def shell_words(command: str) -> List[str]:
+    text = without_here_documents(command.replace("\\\n", " "))
+    text = "\n".join(without_comment(line) for line in CURRENT_BRANCH_LOOKUP.sub("HEAD", text).split("\n"))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=OPERATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return [word.strip("\"'") for word in re.findall(r"[^\s();<>|&]+|[();<>|&\n]+", text)]
+
+
+def simple_commands(command: str) -> Iterator[List[str]]:
+    words: List[str] = []
+    skip_target = False
+    for word in shell_words(command) + ["\n"]:
+        is_operator = bool(word) and not word.strip(OPERATORS)
+        if is_operator and ("<" in word or ">" in word):
+            if words and words[-1].isdigit():
+                words.pop()
+            skip_target = True
+        elif is_operator:
+            if words:
+                yield words
+            words, skip_target = [], False
+        elif skip_target:
+            skip_target = False
+        else:
+            words.append(word)
+
+
+def program_call(words: List[str]) -> List[str]:
+    while words and ASSIGNMENT.match(words[0]):
+        words = words[1:]
+    if words and words[0] in RUNS_ANOTHER_COMMAND:
+        starts = [index for index, word in enumerate(words) if word in ("git", "gh")]
+        return words[starts[0]:] if starts else []
+    return words
+
+
+def without_options(words: List[str], with_value: Set[str]) -> List[str]:
+    kept: List[str] = []
+    skip_value = False
+    for word in words:
+        if skip_value:
+            skip_value = False
+        elif word in with_value:
+            skip_value = True
+        elif not word.startswith("-"):
+            kept.append(word)
+    return kept
+
+
+def merges_on_github(words: List[str]) -> bool:
+    plain = without_options(words, GH_OPTIONS_WITH_VALUE)
+    if plain[1:3] == ["pr", "merge"]:
+        return True
+    if plain[1:2] != ["api"]:
+        return False
+    if any(mutation in word for word in words for mutation in MERGE_MUTATIONS):
+        return True
+    return any(MERGE_ENDPOINT.search(word) for word in words) and any(word.upper().endswith("PUT") for word in words)
+
+
+class Checkout:
+    """Where the next git command would run, and the branch it would find there."""
+
+    def __init__(self, directory: str) -> None:
+        self.directory = directory
+        self.switched_to: Optional[str] = None
+
+    def enter(self, directory: str) -> "Checkout":
+        return Checkout(os.path.join(self.directory, os.path.expanduser(directory)))
+
+    def branch(self) -> Optional[str]:
+        return self.switched_to or symbolic_ref(self.directory, "HEAD")
+
+    def default_branches(self) -> Set[str]:
+        remote_head = symbolic_ref(self.directory, "refs/remotes/origin/HEAD")
+        return USUAL_DEFAULT_BRANCHES | ({remote_head.split("/", 1)[-1]} if remote_head else set())
+
+
+def reaches_default_branch(arguments: List[str], checkout: Checkout) -> bool:
+    options = {word for word in arguments if word.startswith("-")}
+    if options & {"--dry-run", "-n"}:
+        return False
+    if options & {"--all", "--branches", "--mirror"}:
+        return True
+    refspecs = without_options(arguments, PUSH_OPTIONS_WITH_VALUE)[1:]
+    if not refspecs and "--tags" not in options:
+        refspecs = ["HEAD"]
+    names = {refspec.lstrip("+").split(":")[-1].replace("refs/heads/", "", 1) for refspec in refspecs}
+    if names & {"HEAD", "@"}:
+        names.add(checkout.branch() or "")
+    return any("*" in name for name in names) or bool(names & checkout.default_branches())
+
+
+def pushes_to_default_branch(command: str, directory: str) -> bool:
+    checkout = Checkout(directory)
+    for words in map(program_call, simple_commands(command)):
+        if words[:1] == ["cd"] and len(words) == 2:
+            checkout = checkout.enter(words[1])
+        if words[:1] != ["git"]:
+            continue
+        here, rest = checkout, words[1:]
+        while rest and rest[0].startswith("-"):
+            if rest[0] == "-C" and len(rest) > 1:
+                here = here.enter(rest[1])
+            rest = rest[2 if rest[0] in GIT_OPTIONS_WITH_VALUE else 1:]
+        if rest[:1] == ["push"] and reaches_default_branch(rest[1:], here):
             return True
-        current = symbolic_ref(directory, "HEAD")
-        refspecs = [word for word in words if not word.startswith("-") and not REDIRECTION.match(word)][1:]
-        if not refspecs and "--tags" not in options:
-            refspecs = ["HEAD"]
-        if destinations(refspecs, current) & default_branches(directory):
-            return True
+        if rest[:1] in (["checkout"], ["switch"]) and "--" not in rest:
+            names = without_options(rest[1:], set())
+            here.switched_to = names[0] if names else here.switched_to
     return False
-
-
-def destinations(refspecs: List[str], current: Optional[str]) -> Set[str]:
-    names = {refspec.lstrip("+").split(":")[-1] for refspec in refspecs}
-    return {(current or "") if name in ("HEAD", "@") else name.replace("refs/heads/", "", 1) for name in names}
-
-
-def default_branches(directory: str) -> Set[str]:
-    remote_head = symbolic_ref(directory, "refs/remotes/origin/HEAD")
-    return USUAL_DEFAULT_BRANCHES | ({remote_head.split("/", 1)[-1]} if remote_head else set())
 
 
 def decision(kind: str, reason: str) -> Dict[str, Any]:
@@ -179,17 +302,19 @@ def guard_decision(command: str, directory: str) -> Optional[Dict[str, Any]]:
             "The factory guard asks a person to confirm this command because it matches "
             "'{0}', which can destroy work or data that may not be recoverable.".format(asked),
         )
-    if GITHUB_MERGE.search(command):
+    if "merge" in command.lower() and any(
+        words[:1] == ["gh"] and merges_on_github(words) for words in map(program_call, simple_commands(command))
+    ):
         return decision(
             "ask",
-            "The factory guard asks a person to confirm this command because it merges a pull request, "
-            "and the owner decides what is merged.",
+            "The factory guard asks a person to confirm this command because it merges a pull request; "
+            "leave the pull request open and the owner can merge it.",
         )
-    if pushes_to_default_branch(command, directory):
+    if "push" in command and pushes_to_default_branch(command, directory):
         return decision(
             "ask",
-            "The factory guard asks a person to confirm this command because it pushes to the default branch. "
-            "Push a branch and open a pull request instead.",
+            "The factory guard asks a person to confirm this command because it pushes to the default branch; "
+            "push a branch and open a pull request instead.",
         )
     return None
 

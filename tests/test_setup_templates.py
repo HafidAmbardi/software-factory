@@ -314,6 +314,7 @@ class DefaultSettingsTest(unittest.TestCase):
     def test_every_copy_of_the_default_risk_paths_is_the_same(self) -> None:
         copies = {
             "docs/reference.md": self.documented["risk_paths"],
+            "sweep.py": self.sweep["DEFAULT_RISK_PATHS"],
         }
         for source, risk_paths in copies.items():
             with self.subTest(source=source):

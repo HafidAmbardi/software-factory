@@ -874,13 +874,35 @@ class TrustTest(unittest.TestCase):
         self.assertEqual(world.item(1)["author_class"], "bot")
         self.assertEqual([call for call in world.requested() if "/collaborators/" in call], [self.lookup % "owner"])
 
-    def test_failed_lookup_means_untrusted(self) -> None:
+    def test_failed_lookup_is_not_kept_and_nothing_is_written_on_its_strength(self) -> None:
+        unread = "the write access of an account could not be read"
         world = GitHubWorld(self)
-        world.permission("dave", status=500)
+        world.settings(writes="judged")
+        world.issue(1, author="dave", association="MEMBER")
+        world.pull(2, author="dave", association="MEMBER", labels=["ready-for-agent"])
+        for status in (403, 429, 502):
+            with self.subTest(status=status):
+                world.permission("dave", status=status)
+                world.log.unlink(missing_ok=True)
+                plan = world.plan()
+                self.assertEqual(decided(plan), [(1, "report", unread), (2, "report", unread)])
+                self.assertEqual([item["author_class"] for item in plan["items"]], ["unknown", "unknown"])
+                self.assertEqual(world.requested().count(self.lookup % "dave"), 2)
+                self.assertEqual(report_sections(world.report())["Needs you"], [
+                    "- 1 issue, unknown: %s: #1" % unread, "- 1 pull request, unknown: %s: #2" % unread,
+                ])
+                self.assertEqual(json.loads(world.run("label", "--all")[1]), {"added": {}, "refused": [], "left": 0})
+                self.assertIn(unread, world.run("label", "--item", "2", "--set", "needs-triage")[2])
+                self.assertEqual(world.written(), [])
+        world.permission("dave", "write")
+        self.assertEqual([item["author_class"] for item in world.plan()["items"]], ["trusted", "trusted"])
+
+    def test_login_that_github_does_not_know_is_untrusted(self) -> None:
+        world = GitHubWorld(self)
+        world.permission("dave", status=404)
         world.issue(1, author="dave", association="MEMBER")
         world.issue(2, author="dave", association="MEMBER")
-        plan = world.plan()
-        self.assertEqual([item["author_class"] for item in plan["items"]], ["untrusted", "untrusted"])
+        self.assertEqual([item["author_class"] for item in world.plan()["items"]], ["untrusted", "untrusted"])
         self.assertEqual(world.requested().count(self.lookup % "dave"), 1)
 
     def test_listed_login_is_trusted_without_a_lookup(self) -> None:
@@ -926,13 +948,21 @@ class TrustTest(unittest.TestCase):
                 self.assertFalse(plan["can_write"])
                 self.assertEqual((item["action"], item["allowed"]), ("set-label:needs-triage", False))
 
-    def test_viewer_whose_lookup_fails_cannot_write(self) -> None:
+    def test_viewer_who_cannot_push_looks_nobody_else_up(self) -> None:
         world = GitHubWorld(self)
         world.permission("owner", status=403)
         world.issue(1)
+        world.issue(2, author="alice", association="MEMBER")
         plan = world.plan()
         self.assertFalse(plan["can_write"])
-        self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
+        self.assertEqual([item["author_class"] for item in plan["items"]], ["untrusted", "untrusted"])
+        self.assertEqual([call for call in world.requested() if "/collaborators/" in call], [self.lookup % "owner"])
+
+    def test_plan_fails_when_the_access_of_the_viewer_cannot_be_read(self) -> None:
+        world = GitHubWorld(self)
+        world.permission("owner", status=502)
+        status, out, err = world.run("plan")
+        self.assertEqual((status, out, err), (2, "", "sweep: the write access of an account could not be read\n"))
 
 
 class IssueRowsTest(unittest.TestCase):
@@ -2148,7 +2178,7 @@ class LabelAllCommandTest(unittest.TestCase):
             "refused": [
                 {"item": 1, "reason": "the item is closed"},
                 {"item": 2, "reason": "the item is labelled wontfix, which the sweep never changes"},
-                {"item": 4, "reason": "the plan says report, not set-label:needs-triage"},
+                {"item": 4, "reason": "the plan says report, not set-label:needs-triage (labelled needs-triage)"},
             ],
             "left": 0,
         })
@@ -2454,17 +2484,21 @@ class GitLabTest(unittest.TestCase):
                 self.assertIn(GITLAB_REFUSAL, err)
         self.assertEqual(world.calls(), [])
 
-    def test_lookup_failure_and_low_access_mean_untrusted(self) -> None:
+    def test_no_membership_and_low_access_mean_untrusted(self) -> None:
         world = GitLabWorld(self)
         world.member(3, status=404)
         world.member(4, 20)
         world.member(5, 50)
+        world.member(6, status=500)
         world.issue(1, author_id=3, username="stranger")
         world.issue(2, author_id=4, username="reporter")
         world.issue(3, author_id=5, username="maintainer")
         world.issue(4, author_id=4, username="reporter")
+        world.issue(5, author_id=6, username="colleague")
         plan = world.plan()
-        self.assertEqual([item["author_class"] for item in plan["items"]], ["untrusted", "untrusted", "trusted", "untrusted"])
+        self.assertEqual([item["author_class"] for item in plan["items"]],
+                         ["untrusted", "untrusted", "trusted", "untrusted", "unknown"])
+        self.assertEqual(item_of(plan, 5)["action"], "report")
         self.assertEqual(world.requested().count(self.member % 4), 1)
 
     def test_bot_author_is_a_bot_and_an_unknown_one_is_untrusted(self) -> None:
@@ -2608,22 +2642,34 @@ class ExitStatusTest(unittest.TestCase):
         signed_out.route("GET", "user", {"message": "Bad credentials"}, status=401)
         no_listing = GitHubWorld(self)
         no_listing.listing_status = 500
-        unanswered = GitHubWorld(self)
-        unanswered.issue(2, labels=["ready-for-agent"])
-        unanswered.route("QUERY", "2", {"message": "Server Error"}, status=502)
-        garbled = GitHubWorld(self)
-        garbled.issue(2, labels=["ready-for-agent"])
-        garbled.route("QUERY", "2", {"data": {"repository": {"item": None}}})
-        no_checks = GitHubWorld(self)
-        no_checks.route("CHECKS", str(no_checks.pull(3)), raw="", error="Server Error on the 'zq-branch' branch")
-        worlds = (("user", signed_out), ("listing", no_listing), ("query", unanswered), ("garbled", garbled),
-                  ("checks", no_checks))
-        for name, world in worlds:
+        for name, world in (("user", signed_out), ("listing", no_listing)):
             with self.subTest(call=name):
                 status, out, err = world.run("plan")
                 self.assertEqual((status, out), (2, ""))
                 self.assertEqual(len(err.splitlines()), 1)
                 self.assertNotIn("Server Error", err)
+
+    def test_failed_call_about_one_item_makes_that_item_a_report(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="judged")
+        world.issue(1, author="carol", association="NONE")
+        for number in (2, 3):
+            world.issue(number, labels=["ready-for-agent"], title="zq-title")
+        world.route("QUERY", "2", {"message": "zq-error"}, status=502)
+        world.route("QUERY", "3", {"data": {"repository": {"item": None}}})
+        for number in (4, 5):
+            world.green_pull(number, title="zq-title")
+        world.route("CHECKS", "4", raw="", error="zq-error on the 'zq-branch' branch")
+        world.route("GET", "repos/octo/widgets/pulls/5/files", {"message": "zq-error"}, status=500)
+        unread = "the details could not be read"
+        plan = world.plan()
+        self.assertEqual([item["row"] for item in plan["items"]],
+                         ["issue-new-untrusted", "issue-unread", "issue-unread", "pr-unread", "pr-unread"])
+        self.assertEqual(decided(plan)[1:], [(number, "report", unread) for number in (2, 3, 4, 5)])
+        self.assertNotIn("zq-", json.dumps(plan))
+        self.assertEqual(report_sections(world.report())["Needs you"], [
+            "- 2 issues, trusted: %s: #2, #3" % unread, "- 2 pull requests, trusted: %s: #4, #5" % unread,
+        ])
 
     def test_item_that_does_not_exist_is_2(self) -> None:
         world = GitHubWorld(self)

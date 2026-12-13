@@ -705,8 +705,18 @@ class HandledByPullRequestTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def handled(self) -> Dict[str, Any]:
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["handled_by_pull_request"]
+    def handled(self, root: Any = None) -> Dict[str, Any]:
+        root = root or self.root
+        return audit_facts.build_report(root, True, str(root / "no-claude"), gh=forbidden_gh)["handled_by_pull_request"]
+
+    def write_report(self, day: str = "2026-03-01", text: str = "") -> None:
+        write(self.root / "docs" / "factory" / "audits" / (day + ".md"), "---\ndate: %s\n---\n%s" % (day, text))
+
+    def commit(self) -> None:
+        if not (self.root / ".git").exists():
+            git(self.root, "init", "-q")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "x")
 
     def write_findings(self) -> None:
         write(self.root / "docs" / "factory" / "findings.md", "\n".join([
@@ -731,17 +741,73 @@ class HandledByPullRequestTest(unittest.TestCase):
             "",
         ]))
 
+    def add_handled(self, line: str) -> None:
+        path = self.root / "docs" / "factory" / "findings.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("\n## Later\n", line + "\n\n## Later\n"), encoding="utf-8")
+
     def test_no_file(self) -> None:
-        self.assertEqual(self.handled(), {"total": 0, "since_last_audit": 0, "areas": {}})
+        self.assertEqual(self.handled(), {"total": 0, "since_last_audit": 0, "areas": {}, "counted_by": None})
 
     def test_no_audit_counts_everything(self) -> None:
         self.write_findings()
-        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 4, "areas": {"verify": 3, "review": 1}})
+        self.assertEqual(self.handled(), {
+            "total": 4, "since_last_audit": 4, "areas": {"verify": 3, "review": 1}, "counted_by": None,
+        })
 
-    def test_lines_before_and_after_the_last_audit(self) -> None:
+    def test_counts_the_lines_that_the_commit_of_the_last_report_did_not_have(self) -> None:
         self.write_findings()
-        write(self.root / "docs" / "factory" / "audits" / "2026-03-01.md", "---\ndate: 2026-03-01\n---\n")
-        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 2, "areas": {"verify": 1, "review": 1}})
+        self.write_report()
+        self.commit()
+        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 0, "areas": {}, "counted_by": "commit"})
+        self.add_handled("- 2026-01-01 | hooks | open at the audit | x -> pull request #7")
+        self.commit()
+        self.add_handled("- 2026-01-02 | hooks | open at the audit | caf\u00e9 -> pull request #8")
+        self.assertEqual(
+            self.handled(), {"total": 6, "since_last_audit": 2, "areas": {"hooks": 2}, "counted_by": "commit"}
+        )
+        self.write_report(text="Corrected.\n")
+        self.commit()
+        self.assertEqual(self.handled()["since_last_audit"], 0)
+
+    def test_every_line_is_new_when_the_commit_of_the_last_report_had_no_findings_file(self) -> None:
+        self.write_report()
+        self.commit()
+        self.write_findings()
+        handled = self.handled()
+        self.assertEqual((handled["since_last_audit"], handled["counted_by"]), (4, "commit"))
+
+    def test_works_in_a_folder_of_a_larger_repository(self) -> None:
+        outer = self.root
+        self.root = outer / "product"
+        self.write_findings()
+        self.write_report()
+        self.root, inner = outer, self.root
+        self.commit()
+        self.assertEqual(self.handled(inner)["since_last_audit"], 0)
+        self.assertEqual(self.handled(inner)["counted_by"], "commit")
+
+    def test_falls_back_to_the_dates_without_the_commit_of_the_last_report(self) -> None:
+        by_date = {"total": 4, "since_last_audit": 2, "areas": {"verify": 1, "review": 1}, "counted_by": "date"}
+        self.write_findings()
+        self.write_report()
+        with self.subTest("no git repository"):
+            self.assertEqual(self.handled(), by_date)
+        with self.subTest("no git program"), mock.patch.dict(os.environ, {"PATH": ""}):
+            self.assertEqual(self.handled(), by_date)
+        self.commit()
+        self.add_handled("- 2026-03-06 | review | after the audit | x -> pull request #7")
+        self.commit()
+        clone = self.root / "clone"
+        git(self.root, "clone", "-q", "--depth", "1", "file://%s" % self.root, str(clone))
+        with self.subTest("a shallow clone"):
+            self.assertEqual(self.handled(clone), {
+                "total": 5, "since_last_audit": 3, "areas": {"verify": 1, "review": 2}, "counted_by": "date",
+            })
+        self.write_report("2026-03-05")
+        with self.subTest("a report that is not committed yet"):
+            self.assertEqual(self.handled(), {
+                "total": 5, "since_last_audit": 1, "areas": {"review": 1}, "counted_by": "date",
+            })
 
 
 class ThisRepositoryTest(unittest.TestCase):

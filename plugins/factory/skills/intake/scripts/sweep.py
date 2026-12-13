@@ -40,12 +40,16 @@ Switch: the Actions variable AGENTS_ENABLED. Missing means on; false, 0, off
 or no means off; any other failure means off, with a note.
 
 plan never writes. It prints one object: host, repo, viewer, can_write,
-enabled, writes, generated_at, limits, counts, items (sorted by number) and
-notes. Each item has number, kind, url, author, author_class, created_at,
-updated_at, age_days, labels, row, action, allowed, reason and flags; where
+enabled, writes, generated_at, limits, counts, notes and items, which are
+sorted by number and stand on one line each. An item has number, kind, author,
+author_class, age_days, labels, row, action, allowed, reason and flags; where
 they apply deferred, build_from, checks, failing_checks,
-review_comments_waiting and looks; and either title and body (trusted author)
-or text_chars. Rows, first match: issue-conflict, issue-ready, issue-parked,
+review_comments_waiting and looks; and either title (trusted author) or
+text_chars. A trusted author's item has a body too when its action is
+judge-readiness or queue, because no other step reads one. An item leaves out
+every key but allowed whose value is empty, null or false, and keeps a 0.
+
+Rows, first match: issue-conflict, issue-ready, issue-parked,
 issue-needs-info, issue-new-trusted, issue-new-untrusted, pr-foreign, pr-bot,
 pr-risk-unlabelled, pr-agent, pr-owner. Actions: none, report, queue,
 set-label:<label>, judge-readiness. A set-label action is allowed from
@@ -113,6 +117,7 @@ DEFAULT_RISK_PATHS = (
 )
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
+BODY_ACTIONS = (JUDGE, "queue")
 SET_LABEL = "set-label:"
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
@@ -283,6 +288,10 @@ def text_of(value: Any) -> str:
 
 def one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+def is_blank(value: Any) -> bool:
+    return value is None or value is False or value in ("", [], {})
 
 
 def is_count(value: Any) -> bool:
@@ -516,9 +525,6 @@ class Tracker:
     def entries(self) -> List[Entry]:
         raise NotImplementedError
 
-    def url(self, entry: Entry) -> str:
-        raise NotImplementedError
-
     def ready_issue(self, entry: Entry, author_class: str) -> Decision:
         raise NotImplementedError
 
@@ -608,9 +614,6 @@ class GitHub(Tracker):
         if entry is None or entry.number != number:
             raise unexpected("GET %s" % path)
         return entry
-
-    def url(self, entry: Entry) -> str:
-        return "https://%s/%s/%s/%d" % (self.host, self.repo, "issues" if entry.kind == "issue" else "pull", entry.number)
 
     def comments_at(self, path: str) -> List[Comment]:
         comments = [
@@ -850,10 +853,6 @@ class GitLab(Tracker):
         found += [self.entry_of(row, "pull_request") for row in self.api.rows(self.base + "/merge_requests" + query)]
         return [entry for entry in found if entry is not None]
 
-    def url(self, entry: Entry) -> str:
-        section = "issues" if entry.kind == "issue" else "merge_requests"
-        return "https://%s/%s/-/%s/%d" % (self.host, self.repo, section, entry.number)
-
     def ready_issue(self, entry: Entry, author_class: str) -> Decision:
         return Decision("issue-ready", "report", "label history is not read on GitLab; the owner starts the queue")
 
@@ -1040,28 +1039,24 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
     item: Dict[str, Any] = {
         "number": entry.number,
         "kind": entry.kind,
-        "url": tracker.url(entry),
-        "author": entry.author.login or None,
+        "author": entry.author.login,
         "author_class": author_class,
-        "created_at": iso_utc(entry.created),
-        "updated_at": iso_utc(entry.updated),
         "age_days": whole_days(entry.created, now),
-        "labels": list(entry.labels),
+        "labels": entry.labels,
         "row": decision.row,
         "action": decision.action,
         "allowed": False,
         "reason": decision.reason,
         "flags": decision.flags,
+        **decision.extras,
     }
-    if decision.action == JUDGE:
-        item["deferred"] = False
-    item.update(decision.extras)
     if author_class == "trusted":
         item["title"] = entry.title
-        item["body"] = entry.body
+        if decision.action in BODY_ACTIONS:
+            item["body"] = entry.body
     else:
         item["text_chars"] = len(entry.title) + len(entry.body)
-    return item
+    return {key: value for key, value in item.items() if key == "allowed" or not is_blank(value)}
 
 
 def count_items(items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1073,7 +1068,7 @@ def count_items(items: List[Dict[str, Any]]) -> Dict[str, Any]:
         "pull_requests": sum(1 for item in items if item["kind"] == "pull_request"),
         "untrusted": sum(1 for item in items if item["author_class"] == "untrusted"),
         "bots": sum(1 for item in items if item["author_class"] == "bot"),
-        "deferred": sum(1 for item in items if item.get("deferred")),
+        "deferred": sum(1 for item in items if "deferred" in item),
         "by_action": {action: by_action[action] for action in sorted(by_action)},
     }
 
@@ -1093,8 +1088,9 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
         item = build_item(tracker, entry, now)
         if item["action"] == JUDGE:
             judged += 1
-            item["deferred"] = judged > settings.max_items
-        item["allowed"] = gate.blocker(item["action"], item.get("deferred", False)) is None
+            if judged > settings.max_items:
+                item["deferred"] = True
+        item["allowed"] = gate.blocker(item["action"], "deferred" in item) is None
         items.append(item)
     items.sort(key=lambda item: (item["number"], item["kind"]))
     return {
@@ -1107,13 +1103,18 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
         "generated_at": iso_utc(now),
         "limits": {"max_items": settings.max_items, "stale_days": settings.stale_days},
         "counts": count_items(items),
-        "items": items,
         "notes": notes + tracker.notes,
+        "items": items,
     }
 
 
+def render_json(plan: Dict[str, Any]) -> str:
+    facts = json.dumps({key: value for key, value in plan.items() if key != "items"})
+    return '%s, "items": [\n%s\n]}\n' % (facts[:-1], ",\n".join(map(json.dumps, plan["items"])))
+
+
 def report_section(item: Dict[str, Any]) -> Optional[str]:
-    if item.get("deferred"):
+    if "deferred" in item:
         return "Deferred"
     if item["action"] == "queue":
         return "Ready for the queue"
@@ -1133,13 +1134,12 @@ def report_line(item: Dict[str, Any], gate: Gate) -> str:
         text = "build from the issue body" if comment_id is None else "build from comment %d" % comment_id
     else:
         text = "judge readiness" if action == JUDGE else "set %s" % action[len(SET_LABEL):]
-        if item["reason"]:
-            text = "%s (%s)" % (text, item["reason"])
-        blocker = gate.blocker(action, item.get("deferred", False))
+        text = "%s (%s)" % (text, item["reason"])
+        blocker = gate.blocker(action, "deferred" in item)
         if blocker:
             text = "would %s, but %s" % (text, blocker)
     kind = "issue" if item["kind"] == "issue" else "pull request"
-    line = "- #%d %s, %s, %s old: %s" % (item["number"], kind, item["author_class"], days_text(item["age_days"]), text)
+    line = "- #%d %s, %s, %s old: %s" % (item["number"], kind, item["author_class"], days_text(item.get("age_days")), text)
     if "title" in item:
         line += ' ("%s")' % one_line(item["title"])
     return line
@@ -1279,7 +1279,7 @@ def run(args: argparse.Namespace) -> str:
     if args.command == "plan":
         tracker.sign_in()
         plan = build_plan(tracker, now)
-        return render_report(plan) if args.format == "report" else json.dumps(plan, indent=2) + "\n"
+        return render_report(plan) if args.format == "report" else render_json(plan)
     if not isinstance(tracker, GitHub):
         raise Refused(GITLAB_REFUSAL)
     if args.command == "label":

@@ -520,7 +520,10 @@ class EvalsTest(unittest.TestCase):
         write(results / "latest.json", "not dated")
         now = dt.datetime(2026, 2, 11, 9, 0).astimezone()
         evals = self.evals(now)
-        self.assertEqual(evals["results"], {"file": "docs/factory/evals/2026-02-01.json", "date": "2026-02-01", "age_days": 10})
+        self.assertEqual(evals["results"], dict(
+            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=10,
+        ))
+        self.assertEqual(evals["no_gain"], [])
         self.assertEqual(evals["unmeasured"], [
             {"skill": "review", "reason": "no eval case"},
             {"skill": "setup", "reason": "no eval case"},
@@ -531,6 +534,114 @@ class EvalsTest(unittest.TestCase):
         write(self.root / "docs" / "factory" / "evals" / "2026-02-01.json", "{}")
         unmeasured = self.evals()["unmeasured"]
         self.assertEqual([u["skill"] for u in unmeasured], ["review", "setup"])
+
+
+PLAIN_RESULTS = {
+    "cases_passed": None, "cases_total": None, "mean_delta": None,
+    "claude_version": None, "partial": None, "cases": [],
+}
+
+
+def eval_case(name: str, score: Any, delta: Any) -> Dict[str, Any]:
+    return {"name": name, "aggregates": {"score": score, "delta": delta}}
+
+
+class EvalResultsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        plugin_manifest(self.root, "one")
+        skills = self.root / "plugins" / "one" / "skills"
+        evals = self.root / "plugins" / "one" / "evals"
+        cases = {
+            "gain": ["gain-a", "gain-b"], "zero": ["zero-a"], "neg": ["neg-a"], "nulled": ["nulled-a"],
+            "missing": ["missing-a"], "partly": ["partly-a", "partly-b"], "nocase": [],
+        }
+        for skill, names in cases.items():
+            write(skills / skill / "SKILL.md", skill_text(skill, "Does %s." % skill))
+            for name in names:
+                write(evals / name / "prompt.md", "prompt\n")
+        self.results = self.root / "docs" / "factory" / "evals"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def evals(self) -> Dict[str, Any]:
+        now = dt.datetime(2026, 2, 3, 9, 0).astimezone()
+        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+
+    def test_json_results_document(self) -> None:
+        document = {
+            "schemaVersion": 1,
+            "claudeVersion": "2.1.400",
+            "partial": False,
+            "aggregates": {"casesPassed": 5, "casesTotal": 6, "meanDelta": 0.05},
+            "cases": [
+                eval_case("gain-a", 1.0, 0.3),
+                eval_case("gain-b", 1.0, 0),
+                eval_case("zero-a", 0.5, 0),
+                eval_case("neg-a", 0.2, -0.4),
+                eval_case("nulled-a", 0.9, None),
+                eval_case("partly-a", 0.9, -0.1),
+                {"name": "bare"},
+            ],
+        }
+        write(self.results / "2026-02-01.json", json.dumps(document))
+        evals = self.evals()
+        self.assertEqual(evals["results"], {
+            "file": "docs/factory/evals/2026-02-01.json", "date": "2026-02-01", "age_days": 2,
+            "cases_passed": 5, "cases_total": 6, "mean_delta": 0.05,
+            "claude_version": "2.1.400", "partial": False,
+            "cases": [
+                {"name": "gain-a", "score": 1.0, "delta": 0.3},
+                {"name": "gain-b", "score": 1.0, "delta": 0},
+                {"name": "zero-a", "score": 0.5, "delta": 0},
+                {"name": "neg-a", "score": 0.2, "delta": -0.4},
+                {"name": "nulled-a", "score": 0.9, "delta": None},
+                {"name": "partly-a", "score": 0.9, "delta": -0.1},
+                {"name": "bare", "score": None, "delta": None},
+            ],
+        })
+        self.assertEqual(evals["no_gain"], [
+            {"skill": "neg", "cases": ["neg-a"]},
+            {"skill": "zero", "cases": ["zero-a"]},
+        ])
+        self.assertEqual(evals["unmeasured"], [
+            {"skill": "missing", "reason": "not in the last recorded result"},
+            {"skill": "nocase", "reason": "no eval case"},
+        ])
+
+    def test_missing_fields_become_null(self) -> None:
+        write(self.results / "2026-02-01.json", json.dumps({"schemaVersion": 1}))
+        evals = self.evals()
+        self.assertEqual(evals["results"], dict(
+            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=2,
+        ))
+        self.assertEqual(evals["no_gain"], [])
+        reasons = {u["skill"]: u["reason"] for u in evals["unmeasured"]}
+        self.assertEqual(reasons["gain"], "not in the last recorded result")
+
+    def test_plain_shape_for_other_results_files(self) -> None:
+        documents = {
+            "2026-02-01.md": "# Not JSON\n",
+            "2026-02-01.json": "{ broken",
+            "2026-02-01-v2.json": json.dumps({"schemaVersion": 2, "cases": [eval_case("neg-a", 0, -1)]}),
+        }
+        for name, content in documents.items():
+            with self.subTest(file=name):
+                for old in self.results.glob("*") if self.results.is_dir() else []:
+                    old.unlink()
+                write(self.results / name, content)
+                evals = self.evals()
+                self.assertEqual(evals["results"], dict(
+                    PLAIN_RESULTS, file="docs/factory/evals/" + name, date="2026-02-01", age_days=2,
+                ))
+                self.assertEqual(evals["no_gain"], [])
+                self.assertEqual(evals["unmeasured"], [{"skill": "nocase", "reason": "no eval case"}])
+
+    def test_no_results_file_gives_empty_no_gain(self) -> None:
+        self.assertEqual(self.evals()["no_gain"], [])
 
 
 class HandledByPullRequestTest(unittest.TestCase):

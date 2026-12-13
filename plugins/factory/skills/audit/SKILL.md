@@ -51,7 +51,7 @@ Skip this step when the repository has no `toolbox.json` or `scout.enabled` is f
 
 ## 8. Write the report
 
-Copy [report-template.md](report-template.md) to `docs/factory/audits/<today>.md` and fill it in. Rank findings by risk, then by effort saved. At most ten findings; say how many were left out.
+Copy [report-template.md](report-template.md) to `docs/factory/audits/<today>.md`, or to `<today>b.md` when today already has a report, and fill it in. Rank findings by risk, then by effort saved. At most ten findings; say how many were left out.
 
 Each finding gets one verdict: `keep`, `update`, `replace`, `remove`, `bump`, `hold` or `drop`.
 

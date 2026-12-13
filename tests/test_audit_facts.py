@@ -229,6 +229,11 @@ class AuditFactsTest(unittest.TestCase):
         self.assertFalse(report["overdue"]["audit"])
         self.assertFalse(report["overdue"]["improve"])
 
+    def test_second_audit_of_a_day_is_the_newer_one(self) -> None:
+        for name in ("2026-03-01.md", "2026-03-01b.md"):
+            write(self.root / "docs" / "factory" / "audits" / name, "---\ndate: 2026-03-01\n---\n")
+        self.assertEqual(self.report()["last_audit"]["file"], "docs/factory/audits/2026-03-01b.md")
+
     def test_config_errors(self) -> None:
         config = self.report()["config"]
         self.assertTrue(config["present"])

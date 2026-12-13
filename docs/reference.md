@@ -363,7 +363,7 @@ All subprocesses run with the current Python interpreter and a 120-second limit.
 
 Front matter is a block of `key: value` lines between two `---` lines at the top of the file. Values are plain strings; lists are comma-separated.
 
-**Audit report**, `docs/factory/audits/YYYY-MM-DD.md`:
+**Audit report**, `docs/factory/audits/YYYY-MM-DD.md`. A second report on the same day gets a letter after the date, `YYYY-MM-DDb.md`, and counts as the newer one:
 
 ```
 ---

@@ -142,6 +142,18 @@ def days_ago(days: float, form: str = "%Y-%m-%dT%H:%M:%SZ") -> str:
     return (NOW - dt.timedelta(days=days)).strftime(form)
 
 
+def changes(*logins: Optional[str], more: bool = False) -> Dict[str, Any]:
+    return {"pageInfo": {"hasNextPage": more}, "nodes": [{"editor": actor(login)} for login in logins]}
+
+
+def edited(*logins: Optional[str], more: bool = False, complete: bool = True) -> Dict[str, Any]:
+    return {
+        "lastEditedAt": days_ago(0.1) if logins else None,
+        "includesCreatedEdit": bool(logins) and complete,
+        "edits": changes(*logins, more=more),
+    }
+
+
 def said(author: str, association: str, body: str) -> Dict[str, Any]:
     return {"author": actor(author), "authorAssociation": association, "body": body}
 
@@ -357,9 +369,9 @@ class GitHubWorld(World):
     def switch(self, value: str) -> None:
         self.route("GET", self.switch_path, {"name": "AGENTS_ENABLED", "value": value})
 
-    def issue(self, number: int, author: str = "owner", association: str = "OWNER", labels: Sequence[str] = (),
-              title: str = "A title", body: Optional[str] = "A body", age: float = 1.0, idle: Optional[float] = None,
-              kind: str = "User", state: str = "open") -> Dict[str, Any]:
+    def listed(self, number: int, author: str = "owner", association: str = "OWNER", labels: Sequence[str] = (),
+               title: str = "A title", body: Optional[str] = "A body", age: float = 1.0, idle: Optional[float] = None,
+               kind: str = "User", state: str = "open") -> Dict[str, Any]:
         entry = {
             "number": number,
             "state": state,
@@ -373,7 +385,12 @@ class GitHubWorld(World):
             "html_url": "https://github.com/octo/widgets/issues/%d" % number,
         }
         self.entries.append(entry)
-        self.facts(number, labelings={"nodes": []}, comments=page())
+        self.facts(number, labelings={"nodes": []}, renames=changes(), comments=page())
+        return entry
+
+    def issue(self, number: int, **fields: Any) -> Dict[str, Any]:
+        entry = self.listed(number, **fields)
+        self.facts(number, **edited())
         return entry
 
     def facts(self, number: int, **facts: Any) -> None:
@@ -383,7 +400,7 @@ class GitHubWorld(World):
 
     def pull(self, number: int, head: Optional[str] = "octo/widgets", merge_state: str = "CLEAN",
              draft: bool = False, **fields: Any) -> int:
-        entry = self.issue(number, **fields)
+        entry = self.listed(number, **fields)
         entry["pull_request"] = {"url": "https://api.github.com/%s/pulls/%d" % (self.base, number)}
         self.facts(number, isCrossRepository=head != "octo/widgets", isDraft=draft, mergeStateStatus=merge_state,
                    reviews=page(), verdicts={"nodes": []})
@@ -397,7 +414,8 @@ class GitHubWorld(World):
         self.facts(number, labelings={"nodes": list(events)})
 
     def comments(self, number: int, *comments: Dict[str, Any], more: bool = False) -> None:
-        self.facts(number, comments=page(*comments, more=more))
+        history = {} if "isDraft" in self.items[number] else edited()
+        self.facts(number, comments=page(*({**history, **entry} for entry in comments), more=more))
         for entry in comments:
             self.route("PATCH", "%s/issues/comments/%d" % (self.base, entry["databaseId"]), {"id": entry["databaseId"]})
 
@@ -1228,7 +1246,19 @@ class IssueRowsTest(unittest.TestCase):
         item = world.item(5)
         self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
         self.assertNotIn("deferred", item)
-        self.assertNotIn("QUERY 5", world.requested())
+        self.assertNotIn("question", item)
+
+    def test_new_issue_that_the_sweep_asked_about_before_carries_the_answers(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(5)
+        world.comments(
+            5,
+            comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=0.9),
+            comment(30, "owner", "It is version 2.", "OWNER", age=0.5),
+        )
+        item = world.item(5)
+        self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
+        self.assertEqual((item["body"], item["question"], item["replies"]), ("A body", "Which version?", ["It is version 2."]))
 
     def test_new_issue_from_an_untrusted_author_or_a_bot_goes_to_triage(self) -> None:
         world = GitHubWorld(self)
@@ -1658,6 +1688,127 @@ class SecurityTest(unittest.TestCase):
         self.assertNotIn("question", item)
 
 
+class EditedTextTest(unittest.TestCase):
+    foreign = "its text is copied from another post, or edited by an account not known to have write access"
+    histories: Tuple[Tuple[str, Dict[str, Any], bool], ...] = (
+        ("nobody", {}, True),
+        ("its author", {**edited("owner", "owner"), "renames": changes("owner")}, True),
+        ("a colleague", {**edited("owner", "alice"), "renames": changes("alice")}, True),
+        ("somebody without write access", edited("owner", "mallory", "owner"), False),
+        ("a bot", edited("owner", "helper[bot]"), False),
+        ("a deleted account", edited("owner", None), False),
+        ("more than one query gives", edited("owner", "owner", more=True), False),
+        ("somebody before the history begins", edited("owner", complete=False), False),
+        ("somebody GitHub does not name", {"lastEditedAt": days_ago(1)}, False),
+        ("somebody without write access, the title", {"renames": changes("owner", "mallory")}, False),
+        ("more than one query gives, the title", {"renames": changes("owner", more=True)}, False),
+    )
+
+    def world(self, *labels: str, **facts: Any) -> GitHubWorld:
+        world = GitHubWorld(self)
+        world.settings(writes="judged")
+        world.permission("alice", "write")
+        world.permission("mallory", "read")
+        world.issue(2, labels=labels, title="zq-title", body="zq-body")
+        world.events(2, *(labeled(label, "owner") for label in labels))
+        world.facts(2, **facts)
+        return world
+
+    def outputs(self, world: GitHubWorld) -> str:
+        return "".join(world.run("plan", "--format", form)[1] for form in ("json", "report"))
+
+    def test_new_issue(self) -> None:
+        for name, facts, trusted in self.histories:
+            with self.subTest(edited_by=name):
+                world = self.world(**facts)
+                item = world.item(2)
+                if trusted:
+                    self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
+                    self.assertEqual((item["title"], item["body"]), ("zq-title", "zq-body"))
+                else:
+                    self.assertEqual((item["row"], item["action"]), ("issue-new-untrusted", "set-label:needs-triage"))
+                    self.assertEqual(item["reason"], "new issue; " + self.foreign)
+                    self.assertNotIn("zq-", self.outputs(world))
+
+    def test_ready_issue(self) -> None:
+        brief = comment(11, "owner", "## Agent Brief\nDo this.", "OWNER")
+        for name, facts, trusted in self.histories:
+            with self.subTest(edited_by=name):
+                world = self.world("ready-for-agent", **facts)
+                item = world.item(2)
+                if trusted:
+                    self.assertEqual((item["action"], item["title"], item["body"]), ("queue", "zq-title", "zq-body"))
+                else:
+                    self.assertEqual((item["action"], item["reason"]),
+                                     ("report", "no agent brief from a person with write access; " + self.foreign))
+                    self.assertNotIn("zq-", self.outputs(world))
+                    world.comments(2, brief)
+                    self.assertEqual(world.item(2)["build_from"], "the agent brief in comment 11")
+                    self.assertNotIn("zq-", self.outputs(world))
+
+    def test_issue_with_an_answer(self) -> None:
+        for name, facts, trusted in self.histories:
+            with self.subTest(edited_by=name):
+                world = self.world("needs-info", **facts)
+                world.comments(2, comment(30, "owner", "zq-reply", "OWNER"))
+                item = world.item(2)
+                if trusted:
+                    self.assertEqual((item["action"], item["title"], item["body"]), ("judge-readiness", "zq-title", "zq-body"))
+                else:
+                    self.assertEqual((item["action"], item["reason"]), ("report", "the reporter replied"))
+                    self.assertNotIn("zq-", self.outputs(world))
+
+    def test_brief_and_question_that_an_outsider_edited_do_not_count(self) -> None:
+        older = comment(10, "owner", "## Agent Brief\nDo this.", "OWNER", age=4)
+        changed = {**comment(11, "owner", "## Agent Brief\nzq-brief", "OWNER", age=3), **edited("owner", "mallory")}
+        world = self.world("ready-for-agent", **edited("mallory"))
+        world.comments(2, older, changed)
+        self.assertEqual(world.item(2)["build_from"], "the agent brief in comment 10")
+        self.assertNotIn("zq-", self.outputs(world))
+        world.comments(2, changed)
+        self.assertEqual(world.item(2)["action"], "report")
+        world = self.world("needs-info")
+        world.comments(
+            2,
+            comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4),
+            {**comment(21, "owner", "zq-question\n\n" + marker(2), "OWNER", age=3), **edited("owner", "mallory")},
+            comment(30, "owner", "It is version 2.", "OWNER", age=1),
+        )
+        item = world.item(2)
+        self.assertEqual((item["action"], item["looks"], item["question"]), ("judge-readiness", 1, "Which version?"))
+
+    def test_answer_that_an_outsider_edited_is_reported_and_not_shown(self) -> None:
+        question = comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4)
+        answer = {**comment(30, "owner", "zq-reply", "OWNER", age=1), **edited("owner", "mallory")}
+        for label in ("needs-info", "ready-for-agent"):
+            with self.subTest(label=label):
+                world = self.world(label)
+                world.comments(2, question, answer)
+                item = world.item(2)
+                self.assertEqual((item["row"], item["action"], item["reason"]),
+                                 ("issue-unread", "report", "a reply was edited by an account not known to have write access"))
+                self.assertNotIn("zq-", self.outputs(world))
+
+    def test_nothing_is_shown_when_an_editor_cannot_be_looked_up(self) -> None:
+        world = self.world(**edited("owner", "alice"))
+        world.permission("alice", status=502)
+        item = world.item(2)
+        self.assertEqual((item["action"], item["reason"]), ("report", "the write access of an account could not be read"))
+        self.assertNotIn("zq-", self.outputs(world))
+
+    def test_title_of_a_pull_request_is_shown_unless_an_outsider_changed_it(self) -> None:
+        for editors, shown in ((("owner", "alice"), True), (("mallory",), False)):
+            with self.subTest(editors=editors):
+                world = GitHubWorld(self)
+                world.permission("alice", "write")
+                world.permission("mallory", "read")
+                for number, head in ((4, "octo/widgets"), (5, "owner/widgets")):
+                    world.facts(world.green_pull(number, title="zq-title", head=head), renames=changes(*editors))
+                items = world.plan()["items"]
+                self.assertEqual([item["row"] for item in items], ["pr-open", "pr-foreign"])
+                self.assertEqual([item.get("title") for item in items], ["zq-title" if shown else None] * 2)
+
+
 class StageTest(unittest.TestCase):
     allowed = {
         "none": {"set-label:needs-triage": False, "set-label:ready-for-human": False, "set-label:risk:high": False,
@@ -1776,6 +1927,17 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual(plan["counts"]["deferred"], 2)
         self.assertNotIn("deferred", item_of(plan, 5))
         self.assertTrue(item_of(plan, 5)["allowed"])
+
+    def test_deferred_items_are_not_read_and_carry_no_text(self) -> None:
+        world = self.world(2)
+        world.issue(6, labels=["needs-info"], age=0.5)
+        world.comments(6, comment(60, "owner", "It is version 2.", "OWNER", age=0.1))
+        items = world.plan()["items"]
+        self.assertEqual([item.get("title") for item in items], [None, "A title", None, "A title", None, None])
+        self.assertEqual([[key for key in ("body", "replies") if key in item] for item in items],
+                         [[], ["body"], [], ["body"], [], []])
+        self.assertEqual([item.get("deferred") for item in items], [True, None, True, None, None, True])
+        self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], ["QUERY 4", "QUERY 2", "QUERY 6"])
 
     def test_nothing_is_deferred_within_the_limit(self) -> None:
         plan = self.world(4).plan()

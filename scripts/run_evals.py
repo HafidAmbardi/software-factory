@@ -4,18 +4,26 @@
 Usage: run_evals.py [--plugin DIR] [--case GLOB] [--runs N]
                     [--max-cost-usd N] [--out-dir DIR] [--from-json FILE]
 
-Runs `claude plugin eval` on --plugin (default plugins/factory) up to a cost
+Runs `claude plugin eval` on --plugin (default ./plugins/factory) up to a cost
 of --max-cost-usd (default 5), and writes <out-dir>/<YYYY-MM-DD>.json (local
 date; --out-dir defaults to docs/factory/evals). A run spends the plan usage
-of the person who starts it. --from-json reads an existing result document
-and runs nothing, so only --out-dir applies with it. Relative paths are taken
-from the repository root, which is the parent of this script's folder.
+of the person who starts it. Its full result, with excerpts and local paths,
+stays in <plugin>/evals/results/<timestamp>/, which git ignores for a plugin
+under plugins/. --from-json reads such an aggregate-result.json and runs
+nothing, so only --out-dir applies with it.
+
+Relative paths are taken from the repository root, which is the parent of
+this script's folder. A --plugin that starts with neither a dot nor a slash
+gets `./` in front, so that it is never read as the name of an installed
+plugin.
 
 Claude Code is found as scripts/verify finds it: CLAUDE_BIN and nothing else
 when that is set, else CLAUDE_CODE_EXECPATH when it can run, else `claude` on
 PATH. The command keeps the terminal. The person reads and answers its
 questions, Ctrl-C is left to it, it has no time limit, and no flag that
-answers a question for the person is passed.
+answers a question for the person is passed. Nor is --json, under which it
+refuses an untrusted folder instead of asking about it
+(https://code.claude.com/docs/en/plugin-evals.md).
 
 The record holds schemaVersion, claudeVersion, partial, partialReason,
 costUsd, aggregates (overallScore, casesPassed, casesTotal, meanDelta) and
@@ -28,11 +36,12 @@ When today's record exists, a new case replaces the one of the same name and
 the other cases stay. If any stays, aggregates is null, because the totals of
 one run do not describe a merged list.
 
-Prints how many cases were replaced, added and kept, then the path of the
-record. The exit status is that of the command as a shell reports it, or 0
-with --from-json. When no record is written, one line on stderr says why and
-the exit status is 1, or that of the command when it failed and left no
-readable result. A usage error exits 2.
+Prints the path of the run's report.html when there is one, then how many
+cases were replaced, added and kept, then the path of the record. The exit
+status is that of the command as a shell reports it, or 0 with --from-json.
+When no record is written, one line on stderr says why and the exit status is
+1, or that of the command when it failed and left no readable result. A usage
+error exits 2.
 """
 from __future__ import annotations
 
@@ -45,7 +54,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -65,6 +73,10 @@ class _Problem(Exception):
     def __init__(self, message: str, status: int = 1) -> None:
         super().__init__(message)
         self.status = status
+
+
+def plugin_path(text: str) -> str:
+    return text if text.startswith((".", "/")) else "./" + text
 
 
 def not_a_flag(text: str) -> str:
@@ -106,6 +118,14 @@ def run_to_the_end(command: List[str]) -> int:
         return status if status >= 0 else 128 - status
 
 
+def new_results_folder(plugin: str) -> str:
+    while True:
+        timestamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H-%M-%S-%fZ")
+        folder = os.path.join(plugin, "evals", "results", timestamp)
+        if not os.path.exists(folder):
+            return folder
+
+
 def read_object(path: Path) -> Optional[Dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -118,16 +138,18 @@ def result_of_run(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     claude = claude_command()
     if claude is None:
         raise _Problem(NO_CLAUDE_CODE)
-    with tempfile.TemporaryDirectory() as folder:
-        result_file = Path(folder) / "result.json"
-        command = [claude, "plugin", "eval", args.plugin, "--no-publish", "--json", str(result_file)]
-        command += ["--max-cost-usd", args.max_cost_usd]
-        if args.case is not None:
-            command += ["--case", args.case]
-        if args.runs is not None:
-            command += ["--runs", args.runs]
-        status = run_to_the_end(command)
-        result = read_object(result_file)
+    folder = new_results_folder(args.plugin)
+    command = [claude, "plugin", "eval", args.plugin, "--no-publish", "--output-dir", folder]
+    command += ["--max-cost-usd", args.max_cost_usd]
+    if args.case is not None:
+        command += ["--case", args.case]
+    if args.runs is not None:
+        command += ["--runs", args.runs]
+    status = run_to_the_end(command)
+    report = os.path.join(folder, "report.html")
+    if os.path.exists(report):
+        print("report: %s" % os.path.relpath(report))
+    result = read_object(Path(folder) / "aggregate-result.json")
     if result is None:
         raise _Problem(
             "the command ended with status %d and left no readable result, so nothing was recorded." % status,
@@ -206,7 +228,7 @@ def recorded_cases(path: Path) -> List[Dict[str, Any]]:
     if earlier is None or schema_version(earlier) != "1":
         raise _Problem(
             "%s exists and is not a readable record, so nothing was written."
-            " Repair or remove it, then record the raw result with --from-json." % os.path.relpath(path)
+            " Repair or remove it, then pass the run's aggregate-result.json to --from-json." % os.path.relpath(path)
         )
     return case_records(earlier.get("cases")) or []
 
@@ -231,8 +253,8 @@ def update_record(path: Path, record: Dict[str, Any]) -> str:
 
 def parse_arguments(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the plugin's eval cases and record the result.")
-    parser.add_argument("--plugin", metavar="DIR", type=not_a_flag, default="plugins/factory",
-                        help="plugin folder (default: plugins/factory)")
+    parser.add_argument("--plugin", metavar="DIR", type=plugin_path, default="./plugins/factory",
+                        help="plugin folder (default: ./plugins/factory)")
     parser.add_argument("--case", metavar="GLOB", type=not_a_flag, help="run only the cases whose name matches")
     parser.add_argument("--runs", metavar="N", type=run_count,
                         help="runs of each case (default: the case's own number)")
@@ -240,7 +262,7 @@ def parse_arguments(argv: Optional[List[str]]) -> argparse.Namespace:
                         help="cost at which the run stops (default: 5)")
     parser.add_argument("--out-dir", metavar="DIR", default="docs/factory/evals",
                         help="folder of the records (default: docs/factory/evals)")
-    parser.add_argument("--from-json", metavar="FILE", help="record this existing result and run nothing")
+    parser.add_argument("--from-json", metavar="FILE", help="record this aggregate-result.json and run nothing")
     return parser.parse_args(argv)
 
 

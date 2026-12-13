@@ -146,7 +146,7 @@ class RunEvalsTestCase(unittest.TestCase):
         self, completed: "subprocess.CompletedProcess[str]", status: int, *words: str
     ) -> None:
         self.assertEqual(completed.returncode, status, completed.stderr)
-        self.assertNotIn("cases:", completed.stdout)
+        self.assertEqual([line for line in completed.stdout.splitlines() if not line.startswith("report: ")], [])
         self.assertEqual(len(completed.stderr.splitlines()), 1, completed.stderr)
         for word in words:
             self.assertIn(word, completed.stderr)

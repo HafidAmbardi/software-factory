@@ -20,7 +20,6 @@ Verdicts:
 - 2026-12-14 | upstash/context7 | library-docs | watch | 2027-03-14, or when findings show failures from out-of-date library knowledge | Its tools and a forceful instruction block load in every session, the hosted text changes remotely, and all evidence of benefit is its own.
 - 2026-12-14 | microsoft/playwright-mcp | real-app-verification-skill | watch | 2027-03-14, or when sessions without a browser pane must verify a running app | Idle cost is now small, but real-app verification already has an owner.
 - 2026-12-14 | pbakaus/impeccable | design-critique | watch | 2027-03-14 | Its detector and critique are worth a later experiment, but it ships a binary engine that cannot be read, three hooks on the factory's events, and telemetry on by default.
-- 2026-12-14 | frontend-design@claude-plugins-official | visual-direction | proposed | 2027-03-14 | First-party text-only skill of about 51 tokens that never scored below the no-skill run in three small tests; recommended for repositories with a user interface after one experiment.
 - 2026-12-14 | hyperframes@claude-plugins-official | launch-video | watch | 2027-03-14, or when a product needs a launch video | Recommended as optional, installed only where a video is needed; Apache-2.0 and deterministic rendering, with its telemetry to be turned off.
 - 2026-12-14 | shadcn-ui/ui skills/shadcn | component-implementation | watch | 2027-03-14 | Recommended per repository, but its text has not been read at a commit and it runs the shadcn command line at an unpinned latest version.
 - 2026-12-14 | emilkowalski/skills | motion-skills | watch | 2027-03-14, or when a product repository needs real motion work | Optional loose skills per repository; the whole plugin lists about 2,237 tokens and no motion pack has evidence.
@@ -73,5 +72,6 @@ Verdicts:
 
 ## Closed
 
+- 2026-12-14 | frontend-design@claude-plugins-official | visual-direction | adopted | never | Owner of the look and the interface copy since the design flow (decision 0020). Text only, about 51 tokens in the skill list, and never below the no-skill run in three small published tests. No measurement in this factory yet.
 - 2026-12-14 | mattpocock/skills | clarify | adopted | never | Already the owner of fifteen jobs in toolbox.json; the audit's upstream step watches its pin.
 - 2026-12-14 | anthropics/skills | skill-authoring | adopted | never | Its skill-creator is already the owner in toolbox.json; the other skills serve jobs the factory does not have.

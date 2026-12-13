@@ -24,6 +24,9 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
+| `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
+| `docs/design/<slug>/1-frame.md` to `7-qa.md` | design | The design record of one piece of user interface work (section 6) |
+| `docs/design/DESIGN.md`, `docs/design/design.tokens.json` | design | The product's visual direction and its design tokens, set by the first design record and inherited by later ones |
 
 The factory repo adds `toolbox.json` (section 3), `docs/factory/watchlist.md` and `docs/factory/evals/YYYY-MM-DD.json` (section 6), `.claude-plugin/marketplace.json` and `plugins/factory/`.
 
@@ -251,6 +254,18 @@ Plans and carries out one sweep of the open issues and pull requests (decision 0
 - `judge` keeps one comment for each issue, edits it in place, and hands the issue to a person after two looks.
 - GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports and refuses every write. That part has run against recorded answers only, never against a live server.
 
+### `skills/design/scripts/design_check.py`
+
+`design_check.py --dir PATH [--stage N] [--repo PATH] [--json]`
+
+Checks a design record (decision 0020). It never writes and makes no network call. Exit status 0 with no problem, 1 with problems, 2 for a usage error. Each problem is one line, `<file>:<line>: <message>`. The module docstring lists every rule and every column it reads; this section holds what other parts rely on.
+
+- `--stage N` checks the record as if it must be complete up to stage N. Without it the check goes up to the highest stage whose file exists. Stage N+1 starts only when stage N passes.
+- Every item is a table row with an id, such as `REQ-3`, and cites items of earlier stages. The check fails on an item that cites nothing it must cite, on a citation that leads nowhere or forward, and on an item that a later stage was to cover and did not: a must or should requirement with no step, a step with no state, a state with no specification, a specification with no check.
+- It fails when a screen does not account for its default, loading, empty and error states; when a requirement rests on text a model wrote about imagined users alone; when a choice of taste was not made by the owner; when a finding of severity 3 or 4 is open; when a fact or a check names a file that does not exist; and when a text and background pair is below its WCAG contrast ratio.
+- `summary.direction` is `new` or `inherited`. `summary.open_assumptions` and `summary.unvalidated_requirements` go into the pull request, so that the owner sees what is still belief.
+- It proves that the chain is complete, not that the design is good.
+
 ### `skills/audit/scripts/audit_facts.py`
 
 `audit_facts.py [--repo PATH] [--offline] [--claude-bin PATH]`
@@ -407,6 +422,8 @@ touches: plugins/factory/skills/intake/SKILL.md
 ```
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
+
+**Design record**, `docs/design/<slug>/` (product repo): seven files, one for each stage, copied from `plugins/factory/skills/design/templates/`. `1-frame.md` starts with `size: medium`, `large` or `xlarge`, and `6-surface.md` with `direction: new` or `inherited`. `tests/fixtures/design-record/` holds a complete, invented example, and a test runs the check on it.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 

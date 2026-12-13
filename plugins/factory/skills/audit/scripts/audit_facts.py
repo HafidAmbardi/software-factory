@@ -164,7 +164,7 @@ def read_json(path: Path) -> Tuple[Any, Optional[str]]:
         return None, "cannot be read"
     try:
         return json.loads(text), None
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         return None, "is not valid JSON (%s)" % exc
 
 

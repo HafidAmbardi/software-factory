@@ -597,11 +597,13 @@ def routing_note_length(plugin: Path) -> Optional[int]:
     return length
 
 
-def routing_reminder(config: Dict[str, Any]) -> Any:
+def routing_reminder(repo: Path, config: Dict[str, Any]) -> Any:
+    if not (repo / ".factory" / "config.json").is_file():
+        return "off"
     routing = config.get("routing")
     if isinstance(routing, dict) and "reminder" in routing:
         return routing["reminder"]
-    return "prompt"
+    return "session"
 
 
 def budget_limits(config: Dict[str, Any]) -> Dict[str, int]:
@@ -639,7 +641,7 @@ def records_of(records: List[Dict[str, Any]], plugin: Path) -> List[Dict[str, An
 
 def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, Any]]) -> Dict[str, Any]:
     plugins = manifest_plugins(repo)
-    reminder = routing_reminder(config)
+    reminder = routing_reminder(repo, config)
     limits = budget_limits(config)
     instructions = instruction_characters(repo)
     listed: List[Dict[str, Any]] = []

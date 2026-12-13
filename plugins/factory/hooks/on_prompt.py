@@ -26,7 +26,7 @@ from typing import Any, Dict
 def wants_routing_note(payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
     import hook_context
 
-    if hook_context.setting(config, "routing", "reminder", "prompt") != "prompt":
+    if hook_context.routing_reminder(config) != "prompt":
         return False
     prompt = payload.get("prompt")
     return not (isinstance(prompt, str) and prompt.lstrip().startswith("/"))

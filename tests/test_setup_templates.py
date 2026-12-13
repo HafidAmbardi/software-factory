@@ -22,8 +22,8 @@ GIT = shutil.which("git") or "git"
 SECRET = "api_key = live-1234\n"
 NOT_CONFIGURED = "no quick checks are configured yet"
 NO_SCAN = "pushes without a secret scan"
-SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ -[^`\n]*")
-SCAN_FLAGS = " --redact --ignore-gitleaks-allow --report-format json --report-path -"
+SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ (-[^`\n]*)")
+SCAN_FLAGS = "--redact --ignore-gitleaks-allow --report-format json --report-path -"
 
 # Reads commits only, takes the range from --log-opts and exits with 1 on a hit, as Betterleaks 1.10.1 does.
 FAKE_BETTERLEAKS = r"""#!/bin/sh
@@ -249,28 +249,36 @@ class PushScanUnderDashTest(PushScanTest):
 
 
 class ScanCommandTest(unittest.TestCase):
-    def test_every_scan_prints_the_redacted_report_and_no_source_line(self) -> None:
+    def test_every_scan_prints_the_redacted_report_and_takes_no_other_flag(self) -> None:
         sources = sorted((SETUP / "playbooks").glob("*.md")) + [TEMPLATES / "scripts" / "pre-push"]
-        commands = [(path.name, found) for path in sources for found in SCAN_COMMAND.findall(path.read_text(encoding="utf-8"))]
-        self.assertEqual({name for name, _ in commands}, {"git-github.md", "python.md", "typescript.md", "pre-push"})
-        for name, command in commands:
-            with self.subTest(source=name, command=command):
-                self.assertIn(SCAN_FLAGS, command)
-                self.assertNotRegex(command, r" (?:-v|--verbose)\b")
+        scans = [(path.name, flags) for path in sources for flags in SCAN_COMMAND.findall(path.read_text(encoding="utf-8"))]
+        self.assertEqual({name for name, _ in scans}, {"git-github.md", "python.md", "typescript.md", "pre-push"})
+        for name, flags in scans:
+            with self.subTest(source=name):
+                self.assertEqual(flags.rstrip(" \\"), SCAN_FLAGS)
 
 
 class DefaultSettingsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.template = json.loads((TEMPLATES / ".factory" / "config.json").read_text(encoding="utf-8"))
-
-    def test_the_template_states_the_defaults_of_the_reference(self) -> None:
         reference = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
         section = reference.split("\n## 2. `.factory/config.json`\n", 1)[1]
-        documented = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
-        self.assertEqual(self.template, {key: documented[key] for key in documented if key not in ("budget", "scout")})
+        self.documented = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
+        self.sweep = runpy.run_path(str(SWEEP))
+
+    def test_the_template_states_the_defaults_of_the_reference(self) -> None:
+        self.assertEqual(self.template, {key: self.documented[key] for key in self.documented if key not in ("budget", "scout")})
+
+    def test_every_copy_of_the_default_risk_paths_is_the_same(self) -> None:
+        copies = {
+            "docs/reference.md": self.documented["risk_paths"],
+        }
+        for source, risk_paths in copies.items():
+            with self.subTest(source=source):
+                self.assertEqual(list(risk_paths), self.template["risk_paths"])
 
     def test_a_file_that_decides_a_check_is_a_risk_path(self) -> None:
-        matches_glob = runpy.run_path(str(SWEEP))["matches_glob"]
+        matches_glob = self.sweep["matches_glob"]
         for path in (
             "REVIEW.md",
             "scripts/verify",
@@ -278,6 +286,7 @@ class DefaultSettingsTest(unittest.TestCase):
             "scripts/checks/no_float_money.py",
             "eslint-rules/no-float-money.js",
             ".betterleaksignore",
+            ".betterleaks.toml",
             ".gitleaksignore",
             "zizmor.yml",
             "osv-scanner.toml",

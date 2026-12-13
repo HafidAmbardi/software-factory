@@ -141,6 +141,7 @@ LABEL_LIMIT = 50
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
 NAMED_ITEMS = 20
+SECTION_LINES = 20
 GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
 STATE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -322,11 +323,9 @@ class Gate:
         )
         return [reason for holds, reason in reasons if holds]
 
-    def blocker(self, action: str, deferred: bool = False) -> Optional[str]:
+    def blocker(self, action: str) -> Optional[str]:
         if action in READ_ACTIONS:
             return None
-        if deferred:
-            return "it is beyond sweep.max_items for one sweep"
         closed = self.closed()
         if closed:
             return closed[0]
@@ -1239,7 +1238,7 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
     for entry in entries[:SCAN_LIMIT]:
         item = build_item(tracker, entry, now, room=judged < settings.max_items)
         judged += item["action"] == JUDGE
-        item["allowed"] = gate.blocker(item["action"], "deferred" in item) is None
+        item["allowed"] = "deferred" not in item and gate.blocker(item["action"]) is None
         items.append(item)
     items.sort(key=lambda item: (item["number"], item["kind"]))
     return {
@@ -1276,6 +1275,8 @@ def report_section(item: Dict[str, Any]) -> Optional[str]:
 
 def report_text(item: Dict[str, Any], gate: Gate) -> str:
     action = item["action"]
+    if "deferred" in item:
+        return "beyond sweep.max_items for one sweep"
     if action == "report":
         return item["reason"]
     if action == "queue":
@@ -1283,7 +1284,7 @@ def report_text(item: Dict[str, Any], gate: Gate) -> str:
     text = "%s (%s)" % ("judge readiness" if action == JUDGE else "set " + action[len(SET_LABEL):], item["reason"])
     if item["allowed"]:
         return text
-    blocker = gate.blocker(action, "deferred" in item)
+    blocker = gate.blocker(action)
     return "would %s" % text if blocker in gate.closed() else "would %s, but %s" % (text, blocker)
 
 
@@ -1294,7 +1295,7 @@ def named(items: List[Dict[str, Any]]) -> str:
 
 def report_line(items: List[Dict[str, Any]], noun: str, who: str, text: str) -> str:
     first = items[0]
-    if "title" in first and who:
+    if "title" in first:
         age = days_text(first.get("age_days"))
         return '- #%d %s%s, %s old: %s ("%s")' % (first["number"], noun, who, age, text, one_line(first["title"]))
     return "- %s%s: %s: %s" % (counted(len(items), noun), who, text, named(items))
@@ -1303,12 +1304,15 @@ def report_line(items: List[Dict[str, Any]], noun: str, who: str, text: str) -> 
 def report_lines(items: List[Dict[str, Any]], gate: Gate) -> List[str]:
     groups: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
     for item in items:
-        # Items that wait under a label share a line, whoever wrote them.
-        who = "" if item["row"].endswith("-parked") else ", %s" % item["author_class"]
-        alone = item["number"] if who and "title" in item else None
+        who = "" if "deferred" in item or item["row"].endswith("-parked") else ", %s" % item["author_class"]
+        alone = item["number"] if "title" in item else None
         noun = "issue" if item["kind"] == "issue" else "pull request"
         groups.setdefault((alone, noun, who, report_text(item, gate)), []).append(item)
-    return [report_line(alike, *key[1:]) for key, alike in groups.items()]
+    lines = [report_line(alike, *key[1:]) for key, alike in groups.items()]
+    if len(lines) <= SECTION_LINES:
+        return lines
+    rest = [item for alike in list(groups.values())[SECTION_LINES - 1:] for item in alike]
+    return lines[: SECTION_LINES - 1] + ["- %d more: %s" % (len(rest), named(rest))]
 
 
 def render_report(plan: Dict[str, Any]) -> str:

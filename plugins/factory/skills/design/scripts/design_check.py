@@ -17,21 +17,24 @@ Without --json it prints one `<file>:<line>: <message>` line per problem (file
 relative to --dir, line 0 when there is no line) and then a short summary.
 With --json it prints one object: {"stage", "size", "problems": [{"file",
 "line", "message"}], "summary"}. The summary holds stage, size, items (the
-number of items of each kind), open_assumptions, unvalidated_requirements
-(requirements that cite assumptions only), open_issues (id and severity) and
-unchecked (colour pairs whose contrast could not be computed).
+number of items of each kind), decisions (the number of DECISION items of each
+type), direction (new, inherited or null), open_assumptions,
+unvalidated_requirements (requirements that cite assumptions only),
+open_issues (id and severity) and unchecked (colour pairs whose contrast could
+not be computed).
 
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
-medium, large or xlarge. 6-surface.md may name its token file there with
-tokens: a path relative to the repository root. The default is
-design.tokens.json in the record folder.
+medium, large or xlarge. 6-surface.md starts with one that holds direction:
+new or inherited. It may name its token file there with tokens: a path
+relative to the repository root. The default is design.tokens.json in the
+record folder.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
-ignore case; Cites, Class, Source, Priority, Test, Severity and Status are
-read. Cites holds ids separated by commas or spaces. Emphasis and code marks
-around an id or a value are ignored, and a cell that holds only dashes counts
-as empty. Rows inside fenced code and inside comment blocks are not read, and
-`\\|` does not split a cell.
+ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
+Kind, Result, Evidence, Type and By are read. Cites holds ids separated by
+commas or spaces. Emphasis and code marks around an id or a value are ignored,
+and a cell that holds only dashes counts as empty. Rows inside fenced code and
+inside comment blocks are not read, and `\\|` does not split a cell.
 
   BRIEF     1-frame.md                   must cite nothing
   FACT      2-evidence.md                must cite nothing; Class, Source
@@ -39,17 +42,28 @@ as empty. Rows inside fenced code and inside comment blocks are not read, and
                                          if given
   REQ       3-define.md                  BRIEF, FACT or ASSUME; Priority
   STEP      4-structure.md               REQ
-  STATE     5-skeleton.md                STEP
+  STATE     5-skeleton.md                STEP; Screen, Kind
   SPEC      6-surface.md                 STATE
-  DECISION  3-define.md to 6-surface.md  any other item
-  ISSUE     5-skeleton.md to 7-qa.md     STATE, STEP or SPEC; Severity, Status
+  CHECK     7-qa.md                      SPEC; Result, Evidence
+  DECISION  3-define.md to 6-surface.md  any other item; Type, By
+  ISSUE     5-skeleton.md to 7-qa.md     STATE, STEP or SPEC, or in 7-qa.md a
+                                         CHECK; Severity, Status
 
 Each row gives the prefix, the files where it may be defined, the kinds of
 which it must cite at least one, and its required cells.
 
 Class is users, data, owner, desk, repo or synthetic. Priority is must,
 should, could or out. An ASSUME status is open, confirmed or refuted; an ISSUE
-status is open, fixed or accepted, and its severity is 0 to 4.
+status is open, fixed or accepted, and its severity is 0 to 4. Kind is
+default, loading, empty, error, partial, success, offline, no-access or
+first-use. Result is pass, fail or not-run. Type is what a decision rests on:
+evidence, direction (a choice of taste), constraint or assumption. By is owner
+or agent.
+
+STATE rows whose Screen differs only in case or spacing belong to one screen.
+In 5-skeleton.md, a row of a table with the columns Screen, Not needed and
+Reason says that the screen does not need the Kind under Not needed, and why.
+A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
@@ -64,16 +78,31 @@ Problems reported:
 - a desk FACT whose Source holds no http:// or https:// URL, and a repo FACT
   whose Source does not start with a path that exists under the repository
   root (backticks and a trailing :line are dropped);
+- a CHECK whose Evidence starts with a path that does not exist relative to
+  the record folder or the repository root, that is absolute or that lies
+  outside both folders (the first word is a path when it holds a / and no ://;
+  backticks and a trailing :line are dropped);
 - a REQ whose citations are all synthetic FACT items;
+- an evidence DECISION that cites no FACT or ISSUE, or none but synthetic FACT
+  items; an assumption DECISION that cites no ASSUME; a direction DECISION
+  whose By is agent;
 - from stage 4 a must or should REQ that no STEP cites, from stage 5 a STEP
-  that no STATE cites, from stage 6 a STATE that no SPEC cites;
+  that no STATE cites, from stage 6 a STATE that no SPEC cites, from stage 7 a
+  SPEC that no CHECK cites;
 - from stage 5 a large or xlarge record without a DECISION;
+- from stage 5 a screen that has, for one of the kinds default, loading, empty
+  and error, neither a STATE nor a Not needed row with a Reason, and a Not
+  needed row that names a screen no STATE has or an unknown kind;
 - an open ISSUE of severity 3 or 4 in a file at or below the stage;
+- from stage 6 a missing or invalid direction, direction new without a
+  DECISION of type direction in 6-surface.md, and direction inherited without
+  docs/design/DESIGN.md under the repository root;
 - from stage 6: no table in 6-surface.md with Text and Background columns, a
   token file that is missing or is not a JSON object, a token that is missing,
   is a group, is an alias cycle or is not a colour, and a pair whose WCAG 2
   contrast ratio is below 4.5 (Use text, the default) or 3 (Use large-text or
-  ui). The ratio is cut to two decimals, never rounded up.
+  ui). The ratio is cut to two decimals, never rounded up;
+- from stage 7 a CHECK whose Result is fail or not-run.
 
 Token values follow `{dot.path}` aliases. Colours read: #rgb, #rgba, #rrggbb,
 #rrggbbaa, rgb() and rgba(), oklch(), and the Design Tokens object form with
@@ -95,7 +124,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 STAGE_FILES: Dict[int, str] = {
     1: "1-frame.md",
@@ -108,11 +137,16 @@ STAGE_FILES: Dict[int, str] = {
 }
 SIZES = ("medium", "large", "xlarge")
 SIZES_THAT_NEED_A_DECISION = ("large", "xlarge")
+DIRECTIONS = ("new", "inherited")
 DECISION_STAGE = 5
+SCREEN_STAGE = 5
+DIRECTION_STAGE = 6
 CONTRAST_STAGE = 6
+RESULT_STAGE = 7
 DEFAULT_TOKEN_FILE = "design.tokens.json"
+PRODUCT_DESIGN_FILE = "docs/design/DESIGN.md"
 
-PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "STEP", "STATE", "SPEC", "DECISION", "ISSUE")
+PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
 
 
 class Kind(NamedTuple):
@@ -129,17 +163,22 @@ KINDS: Dict[str, Kind] = {
     "STEP": Kind((4,), ("REQ",), "REQ"),
     "STATE": Kind((5,), ("STEP",), "STEP"),
     "SPEC": Kind((6,), ("STATE",), "STATE"),
+    "CHECK": Kind((7,), ("SPEC",), "SPEC"),
     "DECISION": Kind((3, 4, 5, 6), PREFIXES, "other item"),
-    "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC"), "STATE, STEP or SPEC"),
+    "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 7-qa.md a CHECK"),
 }
 KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
 COVERAGE = (
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
     ("STATE", "SPEC", 6, "STATE"),
+    ("SPEC", "CHECK", 7, "SPEC"),
 )
 
-ITEM_COLUMNS = ("cites", "class", "source", "priority", "test", "severity", "status")
+ITEM_COLUMNS = (
+    "cites", "class", "source", "priority", "test", "severity", "status",
+    "type", "by", "screen", "kind", "result", "evidence",
+)
 FACT_CLASSES = ("users", "data", "owner", "desk", "repo", "synthetic")
 PRIORITIES = ("must", "should", "could", "out")
 PRIORITIES_THAT_NEED_A_STEP = ("must", "should")
@@ -148,15 +187,28 @@ SETTLED_ASSUME_STATUSES = ("confirmed", "refuted")
 ISSUE_STATUSES = ("open", "fixed", "accepted")
 SEVERITIES = ("0", "1", "2", "3", "4")
 BLOCKING_SEVERITIES = (3, 4)
+DECISION_TYPES = ("evidence", "direction", "constraint", "assumption")
+DECIDERS = ("owner", "agent")
+GROUNDS: Dict[str, Tuple[str, ...]] = {"evidence": ("FACT", "ISSUE"), "assumption": ("ASSUME",)}
+STATE_KINDS = ("default", "loading", "empty", "error", "partial", "success", "offline", "no-access", "first-use")
+REQUIRED_STATE_KINDS = ("default", "loading", "empty", "error")
+NOT_NEEDED_COLUMNS = ("screen", "not needed", "reason")
+RESULTS = ("pass", "fail", "not-run")
+BLOCKING_RESULTS = ("fail", "not-run")
 CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
     "FACT": (("class", FACT_CLASSES, True),),
     "ASSUME": (("status", ASSUME_STATUSES, False),),
     "REQ": (("priority", PRIORITIES, True),),
+    "STATE": (("kind", STATE_KINDS, True),),
+    "CHECK": (("result", RESULTS, True),),
+    "DECISION": (("type", DECISION_TYPES, True), ("by", DECIDERS, True)),
     "ISSUE": (("severity", SEVERITIES, True), ("status", ISSUE_STATUSES, True)),
 }
 TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "FACT": (("source", "say where the fact was observed"),),
     "ASSUME": (("test", "say how the assumption will be tested"),),
+    "STATE": (("screen", "name the screen that the state belongs to"),),
+    "CHECK": (("evidence", "give a path, a URL or a sentence that shows the result"),),
 }
 THRESHOLDS: Dict[str, float] = {"text": 4.5, "large-text": 3.0, "ui": 3.0}
 DEFAULT_USE = "text"
@@ -403,6 +455,14 @@ def severity_of(item: Item) -> Optional[int]:
     return int(value) if value is not None else None
 
 
+def decision_type(item: Item) -> Optional[str]:
+    return choice(item, "type", DECISION_TYPES) if item.prefix == "DECISION" else None
+
+
+def cited_ids(item: Item, prefixes: Sequence[str]) -> List[str]:
+    return [cited_id for cited_id in item.cites if cited_id != item.id and cited_id.split("-")[0] in prefixes]
+
+
 def check_placement(items: List[Item], problems: List[Problem]) -> Dict[str, Item]:
     by_id: Dict[str, Item] = {}
     for item in items:
@@ -473,9 +533,7 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
                     % (item.id, cited_id, article(item.prefix), item.prefix),
                 ))
         kind = KINDS[item.prefix]
-        if not kind.must_cite:
-            continue
-        if any(cited_id != item.id and cited_id.split("-")[0] in kind.must_cite for cited_id in item.cites):
+        if not kind.must_cite or cited_ids(item, kind.must_cite):
             continue
         needs = "%s %s must cite at least one %s" % (article(item.prefix), item.prefix, kind.must_cite_label)
         if item.cites:
@@ -491,16 +549,22 @@ def is_inside(target: str, root: str) -> bool:
     return target == root or target.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def repo_source_problem(source: str, root: str) -> Optional[str]:
-    path = LINE_SUFFIX.sub("", source.split()[0].replace("`", ""))
+def first_word(text: str) -> str:
+    words = text.replace("`", "").split()
+    return words[0] if words else ""
+
+
+def path_problem(word: str, roots: Sequence[str]) -> Optional[str]:
+    path = LINE_SUFFIX.sub("", word)
     if not path:
         return "it names no path"
     if os.path.isabs(path):
         return "it starts with an absolute path"
-    target = os.path.normpath(os.path.join(root, path))
-    if not is_inside(target, root):
+    targets = [os.path.normpath(os.path.join(root, path)) for root in roots]
+    inside = [target for target in targets if any(is_inside(target, root) for root in roots)]
+    if not inside:
         return "%s is outside the repository root" % quoted(path)
-    if not os.path.exists(target):
+    if not any(os.path.exists(target) for target in inside):
         return "%s does not exist" % quoted(path)
     return None
 
@@ -517,13 +581,27 @@ def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -
                 "%s has class desk, so its Source must hold an http:// or https:// URL" % item.id,
             ))
         elif fact_class == "repo":
-            problem = repo_source_problem(source, str(repo))
+            problem = path_problem(first_word(source), (str(repo),))
             if problem:
                 problems.append(Problem(
                     file_of(item), item.line,
                     "%s has class repo, so its Source must start with a path that exists under the repository "
                     "root; %s" % (item.id, problem),
                 ))
+
+
+def check_evidence(items: List[Item], directory: Path, repo: Path, problems: List[Problem]) -> None:
+    for item in items:
+        word = first_word(item.cells.get("evidence", "")) if item.prefix == "CHECK" else ""
+        if "/" not in word or "://" in word:
+            continue
+        problem = path_problem(word, (str(directory), str(repo)))
+        if problem:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has Evidence whose first word holds a /, so that word must be a path that exists relative to "
+                "the record folder or the repository root; %s" % (item.id, problem),
+            ))
 
 
 def is_synthetic_fact(item: Item) -> bool:
@@ -534,18 +612,44 @@ def is_assumption(item: Item) -> bool:
     return item.prefix == "ASSUME"
 
 
-def rests_only_on(item: Item, by_id: Dict[str, Item], accepts: Callable[[Item], bool]) -> bool:
-    cited = [by_id.get(cited_id) for cited_id in item.cites]
+def are_all(ids: Sequence[str], by_id: Dict[str, Item], accepts: Callable[[Item], bool]) -> bool:
+    cited = [by_id.get(cited_id) for cited_id in ids]
     return bool(cited) and all(other is not None and accepts(other) for other in cited)
 
 
 def check_synthetic_evidence(items: List[Item], by_id: Dict[str, Item], problems: List[Problem]) -> None:
     for item in items:
-        if item.prefix == "REQ" and rests_only_on(item, by_id, is_synthetic_fact):
+        if item.prefix == "REQ" and are_all(item.cites, by_id, is_synthetic_fact):
             problems.append(Problem(
                 file_of(item), item.line,
                 "%s rests only on synthetic facts (%s); cite at least one BRIEF, ASSUME or FACT of another class"
                 % (item.id, ", ".join(item.cites)),
+            ))
+
+
+def check_decision_types(items: List[Item], by_id: Dict[str, Item], problems: List[Problem]) -> None:
+    for item in items:
+        basis = decision_type(item)
+        if basis == "direction" and choice(item, "by", DECIDERS) == "agent":
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s is of type direction, which is a choice of taste, so its By must be owner" % item.id,
+            ))
+        accepted = GROUNDS.get(basis or "", ())
+        if not accepted or not cited_ids(item, PREFIXES):
+            continue
+        needs = "a DECISION of type %s must cite at least one" % basis
+        grounds = cited_ids(item, accepted)
+        if not grounds:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s cites %s, but %s %s" % (item.id, ", ".join(item.cites), needs, any_of(accepted)),
+            ))
+        elif are_all(grounds, by_id, is_synthetic_fact):
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has only synthetic facts as evidence (%s); %s ISSUE or FACT of another class"
+                % (item.id, ", ".join(grounds), needs),
             ))
 
 
@@ -580,6 +684,77 @@ def check_decisions(items: List[Item], stage: int, size: Optional[str], problems
             STAGE_FILES[DECISION_STAGE], 0,
             "the record has no DECISION; from stage %d a %s record needs at least one" % (DECISION_STAGE, size),
         ))
+
+
+def screen_key(name: str) -> str:
+    return " ".join(plain(name).split()).casefold()
+
+
+def not_needed_rows(tables: List[Table]) -> List[Tuple[int, str, str, str]]:
+    rows: List[Tuple[int, str, str, str]] = []
+    for table in tables:
+        if not all(column in table.columns for column in NOT_NEEDED_COLUMNS):
+            continue
+        screen_at, kind_at, reason_at = (table.columns.index(column) for column in NOT_NEEDED_COLUMNS)
+        for line, cells in table.rows:
+            screen, kind, reason = cell_at(cells, screen_at), cell_at(cells, kind_at), cell_at(cells, reason_at)
+            if not is_blank(kind) or not is_blank(reason):
+                rows.append((line, plain(screen), plain(kind), plain(reason)))
+    return rows
+
+
+def check_screens(items: List[Item], tables: List[Table], stage: int, problems: List[Problem]) -> None:
+    if stage < SCREEN_STAGE:
+        return
+    name = STAGE_FILES[SCREEN_STAGE]
+    first_states: Dict[str, Item] = {}
+    settled: Set[Tuple[str, str]] = set()
+    for item in items:
+        if item.prefix == "STATE" and not is_blank(item.cells.get("screen", "")):
+            key = screen_key(item.cells["screen"])
+            first_states.setdefault(key, item)
+            settled.add((key, choice(item, "kind", STATE_KINDS) or ""))
+    unexplained: Dict[Tuple[str, str], int] = {}
+    for line, screen, kind, reason in not_needed_rows(tables):
+        need = (screen_key(screen), kind.lower())
+        if need[0] not in first_states:
+            problems.append(Problem(name, line, "the row names the screen %s, which no STATE row has" % quoted(screen)))
+        if need[1] not in STATE_KINDS:
+            problems.append(Problem(
+                name, line, "Not needed is %s; use one of %s" % (quoted(kind), ", ".join(STATE_KINDS)),
+            ))
+        elif is_blank(reason):
+            unexplained.setdefault(need, line)
+        else:
+            settled.add(need)
+    for key, first in first_states.items():
+        for kind in REQUIRED_STATE_KINDS:
+            need = (key, kind)
+            if need in settled:
+                continue
+            gap = "screen %s has no STATE of kind %s" % (quoted(plain(first.cells["screen"])), kind)
+            if need in unexplained:
+                problems.append(Problem(
+                    name, unexplained[need], "%s, and this row gives no Reason; say why it is not needed" % gap,
+                ))
+            else:
+                problems.append(Problem(
+                    file_of(first), first.line,
+                    "%s; from stage %d every screen needs one, or a row under Screen, Not needed and Reason "
+                    "that says why not" % (gap, SCREEN_STAGE),
+                ))
+
+
+def check_results(items: List[Item], stage: int, problems: List[Problem]) -> None:
+    if stage < RESULT_STAGE:
+        return
+    for item in items:
+        result = choice(item, "result", RESULTS)
+        if item.prefix == "CHECK" and result in BLOCKING_RESULTS:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has Result %s; from stage %d every CHECK must pass" % (item.id, result, RESULT_STAGE),
+            ))
 
 
 def is_open_issue(item: Item) -> bool:
@@ -947,20 +1122,45 @@ def check_contrast(
     return unchecked
 
 
-def read_size(fields: Dict[str, Tuple[str, int]], problems: List[Problem]) -> Optional[str]:
-    name = STAGE_FILES[1]
-    if "size" not in fields:
+def read_choice(
+    stage: int, fields: Dict[str, Tuple[str, int]], key: str, choices: Sequence[str], problems: List[Problem]
+) -> Optional[str]:
+    name = STAGE_FILES[stage]
+    if key not in fields:
         problems.append(Problem(
             name, 0,
-            "no size in the front matter; start the file with a --- block, closed by a --- line, "
-            "that holds size: %s" % any_of(SIZES),
+            "no %s in the front matter; start the file with a --- block, closed by a --- line, "
+            "that holds %s: %s" % (key, key, any_of(choices)),
         ))
         return None
-    value, line = fields["size"]
-    if value.lower() not in SIZES:
-        problems.append(Problem(name, line, "size is %s; use one of %s" % (quoted(value), ", ".join(SIZES))))
+    value, line = fields[key]
+    if value.lower() not in choices:
+        problems.append(Problem(name, line, "%s is %s; use one of %s" % (key, quoted(value), ", ".join(choices))))
         return None
     return value.lower()
+
+
+def read_direction(
+    fields: Dict[str, Tuple[str, int]], items: List[Item], stage: int, repo: Path, problems: List[Problem]
+) -> Optional[str]:
+    name = STAGE_FILES[DIRECTION_STAGE]
+    found: List[Problem] = []
+    direction = read_choice(DIRECTION_STAGE, fields, "direction", DIRECTIONS, found)
+    if direction == "new" and not any(
+        item.stage == DIRECTION_STAGE and decision_type(item) == "direction" for item in items
+    ):
+        found.append(Problem(
+            name, fields["direction"][1],
+            "direction is new, but this file holds no DECISION of type direction; record the owner's choice as one",
+        ))
+    if direction == "inherited" and not (repo / PRODUCT_DESIGN_FILE).is_file():
+        found.append(Problem(
+            name, fields["direction"][1],
+            "direction is inherited, but %s does not exist under the repository root" % PRODUCT_DESIGN_FILE,
+        ))
+    if stage >= DIRECTION_STAGE:
+        problems.extend(found)
+    return direction
 
 
 def ordered(problems: List[Problem]) -> List[Problem]:
@@ -968,18 +1168,22 @@ def ordered(problems: List[Problem]) -> List[Problem]:
     return sorted(problems, key=lambda problem: (rank.get(problem.file, len(rank) + 1), problem.file, problem.line))
 
 
-def summarise(stage: int, size: Optional[str], by_id: Dict[str, Item], unchecked: List[Dict[str, Any]]) -> Dict[str, Any]:
+def summarise(
+    stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item], unchecked: List[Dict[str, Any]]
+) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
         "stage": stage,
         "size": size,
         "items": {prefix: sum(1 for item in items if item.prefix == prefix) for prefix in PREFIXES},
+        "decisions": {basis: sum(1 for item in items if decision_type(item) == basis) for basis in DECISION_TYPES},
+        "direction": direction,
         "open_assumptions": [
             item.id for item in items
             if is_assumption(item) and choice(item, "status", ASSUME_STATUSES) not in SETTLED_ASSUME_STATUSES
         ],
         "unvalidated_requirements": [
-            item.id for item in items if item.prefix == "REQ" and rests_only_on(item, by_id, is_assumption)
+            item.id for item in items if item.prefix == "REQ" and are_all(item.cites, by_id, is_assumption)
         ],
         "open_issues": [{"id": item.id, "severity": severity_of(item)} for item in items if is_open_issue(item)],
         "unchecked": unchecked,
@@ -1013,15 +1217,22 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         problems.extend(Problem(STAGE_FILES[number], line, message) for line, message in unclosed)
         tables[number] = find_tables(visible)
         items.extend(read_items(number, tables[number], problems))
-    size = read_size(fields[1], problems) if 1 in sources else None
+    size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
     by_id = check_placement(items, problems)
     check_cells(items, problems)
     check_citations(items, by_id, problems)
     check_fact_sources(items, repo, problems)
+    check_evidence(items, directory, repo, problems)
     check_synthetic_evidence(items, by_id, problems)
+    check_decision_types(items, by_id, problems)
     check_coverage(items, by_id, stage, list(sources), problems)
     check_decisions(items, stage, size, problems)
+    check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
     check_findings(by_id, stage, problems)
+    check_results(items, stage, problems)
+    direction: Optional[str] = None
+    if DIRECTION_STAGE in sources:
+        direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
     unchecked: List[Dict[str, Any]] = []
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         unchecked = check_contrast(
@@ -1031,7 +1242,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         "stage": stage,
         "size": size,
         "problems": [problem._asdict() for problem in ordered(problems)],
-        "summary": summarise(stage, size, by_id, unchecked),
+        "summary": summarise(stage, size, direction, by_id, unchecked),
     }
 
 
@@ -1046,6 +1257,8 @@ def text_report(result: Dict[str, Any]) -> List[str]:
     lines = ["%s:%d: %s" % (problem["file"], problem["line"], problem["message"]) for problem in result["problems"]]
     lines.append("stage %d, size %s: %s" % (summary["stage"], summary["size"] or "unknown", verdict))
     lines.append("items: %s" % ", ".join("%s %d" % entry for entry in summary["items"].items()))
+    lines.append("decisions: %s" % ", ".join("%s %d" % entry for entry in summary["decisions"].items()))
+    lines.append("visual direction: %s" % (summary["direction"] or "none"))
     lines.append("open assumptions: %s" % listed(summary["open_assumptions"]))
     lines.append("unvalidated requirements: %s" % listed(summary["unvalidated_requirements"]))
     lines.append("open issues: %s" % listed([

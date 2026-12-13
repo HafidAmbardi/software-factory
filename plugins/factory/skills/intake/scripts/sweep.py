@@ -198,7 +198,7 @@ PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, SAID, """
     isCrossRepository isDraft mergeStateStatus
     baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
     commits(last: 1) { nodes { commit { committedDate } } }
-    reviews(last: 100) { pageInfo { hasPreviousPage } nodes { submittedAt %s comments { totalCount } } }
+    reviews(last: 100) { pageInfo { hasPreviousPage } nodes { submittedAt %s comments(first: 100) { nodes { replyTo { id } } } } }
     verdicts: latestOpinionatedReviews(first: 100) { nodes { state authorAssociation author %s } }
 """ % (SAID, WHO))
 
@@ -773,7 +773,7 @@ class GitHub(Tracker):
         if pull.merge_state == "DIRTY":
             return pull
         pull.checks = self.checks(entry)
-        pull.comments = self.comments_since_the_push(item)
+        pull.comments = self.comments_since_the_push(item, entry.author)
         pull.objections = sum(
             1 for verdict in nodes(item, "verdicts")
             if verdict.get("state") == "CHANGES_REQUESTED" and self.classify(self.writer(verdict)) == "trusted"
@@ -804,7 +804,7 @@ class GitHub(Tracker):
         except (TypeError, ValueError) as exc:
             raise ApiFailure(call) from exc
 
-    def comments_since_the_push(self, item: Dict[str, Any]) -> Optional[int]:
+    def comments_since_the_push(self, item: Dict[str, Any], author: Account) -> Optional[int]:
         pushes = [parse_time(dig(row, "commit", "committedDate")) for row in nodes(item, "commits")]
         if not pushes or pushes[-1] is None:
             return None
@@ -814,9 +814,11 @@ class GitHub(Tracker):
             newer = [row for row in rows if (parse_time(row.get(moment)) or EPOCH) > pushes[-1]]
             unread = unread or (is_cut(item, key) and len(newer) == len(rows))
             for row in newer:
-                body = text_of(row.get("body"))
-                if MARKER_TEXT not in body and self.classify(self.writer(row)) == "trusted":
-                    waiting += bool(body.strip()) + (dig(row, "comments", "totalCount") or 0)
+                body, writer = text_of(row.get("body")), self.writer(row)
+                if MARKER_TEXT not in body and self.classify(writer) == "trusted":
+                    answers_count = not same_login(writer, author)
+                    remarks = [remark for remark in nodes(row, "comments") if answers_count or not remark.get("replyTo")]
+                    waiting += bool(body.strip()) + len(remarks)
         return waiting if waiting or not unread else None
 
     def set_label(self, entry: Entry, label: str) -> List[str]:

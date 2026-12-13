@@ -424,6 +424,7 @@ class GuardBashTest(HookTestCase):
                 "git clean -fd; ls",
                 "(cd app && git clean -fd)",
                 "git reset \\\n  --hard",
+                "git " + "-c a=b " * 25 + "reset --hard",
                 "git push origin feature --force-with-lease",
                 "git push -f origin feature",
                 "git push origin main-feature --force-with-lease",
@@ -668,6 +669,29 @@ class GuardBashTest(HookTestCase):
             ],
         )
 
+    def test_a_branch_that_exists_is_not_created_again(self) -> None:
+        self.start_on_branch("main")
+        self.git("branch", "fix")
+        self.assert_decisions(
+            "ask",
+            [
+                "git checkout -b fix\ngit commit -am x\ngit push",
+                "git switch -c fix; git push",
+                "git switch --create fix origin/main; git push",
+            ],
+        )
+        self.assert_decisions(None, ["git checkout -B fix; git push", "git switch -C fix; git push"])
+
+    def test_a_dash_leads_back_to_the_branch_before(self) -> None:
+        self.start_on_branch("main")
+        self.git("checkout", "-q", "-b", "fix")
+        self.assert_decisions(
+            "ask", ["git checkout - && git merge fix && git push", "git switch -; git push origin HEAD"]
+        )
+        self.assertIsNone(self.decision_for("git checkout - && git pull && git checkout - && git push"))
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.decision_for("git checkout - && git push"))
+
     def test_follows_a_change_of_folder_earlier_in_the_command(self) -> None:
         self.start_on_main_beside_a_worktree()
         self.assert_decisions(
@@ -775,26 +799,29 @@ class GuardBashTest(HookTestCase):
             self.assert_decisions(None, [document.format("git push") + "git status"])
             self.assert_decisions("ask", [document.format("It isn't run") + "git push"])
         self.assertIsNone(self.decision_for("cat > notes.md <<EOF\n\tEOF\ngit push\nEOF"))
+        self.assertEqual(self.decision_for("sleep $((1 << tries))\ngit push origin main"), "ask")
 
     def test_a_long_command_is_judged_well_within_the_time_limit(self) -> None:
         self.start_on_branch("my-branch")
         units = [
             "rm ", "git clean ", "git -c ", "kubectl ", "\n", "a;", "a ", "(", "$(", "`", "git push ", "git push;",
-            "git push origin b;", "cd app;git push;cd ..;", "git push <<A\n", "git push 'x", "gh api graphql;",
+            "git push origin b;", "cd app;git push;cd ..;", "git push 'x", "gh api graphql;",
         ]
         commands = [unit * (400000 // len(unit)) + "\ngit push origin my-branch" for unit in units]
         commands += ["rm " * 60000 + "-" + "r" * 200000 + "!", "git push " * 20000 + "-" + "f" * 200000 + "!"]
         commands += ["git push origin " + "a" * 400000]
         commands += ["git push origin b\ncat <<EOF\n" + "KEY=value\n" * 40000 + "EOF"]
+        commands += ["cd " + "a/" * 458 + ";" + "".join("git -C %d checkout x;" % n for n in range(16000)) + "git push"]
         for command in commands:
             with self.subTest(command=command[:40]):
                 self.assertIsNone(self.decision_for(command, timeout=guard_time_limit() / 2))
+        self.assertEqual(self.decision_for("git push <<A\n" * 30000, timeout=guard_time_limit() / 2), "ask")
 
     def test_asks_when_it_cannot_find_out_in_time(self) -> None:
         self.start_on_branch("my-branch")
-        self.assertEqual(self.decision_for("".join("git -C repo{0} push;".format(n) for n in range(50))), "ask")
-        self.assertEqual(self.decision_for("cd " + "a/" * 5000 + " && git push"), "ask")
-        self.assertIsNone(self.decision_for("cd " + "a/" * 5000 + " && ls"))
+        many = "".join("git -C repo{0} push;".format(n) for n in range(20000))
+        self.assertEqual(self.decision_for(many, timeout=guard_time_limit()), "ask")
+        self.assertIsNone(self.decision_for("cd " + "a/" * 5000 + " && git push"))
         self.write_file("ignored/bin/git", '#!/bin/sh\nexec sleep "$SECONDS_PER_ANSWER"\n')
         os.chmod(os.path.join(self.project_dir, "ignored", "bin", "git"), 0o755)
         slow_first = os.path.join(self.project_dir, "ignored", "bin") + os.pathsep + os.environ["PATH"]
@@ -839,7 +866,8 @@ class GuardBashTest(HookTestCase):
         self.assertIsNone(self.decision_for("terraform destroy", tool_name="Write"))
 
     def test_guard_allow_skips_the_guard(self) -> None:
-        self.write_config({"guard": {"allow": ["^terraform destroy -target=module\\.scratch", "("]}})
+        unusable = ["(", "a{99999999999999999999}", "(" * 5000]
+        self.write_config({"guard": {"allow": ["^terraform destroy -target=module\\.scratch", *unusable]}})
         self.assertIsNone(self.decision_for("terraform destroy -target=module.scratch"))
         self.assertEqual(self.decision_for("terraform destroy"), "deny")
 

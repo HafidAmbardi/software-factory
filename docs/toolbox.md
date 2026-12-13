@@ -20,7 +20,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
 | `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
-| `Auto-fix and /steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on. | keep-pull-request-green |
+| `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
 | `skill-doctor` | built-in | `/skill-doctor`: per-skill context cost and recent use. | skill-usage-report |
 | `doctor-prompt-audit` | built-in | `/doctor prompt-audit`: finds conflicting or outdated lines in instruction files. | instruction-audit |

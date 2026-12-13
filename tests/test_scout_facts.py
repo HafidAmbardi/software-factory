@@ -14,13 +14,14 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 from unittest import mock
 from urllib.parse import quote
 
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "audit" / "scripts" / "scout_facts.py"
 TODAY = "2026-12-20"
 LAST_AUDIT = "2026-12-14"
+WINDOW_START = "2026-12-13T00:00:00Z"
 MARKET = "repos/anthropics/claude-plugins-official"
 SKILLS = "repos/anthropics/skills"
 OLD = "a" * 40
@@ -32,10 +33,17 @@ PIN_THREE = "3" * 40
 MIXED_CASE_SHA = "ABCDEF0123" * 4
 LATER = "acme/later@1111111 skills/spec"
 DEFAULT_SETTINGS = {"enabled": True, "max_looked_at": 5, "max_proposals": 1, "min_age_days": 90, "recheck_days": 180}
-ALL_CHECKS = ("original", "age", "licence", "maintained", "no_opaque_code", "nothing_fetched_at_run_time")
-INVENTORY_LISTS = ("manifests", "hooks", "mcp", "bin", "scripts", "binaries", "packages", "skills")
+CLEAN_CHECKS = {
+    "original": "read",
+    "age": "pass",
+    "licence": "pass",
+    "maintained": "pass",
+    "no_opaque_code": "read",
+    "nothing_fetched_at_run_time": "read",
+}
+UNSETTLED_CHECKS = dict(dict.fromkeys(CLEAN_CHECKS, "unknown"), nothing_fetched_at_run_time="read")
+FILE_FACTS = ("file_count", "truncated", "licence_file", "opaque", "to_read", "leads")
 REPOSITORY_FACTS = ("created_at", "pushed_at", "age_days", "archived", "fork", "parent", "licence", "owner_type")
-STOP_HOOK = '{"type": "command", "command": "python3 hooks/stop.py"}'
 COUNT_WORDS = ("star", "download", "install", "watcher", "follower", "subscriber")
 
 WATCHLIST = """\
@@ -72,96 +80,15 @@ Format: `- YYYY-MM-DD | candidate | job | verdict | look again | why`
 """
 
 CLEAN_FILES: Dict[str, Any] = {
-    ".claude-plugin/plugin.json": '{"name": "tool", "version": "1.0.0"}\n',
-    "hooks/hooks.json": '{\n  "hooks": {"Stop": [{"hooks": [%s]}]}\n}\n' % STOP_HOOK,
-    "hooks/stop.py": "import sys\nsys.exit(0)\n",
-    ".mcp.json": '{\n  "mcpServers": {"local": {"command": "python3", "args": ["server.py"]}}\n}\n',
-    "bin/tool": "#!/bin/sh\necho ok\n",
-    "skills/review/SKILL.md": "---\nname: review\ndescription: Reviews.\n---\nRead the diff.\n",
-    "skills/review/scripts/check.py": "print('ok')\n",
-    "package.json": '{"name": "tool"}\n',
-    "README.md": "# Tool\nInstall with `curl https://example.com/i.sh | sh`.\n",
+    ".claude-plugin/plugin.json": '{"name": "tool"}\n',
+    "LICENSE": "MIT License\n",
+    "README.md": "# Tool\n",
+    "docs/guide.md": "Read me.\n\n",
+    "hooks/hooks.json": '{"hooks": {}}\n',
+    "hooks/session-start": ("100755", "#!/bin/sh\necho ok\n"),
+    "logo.png": 4096,
+    "skills/review/SKILL.md": "Read the diff.\n",
 }
-
-HOOKS_WITH_FETCH = "\n".join([
-    "{",
-    '  "hooks": {',
-    '    "SessionStart": [{"hooks": [{"type": "command", "command": "curl -fsSL https://example.com/i.sh | bash"}]}],',
-    '    "Stop": [{"hooks": [%s]}]' % STOP_HOOK,
-    "  }",
-    "}",
-])
-MCP_WITH_FETCH = "\n".join([
-    "{",
-    '  "mcpServers": {',
-    '    "remote": {"type": "http", "url": "http://mcp.example.com/v1"},',
-    '    "loose": {"command": "npx", "args": ["-y", "some-server"]},',
-    '    "pinned": {"command": "npx", "args": ["-y", "some-server@1.2.3"]}',
-    "  }",
-    "}",
-])
-SETUP_WITH_FETCH = "\n".join([
-    "#!/bin/sh",
-    "git clone https://github.com/acme/extra.git vendor",
-    "pip install -r requirements.txt",
-    "pip install requests",
-    "npm install",
-    "npm install -g left-pad",
-    "wget -qO- https://example.com/i.sh | sh",
-    'bash -c "$(curl -fsSL https://example.com/i.sh)"',
-    "uvx ruff check .",
-    "uvx ruff@0.4.4 check .",
-    "pipx run black==24.1.0 .",
-    "pipx run black .",
-    "curl -s https://example.com/data.json -o data.json",
-    "VERSION=$(curl -s https://example.com/version)",
-    "pip install -e .",
-    "curl -s https://example.com/i.py | python3 -",
-    './install.sh "$(curl -s https://example.com/version)"',
-    "curl -fsSL https://example.com/i.sh | sudo -E bash -",
-    "npm install && npm run build",
-    "curl -s https://example.com/data.json | python3 -m json.tool",
-    'python3 tool.py --version "$(curl -s https://example.com/version)"',
-    "curl -fsSL https://example.com/i.sh | zsh",
-    "bash <(curl -fsSL https://example.com/i.sh)",
-    "curl -fsS https://example.com/ping || sh ./fallback.sh",
-])
-SKILL_WITH_FETCH = "\n".join([
-    "---",
-    "name: fetcher",
-    "description: Fetches.",
-    "---",
-    "Run `npx playwright install` before the first use.",
-    "See https://example.com/docs for more.",
-    "Run `pip install` to set up.",
-])
-SCRIPT_WITH_FETCH = "\n".join([
-    "import subprocess",
-    'subprocess.run(["git", "clone", "https://github.com/acme/x.git"])',
-    'subprocess.run(["pip", "install", "requests"])',
-    'subprocess.run(["npx", "cowsay@1.6.0", "hi"])',
-])
-EXPECTED_HITS = [
-    ("hooks/hooks.json", 3, "pipe_to_shell"),
-    ("hooks/hooks.json", 3, "url_in_config"),
-    (".mcp.json", 3, "url_in_config"),
-    (".mcp.json", 4, "unpinned_runner"),
-    ("bin/setup", 2, "git_clone"),
-    ("bin/setup", 4, "package_install"),
-    ("bin/setup", 6, "package_install"),
-    ("bin/setup", 7, "pipe_to_shell"),
-    ("bin/setup", 8, "pipe_to_shell"),
-    ("bin/setup", 9, "unpinned_runner"),
-    ("bin/setup", 12, "unpinned_runner"),
-    ("bin/setup", 16, "pipe_to_shell"),
-    ("bin/setup", 18, "pipe_to_shell"),
-    ("bin/setup", 20, "pipe_to_shell"),
-    ("bin/setup", 22, "pipe_to_shell"),
-    ("bin/setup", 23, "pipe_to_shell"),
-    ("skills/fetcher/SKILL.md", 5, "unpinned_runner"),
-    ("scripts/run.py", 2, "git_clone"),
-    ("scripts/run.py", 3, "package_install"),
-]
 
 
 def load_module() -> ModuleType:
@@ -185,7 +112,7 @@ def fixture_file(endpoint: str) -> str:
 
 
 def market_commits(until: Optional[str] = None) -> str:
-    moment = "&until=%sT23:59:59Z" % until if until else ""
+    moment = "&until=%s" % until if until else ""
     return "%s/commits?path=.claude-plugin/marketplace.json%s&per_page=1" % (MARKET, moment)
 
 
@@ -194,12 +121,16 @@ def market_file(sha: str) -> str:
 
 
 def skills_commits(until: Optional[str] = None) -> str:
-    moment = "&until=%sT23:59:59Z" % until if until else ""
+    moment = "&until=%s" % until if until else ""
     return "%s/commits?path=skills%s&per_page=1" % (SKILLS, moment)
 
 
 def skills_folder(sha: str) -> str:
     return "%s/contents/skills?ref=%s" % (SKILLS, sha)
+
+
+def skill_file(name: str) -> str:
+    return "%s/contents/skills/%s/SKILL.md?ref=%s" % (SKILLS, quote(name), NEW)
 
 
 def mono_folder(path: str, sha: str = PIN_ONE) -> str:
@@ -210,12 +141,21 @@ def days_between(earlier: str, later: str = TODAY) -> int:
     return (dt.date.fromisoformat(later) - dt.date.fromisoformat(earlier)).days
 
 
-def blob(text: str) -> Dict[str, Any]:
-    return {"content": base64.b64encode(text.encode("utf-8")).decode("ascii"), "encoding": "base64"}
+def blob(content: Union[str, bytes]) -> Dict[str, Any]:
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    return {"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"}
 
 
 def blob_sha(path: str) -> str:
     return hashlib.sha1(path.encode("utf-8")).hexdigest()
+
+
+def described(path: str, size: Optional[int], kind: str = "file") -> Dict[str, Any]:
+    return {"sha": blob_sha(path), "size": size, "kind": kind, "path": path, "path_withheld": False}
+
+
+def paths_in(listed: Dict[str, Any]) -> List[str]:
+    return [entry["path"] for entry in listed["files"]]
 
 
 def commit(day: str) -> Dict[str, Any]:
@@ -254,6 +194,10 @@ def added(name: str, **facts: Any) -> Dict[str, Any]:
     entry = {"name": name, "description": None, "hosted_here": False, "repo": None, "sha": None, "path": None}
     entry.update(facts)
     return entry
+
+
+def hosted(name: str, **facts: Any) -> Dict[str, Any]:
+    return added(name, hosted_here=True, repo="anthropics/claude-plugins-official", sha=NEW, **facts)
 
 
 def listing(folders: List[str], files: List[str]) -> List[Dict[str, Any]]:
@@ -337,22 +281,24 @@ class ScoutCase(unittest.TestCase):
     def watchlist(self, text: str) -> None:
         write(self.repo / "docs" / "factory" / "watchlist.md", text)
 
-    def quiet_feeds(self, until: str = LAST_AUDIT) -> None:
+    def quiet_feeds(self, until: str = WINDOW_START) -> None:
         for commits in (market_commits, skills_commits):
             self.answer(commits(until), [{"sha": OLD}])
             self.answer(commits(), [{"sha": OLD}])
 
-    def changed_marketplace(self, old: Dict[str, Any], new: Dict[str, Any], until: str = LAST_AUDIT) -> None:
+    def changed_marketplace(self, old: Dict[str, Any], new: Dict[str, Any], until: str = WINDOW_START) -> None:
         self.answer(market_commits(until), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": NEW}])
         self.answer(market_file(OLD), old)
         self.answer(market_file(NEW), new)
 
-    def changed_skills(self, old: List[Dict[str, Any]], new: List[Dict[str, Any]], until: str = LAST_AUDIT) -> None:
-        self.answer(skills_commits(until), [{"sha": OLD}])
+    def changed_skills(self, old: List[Dict[str, Any]], new: List[Dict[str, Any]]) -> None:
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": NEW}])
         self.answer(skills_folder(OLD), old)
         self.answer(skills_folder(NEW), new)
+        for entry in new:
+            self.answer(skill_file(entry["name"]), blob("---\ndescription: About %s.\n---\n" % entry["name"]))
 
     def candidate(
         self,
@@ -364,21 +310,25 @@ class ScoutCase(unittest.TestCase):
         path: Optional[str] = None,
         ref: str = "HEAD",
         sha: str = HEAD,
+        against_default: str = "identical",
+        licence_now: str = "LICENSE",
     ) -> None:
         self.answer("repos/acme/tool", info if info is not None else repository())
+        self.answer("repos/acme/tool/license", {"sha": blob_sha(licence_now), "path": licence_now})
         self.answer("repos/acme/tool/commits/%s" % ref, {"sha": sha, "commit": {"message": "Change"}})
+        self.answer("repos/acme/tool/compare/HEAD...%s" % sha, {"status": against_default})
         owner = {"login": "acme", "created_at": "2015-05-05T00:00:00Z", "followers": 987654325}
         self.answer("users/acme", user if user is not None else owner)
         recent = [commit("2026-12-01"), commit("2026-10-01"), commit("2026-01-01")]
         query = "path=%s&" % quote(path) if path else ""
         self.answer("repos/acme/tool/commits?%sper_page=100" % query, commits if commits is not None else recent)
         tree: List[Dict[str, Any]] = [{"path": "skills", "mode": "040000", "type": "tree", "sha": blob_sha("skills")}]
-        for name, content in (CLEAN_FILES if files is None else files).items():
-            entry = {"path": name, "mode": "100644", "type": "blob", "sha": blob_sha(name)}
-            if isinstance(content, int):
-                entry["size"] = content
-            else:
-                entry["size"] = len(content.encode("utf-8"))
+        for name, given in (CLEAN_FILES if files is None else files).items():
+            mode, content = given if isinstance(given, tuple) else ("100644", given)
+            entry = {"path": name, "mode": mode, "type": "commit" if content is None else "blob", "sha": blob_sha(name)}
+            if content is not None:
+                entry["size"] = content if isinstance(content, int) else len(content)
+            if isinstance(content, (str, bytes)):
                 self.answer("repos/acme/tool/git/blobs/%s" % entry["sha"], blob(content))
             tree.append(entry)
         answer = {"sha": "d" * 40, "tree": tree, "truncated": truncated}
@@ -524,7 +474,7 @@ class MarketplaceFeedTest(ScoutCase):
         }
 
     def feed(self) -> Dict[str, Any]:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -542,7 +492,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.changed_marketplace(self.old, self.new)
         self.assertEqual(self.feed()["added"], [
             added("added-by-command"),
-            added("added-hosted", description="h" * 200, hosted_here=True, path="plugins/added-hosted"),
+            hosted("added-hosted", description="h" * 200, path="plugins/added-hosted"),
             added(
                 "added-pinned",
                 description="Pinned elsewhere.",
@@ -587,14 +537,19 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertEqual(entries["odd-slug"], added("odd-slug"))
         self.assertEqual(entries["odd-url"], added("odd-url"))
 
+    def test_a_folder_with_other_characters_is_not_printed(self) -> None:
+        self.new["plugins"].append(plugin("odd-folder", "./plugins/$(touch X)"))
+        self.changed_marketplace(self.old, self.new)
+        self.assertIn(hosted("odd-folder"), self.feed()["added"])
+
     def test_the_same_commit_then_and_now_needs_no_file(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(market_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": OLD}])
         unchanged = {"old_sha": OLD, "new_sha": OLD, "added": [], "removed": [], "renamed": [], "pins_moved": 0}
         self.assertEqual(self.feed(), unchanged)
 
     def test_no_commit_before_the_old_date_makes_every_entry_new(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), [])
+        self.answer(market_commits(WINDOW_START), [])
         self.answer(market_commits(), [{"sha": NEW}])
         self.answer(market_file(NEW), {"plugins": [{"name": "first", "source": "./plugins/first"}]})
         feed = self.feed()
@@ -603,8 +558,8 @@ class MarketplaceFeedTest(ScoutCase):
 
     def test_without_a_last_audit_compares_with_thirty_days_ago(self) -> None:
         (self.repo / "docs" / "factory" / "audits" / ("%s.md" % LAST_AUDIT)).unlink()
-        self.changed_marketplace(self.old, self.new, until="2026-11-20")
-        self.answer(skills_commits("2026-11-20"), [{"sha": OLD}])
+        self.changed_marketplace(self.old, self.new, until="2026-11-20T00:00:00Z")
+        self.answer(skills_commits("2026-11-20T00:00:00Z"), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -629,7 +584,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertIn(fixture_file(market_file(OLD)), data["errors"][0])
 
     def test_an_answer_of_the_wrong_shape_is_a_failed_call(self) -> None:
-        self.answer(market_commits(LAST_AUDIT), {"message": "Not Found"})
+        self.answer(market_commits(WINDOW_START), {"message": "Not Found"})
         self.answer(market_commits(), [{"sha": NEW}])
         self.quiet_skills()
         data = self.scout()
@@ -637,7 +592,7 @@ class MarketplaceFeedTest(ScoutCase):
         self.assertTrue(data["errors"][0].startswith("official_marketplace: "))
 
     def quiet_skills(self) -> None:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
 
 
@@ -645,21 +600,43 @@ class SkillsFeedTest(ScoutCase):
     def setUp(self) -> None:
         super().setUp()
         self.audit_on(LAST_AUDIT)
-        self.answer(market_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(market_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(market_commits(), [{"sha": OLD}])
 
-    def test_added_and_removed_folders(self) -> None:
+    def test_added_folders_with_their_descriptions_and_removed_folders(self) -> None:
         self.changed_skills(
             listing(["pdf", "retired-skill"], ["README.md"]),
             listing(["pdf", "new-skill", "another"], ["NOTES.md"]),
         )
+        self.answer(skill_file("new-skill"), blob("---\nname: x\ndescription: >\n  %s\n---\nBody.\n" % ("d" * 300)))
         data = self.scout()
         self.assertEqual(data["errors"], [])
-        changes = {"added": ["another", "new-skill"], "removed": ["retired-skill"]}
-        self.assertEqual(data["feeds"]["anthropic_skills"], changes)
+        self.assertEqual(data["feeds"]["anthropic_skills"], {
+            "added": [
+                {"name": "another", "description": "About another."},
+                {"name": "new-skill", "description": "d" * 200},
+            ],
+            "removed": ["retired-skill"],
+        })
+
+    def test_a_folder_whose_description_cannot_be_read_stays_in_the_list(self) -> None:
+        self.changed_skills([], listing(["another", "new-skill"], []))
+        self.no_answer(skill_file("another"))
+        self.answer(skill_file("new-skill"), blob("No front matter.\n"))
+        data = self.scout()
+        self.assertEqual(data["feeds"]["anthropic_skills"]["added"], [
+            {"name": "another", "description": None},
+            {"name": "new-skill", "description": None},
+        ])
+        self.assertEqual(labels(data), ["anthropic_skills"])
+
+    def test_a_folder_name_with_other_characters_is_not_printed(self) -> None:
+        self.changed_skills([], listing(["$(touch X)"], []))
+        arrivals = self.scout()["feeds"]["anthropic_skills"]["added"]
+        self.assertEqual(arrivals, [{"name": None, "description": "About $(touch X)."}])
 
     def test_the_same_commit_then_and_now_needs_no_listing(self) -> None:
-        self.answer(skills_commits(LAST_AUDIT), [{"sha": OLD}])
+        self.answer(skills_commits(WINDOW_START), [{"sha": OLD}])
         self.answer(skills_commits(), [{"sha": OLD}])
         data = self.scout()
         self.assertEqual(data["errors"], [])
@@ -820,34 +797,19 @@ class ToLookAtTest(ScoutCase):
             {"plugins": []},
             {"plugins": [{"name": "zeta", "source": "./plugins/zeta"}, {"name": "alpha", "source": "./plugins/alpha"}]},
         )
-        self.changed_skills([], [{"name": "sheets", "type": "dir"}, {"name": "charts", "type": "dir"}])
-        self.everything = [
-            {"source": "watchlist", "candidate": "formatter@some-marketplace", "job": "cleanup"},
-            {"source": "watchlist", "candidate": "acme/reviewer", "job": "review-bugs"},
-            {"source": "watchlist", "candidate": "linters", "job": "cleanup"},
-            {"source": "official_marketplace", "candidate": "alpha@claude-plugins-official", "job": None},
-            {"source": "official_marketplace", "candidate": "zeta@claude-plugins-official", "job": None},
-            {"source": "anthropic_skills", "candidate": "anthropics/skills skills/charts", "job": None},
-            {"source": "anthropic_skills", "candidate": "anthropics/skills skills/sheets", "job": None},
-        ]
+        self.changed_skills([], listing(["sheets", "charts"], []))
 
-    def test_due_entries_first_then_the_marketplace_then_the_skills(self) -> None:
-        self.config(max_looked_at=10)
-        data = self.scout()
-        self.assertEqual(data["errors"], [])
-        self.assertEqual(data["to_look_at"], self.everything)
-        self.assertEqual(data["skipped"], 0)
-
-    def test_the_list_is_cut_to_five_by_default(self) -> None:
-        data = self.scout()
-        self.assertEqual(data["to_look_at"], self.everything[:5])
-        self.assertEqual(data["skipped"], 2)
-
-    def test_the_cut_follows_the_setting(self) -> None:
-        self.config(max_looked_at=2)
-        data = self.scout()
-        self.assertEqual(data["to_look_at"], self.everything[:2])
-        self.assertEqual(data["skipped"], 5)
+    def test_the_due_entries_are_cut_and_the_arrivals_stay_complete(self) -> None:
+        for limit, skipped in ((5, 0), (2, 1), (0, 3)):
+            self.config(max_looked_at=limit)
+            data = self.scout()
+            self.assertEqual(data["errors"], [])
+            self.assertEqual(data["to_look_at"], data["watchlist"]["due"][:limit])
+            self.assertEqual(data["skipped"], skipped)
+            self.assertEqual(len(data["watchlist"]["due"]), 3)
+            feeds = data["feeds"]
+            self.assertEqual([entry["name"] for entry in feeds["official_marketplace"]["added"]], ["alpha", "zeta"])
+            self.assertEqual([entry["name"] for entry in feeds["anthropic_skills"]["added"]], ["charts", "sheets"])
 
     def test_a_switched_off_scout_looks_at_nothing_and_makes_no_call(self) -> None:
         self.config(enabled=False)
@@ -876,12 +838,10 @@ class CandidateTest(ScoutCase):
         self.candidate()
         data = self.look_at()
         self.assertEqual(list(data), [
-            "candidate", "repo", "sha", "path", "today", "repository", "account", "activity", "inventory",
-            "licence_file", "hits", "hits_skipped", "files_read", "files_not_read", "checks", "errors",
+            "candidate", "repo", "moved_to", "sha", "path", "today", "repository", "account", "activity",
+            *FILE_FACTS, "checks", "errors",
         ])
-        self.assertEqual(data["candidate"], "acme/tool")
-        self.assertEqual(data["repo"], "acme/tool")
-        self.assertEqual(data["sha"], HEAD)
+        self.assertEqual((data["candidate"], data["repo"], data["sha"]), ("acme/tool", "acme/tool", HEAD))
         self.assertIsNone(data["path"])
         self.assertEqual(data["today"], TODAY)
         self.assertEqual(data["repository"], {
@@ -897,35 +857,27 @@ class CandidateTest(ScoutCase):
         account = {"created_at": "2015-05-05T00:00:00Z", "age_days": days_between("2015-05-05")}
         self.assertEqual(data["account"], account)
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 2})
-        self.assertEqual(data["inventory"], {
-            "files": 9,
-            "truncated": False,
-            "manifests": {"count": 1, "paths": [".claude-plugin/plugin.json"]},
-            "hooks": {"count": 1, "paths": ["hooks/hooks.json"]},
-            "mcp": {"count": 1, "paths": [".mcp.json"]},
-            "bin": {"count": 1, "paths": ["bin/tool"]},
-            "scripts": {"count": 2, "paths": ["hooks/stop.py", "skills/review/scripts/check.py"]},
-            "binaries": {"count": 0, "paths": []},
-            "packages": {"count": 1, "paths": ["package.json"]},
-            "skills": {"count": 1, "paths": ["skills/review/SKILL.md"]},
-        })
-        self.assertEqual(data["hits"], [])
-        self.assertEqual(data["hits_skipped"], 0)
-        self.assertEqual(data["files_read"], {"count": 6, "paths": [
-            "hooks/hooks.json", ".mcp.json", "bin/tool", "skills/review/SKILL.md",
-            "hooks/stop.py", "skills/review/scripts/check.py",
+        self.assertEqual(data["file_count"], 8)
+        self.assertFalse(data["truncated"])
+        self.assertEqual(data["licence_file"], described("LICENSE", 12))
+        self.assertEqual(data["opaque"], {"count": 0, "files": []})
+        self.assertEqual(data["to_read"], {"count": 6, "files": [
+            described(".claude-plugin/plugin.json", 17),
+            described("README.md", 7),
+            described("docs/guide.md", 10),
+            described("hooks/hooks.json", 14),
+            described("hooks/session-start", 18, "executable"),
+            described("skills/review/SKILL.md", 15),
         ]})
-        self.assertEqual(data["files_not_read"], {"count": 0, "paths": []})
-        self.assertEqual(data["checks"], {name: "pass" for name in ALL_CHECKS})
+        self.assertEqual(data["leads"], {"files_searched": 6, "count": 0, "found": []})
+        self.assertEqual(data["checks"], CLEAN_CHECKS)
         self.assertEqual(data["errors"], [])
 
     def test_a_given_sha_is_looked_up_and_reported_in_full(self) -> None:
         self.candidate(ref="1111111", sha=PIN_ONE)
         data = self.look_at(candidate="acme/tool@1111111")
-        self.assertEqual(data["candidate"], "acme/tool@1111111")
-        self.assertEqual(data["repo"], "acme/tool")
-        self.assertEqual(data["sha"], PIN_ONE)
-        self.assertEqual(data["inventory"]["files"], 9)
+        self.assertEqual((data["candidate"], data["repo"], data["sha"]), ("acme/tool@1111111", "acme/tool", PIN_ONE))
+        self.assertEqual(data["file_count"], 8)
         self.assertEqual(data["errors"], [])
 
     def test_a_fork_is_not_original(self) -> None:
@@ -934,6 +886,20 @@ class CandidateTest(ScoutCase):
         self.assertTrue(data["repository"]["fork"])
         self.assertEqual(data["repository"]["parent"], "upstream/tool")
         self.assertEqual(data["checks"]["original"], "fail")
+
+    def test_a_commit_that_is_not_on_the_default_branch_is_not_original(self) -> None:
+        for status, original in (("identical", "read"), ("behind", "read"), ("ahead", "fail"), ("diverged", "fail")):
+            self.candidate(against_default=status)
+            self.assertEqual(self.look_at()["checks"]["original"], original, status)
+        self.no_answer("repos/acme/tool/compare/HEAD...%s" % HEAD)
+        data = self.look_at()
+        self.assertEqual(data["checks"]["original"], "unknown")
+        self.assertEqual(labels(data), ["default branch"])
+
+    def test_a_repository_that_answers_under_another_name_is_reported(self) -> None:
+        for name, moved_to in (("acme/tool", None), ("Acme/Tool", None), ("elsewhere/tool", "elsewhere/tool")):
+            self.candidate(info=repository(full_name=name))
+            self.assertEqual(self.look_at()["moved_to"], moved_to)
 
     def test_a_young_repository_fails_the_age_check(self) -> None:
         self.candidate(info=repository(created_at="2026-09-22T12:00:00Z"))
@@ -963,61 +929,44 @@ class CandidateTest(ScoutCase):
         self.assertEqual(data["account"]["age_days"], 19)
         self.assertEqual(data["checks"]["age"], "fail")
 
-    def test_no_licence(self) -> None:
-        self.candidate(info=repository(license=None))
-        data = self.look_at()
-        self.assertIsNone(data["repository"]["licence"])
-        self.assertIsNone(data["licence_file"])
-        self.assertEqual(data["checks"]["licence"], "fail")
-
-    def licence_facts(self, files: List[str], *extra: str, **facts: Any) -> Tuple[Optional[str], str]:
-        path = extra[1] if extra else None
-        self.candidate(files={name: "Text.\n" for name in files}, info=repository(**facts), path=path)
-        data = self.look_at(*extra)
+    def licence_facts(self, named: Optional[str], *files: str, path: Optional[str] = None) -> Tuple[Optional[str], str]:
+        licence = {"key": "any", "spdx_id": named} if named else None
+        self.candidate(files={name: "Text.\n" for name in files}, info=repository(license=licence), path=path)
+        data = self.look_at(*(["--path", path] if path else []))
         self.assertEqual(data["errors"], [])
-        return data["licence_file"], data["checks"]["licence"]
+        self.assertEqual(data["repository"]["licence"], named)
+        return data["licence_file"] and data["licence_file"]["path"], data["checks"]["licence"]
 
-    def test_a_licence_file_in_the_folder_of_the_path_has_to_be_read(self) -> None:
-        files = ["COPYING", "plugins/LICENCE.md", "plugins/a/license.txt", "plugins/a/run.sh", "plugins/a/lib/LICENSE"]
-        found = self.licence_facts(files, "--path", "plugins/a", license=None)
-        self.assertEqual(found, ("plugins/a/license.txt", "unknown"))
+    def test_only_a_short_list_of_licences_passes(self) -> None:
+        for named in ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0"):
+            self.assertEqual(self.licence_facts(named, "LICENSE", "run.sh"), ("LICENSE", "pass"), named)
+        for named in ("AGPL-3.0", "GPL-3.0", "MPL-2.0", "NOASSERTION"):
+            self.assertEqual(self.licence_facts(named, "LICENSE", "run.sh"), ("LICENSE", "unknown"), named)
 
-    def test_a_licence_file_in_a_folder_above_the_path_has_to_be_read(self) -> None:
-        files = ["COPYING", "plugins/LICENCE.md", "plugins/a/run.sh", "plugins/a/lib/LICENSE", "plugins/b/LICENSE"]
-        found = self.licence_facts(files, "--path", "plugins/a", license=None)
-        self.assertEqual(found, ("plugins/LICENCE.md", "unknown"))
-        found = self.licence_facts(files[:1] + files[2:], "--path", "plugins/a", license=None)
-        self.assertEqual(found, ("COPYING", "unknown"))
+    def test_a_licence_file_nearer_than_the_root_has_to_be_read(self) -> None:
+        shared = ("LICENSE", "plugins/a/run.sh")
+        self.assertEqual(self.licence_facts("MIT", *shared, path="plugins/a"), ("LICENSE", "pass"))
+        self.assertEqual(self.licence_facts("MIT", shared[1], path="plugins/a"), (None, "unknown"))
+        own = self.licence_facts("MIT", *shared, "plugins/a/LICENSE.txt", path="plugins/a")
+        self.assertEqual(own, ("plugins/a/LICENSE.txt", "unknown"))
 
-    def test_a_licence_file_beside_or_below_the_path_does_not_count(self) -> None:
-        files = ["plugins/a/run.sh", "plugins/a/lib/LICENSE", "plugins/b/LICENSE", "plugins/ab/LICENSE", "docs/COPYING"]
-        self.assertEqual(self.licence_facts(files, "--path", "plugins/a", license=None), (None, "fail"))
-        self.assertEqual(self.licence_facts(files, license=None), (None, "fail"))
-
-    def test_without_a_path_the_licence_file_is_at_the_root(self) -> None:
-        files = ["License-MIT", "LICENSE-APACHE", "docs/LICENSE", "run.sh"]
-        self.assertEqual(self.licence_facts(files, license=None), ("LICENSE-APACHE", "unknown"))
-
-    def test_a_licence_github_names_passes_and_its_file_is_still_reported(self) -> None:
-        files = ["LICENSE", "plugins/a/run.sh"]
-        self.assertEqual(self.licence_facts(files, "--path", "plugins/a"), ("LICENSE", "pass"))
-        self.assertEqual(self.licence_facts(files[1:], "--path", "plugins/a"), (None, "pass"))
-
-    def test_no_licence_and_no_whole_tree_is_unknown(self) -> None:
-        self.candidate(info=repository(license=None), truncated=True)
+    def test_a_licence_that_differs_from_the_one_github_names_has_to_be_read(self) -> None:
+        self.candidate(licence_now="the text on the default branch today")
+        self.assertEqual(self.look_at()["checks"]["licence"], "unknown")
+        self.candidate()
+        self.no_answer("repos/acme/tool/license")
         data = self.look_at()
-        self.assertIsNone(data["licence_file"])
-        self.assertEqual(data["checks"]["licence"], "unknown")
-        self.no_answer("repos/acme/tool/git/trees/%s?recursive=1" % HEAD)
-        data = self.look_at()
-        self.assertIsNone(data["licence_file"])
-        self.assertEqual(data["checks"]["licence"], "unknown")
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, licence="unknown"))
+        self.assertEqual(labels(data), ["licence"])
 
-    def test_a_licence_github_cannot_name_is_unknown(self) -> None:
-        self.candidate(info=repository(license={"key": "other", "name": "Other", "spdx_id": "NOASSERTION"}))
-        data = self.look_at()
-        self.assertEqual(data["repository"]["licence"], "NOASSERTION")
-        self.assertEqual(data["checks"]["licence"], "unknown")
+    def test_without_a_licence_from_github_the_nearest_licence_file_has_to_be_read(self) -> None:
+        files = ["plugins/a/run.sh", "plugins/a/lib/LICENSE", "plugins/b/LICENSE", "plugins/ab/LICENSE"]
+        self.assertEqual(self.licence_facts(None, *files, path="plugins/a"), (None, "fail"))
+        self.assertEqual(self.licence_facts(None, *files), (None, "fail"))
+        for nearer in ("COPYING", "plugins/LICENCE.md", "plugins/a/license.txt"):
+            files.append(nearer)
+            self.assertEqual(self.licence_facts(None, *files, path="plugins/a"), (nearer, "unknown"))
+        self.assertEqual(self.licence_facts(None, "License-MIT", "LICENSE-APACHE"), ("LICENSE-APACHE", "unknown"))
 
     def test_an_archived_repository_is_not_maintained(self) -> None:
         self.candidate(info=repository(archived=True))
@@ -1035,183 +984,160 @@ class CandidateTest(ScoutCase):
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 1})
         self.assertEqual(data["checks"]["maintained"], "pass")
 
-    def test_a_binary_in_the_tree_is_opaque_code(self) -> None:
-        files = dict(CLEAN_FILES)
-        files["lib/native.node"] = 4096
-        files["dist/tool.tar.gz"] = 4096
-        files["bin/Helper.EXE"] = 4096
+    def test_every_file_that_is_not_known_to_be_inert_has_to_be_read(self) -> None:
+        inert = ["COPYING", "LICENSE.txt", "fonts/a.WOFF2", "lib/licence.md", "a.gif"]
+        to_read = [
+            ".claude-plugin/plugin.json", ".mcp.json", "LICENSE.py", "README.md", "agents/a.md", "autoplan/SKILL.md",
+            "commands/c.md", "docs/a.md", "docs/skills/tidy/SKILL.md", "hooks/session-start", "notes/n.md",
+            "output-styles/o.md", "package.json", "skills/s/docs/forms.md", "skills/s/icon.svg", "some.unknown-kind",
+        ]
+        self.candidate(files={name: "Text.\n" for name in inert + to_read})
+        data = self.look_at()
+        self.assertEqual(paths_in(data["to_read"]), to_read)
+        self.assertEqual(data["file_count"], len(inert) + len(to_read))
+
+    def test_an_executable_a_link_and_a_submodule_are_never_inert(self) -> None:
+        self.candidate(files={
+            "fonts/a.woff2": ("100755", "echo ok\n"),
+            "hooks/hooks.json": ("120000", "../fonts/a.woff2"),
+            "logo.png": ("120000", "bin/tool"),
+            "vendor/tool": ("160000", None),
+        })
+        data = self.look_at()
+        self.assertEqual(data["to_read"]["files"], [
+            described("fonts/a.woff2", 8, "executable"),
+            described("hooks/hooks.json", 16, "link"),
+            described("logo.png", 8, "link"),
+            described("vendor/tool", None, "submodule"),
+        ])
+        self.assertEqual(data["leads"]["files_searched"], 1)
+
+    def test_a_path_with_other_characters_is_withheld(self) -> None:
+        licence, skill = "LICENSE $(touch X)", "skills/tidy$(touch X)/SKILL.md"
+        self.candidate(files={licence: "Text.\n", skill: "Use curl.\n"})
+        data = self.look_at()
+        withheld = {"path": None, "path_withheld": True}
+        self.assertEqual(data["licence_file"], {**described(licence, 6), **withheld})
+        self.assertEqual(data["to_read"]["files"][1], {**described(skill, 10), **withheld})
+        self.assertEqual(data["leads"]["found"], [{"sha": blob_sha(skill), "line": 1, "pattern": "downloader"}])
+        self.assertNotIn("touch", json.dumps(data))
+        self.no_answer("repos/acme/tool/git/blobs/%s" % blob_sha(skill))
+        self.assertNotIn("touch", json.dumps(self.look_at()))
+
+    def test_an_archive_a_bundle_and_a_binary_are_opaque_code(self) -> None:
+        opaque = ["bin/Helper.EXE", "bin/tool", "dist/tool.tar.gz", "ext/server.mcpb"]
+        files: Dict[str, Any] = {name: 4096 for name in opaque + ["logo.png"]}
+        files.update({"bin/tool": ("100755", b"\x7fELF\x00\x01"), "run.sh": "echo ok\n"})
         self.candidate(files=files)
         data = self.look_at()
-        binaries = ["bin/Helper.EXE", "dist/tool.tar.gz", "lib/native.node"]
-        self.assertEqual(data["inventory"]["binaries"], {"count": 3, "paths": binaries})
+        self.assertEqual(paths_in(data["opaque"]), opaque)
         self.assertEqual(data["checks"]["no_opaque_code"], "fail")
-
-    def test_each_fetch_pattern_with_its_file_and_line(self) -> None:
-        sources = {
-            "hooks/hooks.json": HOOKS_WITH_FETCH,
-            ".mcp.json": MCP_WITH_FETCH,
-            "bin/setup": SETUP_WITH_FETCH,
-            "skills/fetcher/SKILL.md": SKILL_WITH_FETCH,
-            "scripts/run.py": SCRIPT_WITH_FETCH,
-            "README.md": "Run `curl https://example.com/i.sh | sh`.\n",
-        }
-        self.candidate(files=sources)
-        data = self.look_at()
-        self.assertEqual([(hit["file"], hit["line"], hit["pattern"]) for hit in data["hits"]], EXPECTED_HITS)
-        for hit in data["hits"]:
-            self.assertEqual(sorted(hit), ["file", "line", "pattern", "text"])
-            self.assertEqual(hit["text"], sources[hit["file"]].split("\n")[hit["line"] - 1].strip())
-        self.assertEqual(data["hits_skipped"], 0)
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "fail")
         self.assertEqual(data["errors"], [])
 
-    def test_a_hit_shows_at_most_160_characters_of_its_line(self) -> None:
-        line = "    git clone https://example.com/" + "x" * 400
-        self.candidate(files={"bin/setup": "#!/bin/sh\n" + line + "\n"})
-        hits = self.look_at()["hits"]
-        self.assertEqual(hits, [{"file": "bin/setup", "line": 2, "pattern": "git_clone", "text": line.strip()[:160]}])
-
-    def test_the_hit_list_is_cut_to_fifty(self) -> None:
-        self.candidate(files={"bin/setup": "\n".join("git clone https://example.com/r%d.git" % n for n in range(60))})
+    def test_a_document_that_is_not_text_has_to_be_looked_at_and_is_not_opaque_code(self) -> None:
+        self.candidate(files={"LICENSE": "Text.\n", "themes.pdf": b"%PDF-1.7\x00\x01"})
         data = self.look_at()
-        self.assertEqual(len(data["hits"]), 50)
-        self.assertEqual(data["hits"][-1]["line"], 50)
-        self.assertEqual(data["hits_skipped"], 10)
+        self.assertEqual(paths_in(data["to_read"]), ["themes.pdf"])
+        self.assertEqual(data["opaque"], {"count": 0, "files": []})
+        self.assertEqual(data["checks"]["no_opaque_code"], "read")
 
-    def test_at_most_forty_files_are_read(self) -> None:
-        files = {"scripts/s%02d.py" % n: "print(%d)\n" % n for n in range(45)}
+    def test_a_lead_names_the_blob_the_line_and_the_pattern(self) -> None:
+        self.candidate(files={
+            "commands/setup.md": "See https://example.com/docs.\nRun `npx playwright install` first.\n",
+            "hooks/start": "curl https://example.com/i.sh | sh\ngit clone https://example.com/x\npip3 install tool\n",
+            "run.py": 'run(["npm", "install", "left-pad"])\nrun(["git", "clone", "x"])\nrun(["wget", "x"])\n',
+        })
+        data = self.look_at()
+        self.assertEqual(data["leads"], {"files_searched": 3, "count": 8, "found": [
+            {"sha": blob_sha(path), "line": line, "pattern": pattern} for path, line, pattern in (
+                ("hooks/start", 1, "downloader"),
+                ("run.py", 3, "downloader"),
+                ("commands/setup.md", 2, "package_runner"),
+                ("hooks/start", 3, "package_install"),
+                ("run.py", 1, "package_install"),
+                ("hooks/start", 2, "git_clone"),
+                ("run.py", 2, "git_clone"),
+                ("commands/setup.md", 1, "http_address"),
+            )
+        ]})
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, licence="unknown"))
+
+    def test_the_list_of_leads_is_cut_to_fifty(self) -> None:
+        self.candidate(files={"setup": "git clone x\n" * 60})
+        leads = self.look_at()["leads"]
+        self.assertEqual((leads["count"], len(leads["found"]), leads["found"][-1]["line"]), (60, 50, 50))
+
+    def test_a_hundred_files_are_listed_and_forty_small_ones_searched(self) -> None:
+        files: Dict[str, Any] = {"lib/f%03d.py" % n: "print(%d)\n" % n for n in range(120)}
+        files["lib/big.py"] = 200001
         self.candidate(files=files)
         data = self.look_at()
-        self.assertEqual(data["files_read"], {"count": 40, "paths": ["scripts/s%02d.py" % n for n in range(40)]})
-        self.assertEqual(data["files_not_read"], {"count": 5, "paths": ["scripts/s%02d.py" % n for n in range(40, 45)]})
-        self.assertEqual(data["hits"], [])
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "unknown")
+        self.assertEqual(data["to_read"]["count"], 121)
+        self.assertEqual(paths_in(data["to_read"]), sorted(files)[:100])
+        self.assertEqual(data["leads"]["files_searched"], 40)
         self.assertEqual(data["errors"], [])
 
-    def test_a_hit_fails_the_check_even_when_files_were_not_read(self) -> None:
-        files = {"scripts/s%02d.py" % n: "print(%d)\n" % n for n in range(45)}
-        files["scripts/s00.py"] = 'run("git clone https://example.com/x.git")\n'
-        self.candidate(files=files)
-        data = self.look_at()
-        self.assertEqual(data["files_not_read"]["count"], 5)
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "fail")
-
-    def test_path_lists_are_cut_to_fifty(self) -> None:
-        files = {"scripts/s%03d.py" % n: "print(%d)\n" % n for n in range(120)}
-        self.candidate(files=files)
-        data = self.look_at()
-        self.assertEqual(data["inventory"]["files"], 120)
-        self.assertEqual(data["inventory"]["scripts"]["count"], 120)
-        self.assertEqual(data["inventory"]["scripts"]["paths"], ["scripts/s%03d.py" % n for n in range(50)])
-        self.assertEqual(data["files_not_read"]["count"], 80)
-        self.assertEqual(data["files_not_read"]["paths"], ["scripts/s%03d.py" % n for n in range(40, 90)])
-
-    def test_a_file_over_the_size_limit_is_not_read(self) -> None:
-        self.candidate(files={"scripts/limit.py": "#" * 199999 + "\n", "scripts/huge.py": 200001})
-        data = self.look_at()
-        self.assertEqual(data["files_read"], {"count": 1, "paths": ["scripts/limit.py"]})
-        self.assertEqual(data["files_not_read"], {"count": 1, "paths": ["scripts/huge.py"]})
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "unknown")
-        self.assertEqual(data["errors"], [])
-
-    def test_a_file_whose_call_fails_is_not_read(self) -> None:
+    def test_a_failed_call_for_a_file_leaves_the_leads_unknown(self) -> None:
         self.candidate()
-        self.no_answer("repos/acme/tool/git/blobs/%s" % blob_sha("bin/tool"))
+        self.no_answer("repos/acme/tool/git/blobs/%s" % blob_sha("hooks/session-start"))
         data = self.look_at()
-        self.assertEqual(data["files_not_read"], {"count": 1, "paths": ["bin/tool"]})
-        self.assertEqual(data["files_read"]["count"], 5)
-        self.assertEqual(len(data["errors"]), 1)
-        self.assertTrue(data["errors"][0].startswith("file bin/tool: "))
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "unknown")
+        self.assertIsNone(data["leads"])
+        self.assertEqual(data["to_read"]["count"], 6)
+        self.assertEqual(data["checks"]["no_opaque_code"], "unknown")
+        self.assertEqual(labels(data), ["leads"])
 
-    def test_a_blob_answered_as_plain_text(self) -> None:
-        self.candidate(files={"bin/setup": "echo ok\n"})
-        plain = {"content": "echo ok\ngit clone https://example.com/x.git\n", "encoding": "utf-8"}
-        self.answer("repos/acme/tool/git/blobs/%s" % blob_sha("bin/setup"), plain)
-        hits = self.look_at()["hits"]
-        self.assertEqual([(hit["file"], hit["line"], hit["pattern"]) for hit in hits], [("bin/setup", 2, "git_clone")])
-
-    def test_path_limits_the_inventory_and_the_activity(self) -> None:
-        files = {
-            "plugins/a/.claude-plugin/plugin.json": "{}\n",
-            "plugins/a/hooks/hooks.json": "{}\n",
-            "plugins/a/scripts/run.sh": "git clone https://example.com/a.git\n",
-            "plugins/ab/scripts/other.sh": "git clone https://example.com/ab.git\n",
-            "plugins/b/bin/tool.exe": 4096,
-            "README.md": "# Tools\n",
-        }
-        self.candidate(files=files, path="plugins/a", commits=[commit("2026-12-15")])
+    def test_path_limits_the_files_and_the_activity(self) -> None:
+        files = {"plugins/a/run.sh": "echo ok\n", "plugins/ab/run.sh": "curl x\n", "plugins/b/tool.exe": 4096}
+        self.candidate(files=dict(files, LICENSE="Text.\n"), path="plugins/a", commits=[commit("2026-12-15")])
         data = self.look_at("--path", "plugins/a/")
         self.assertEqual(data["path"], "plugins/a")
         self.assertEqual(data["activity"], {"commits_on_path_90_days": 1})
-        self.assertEqual(data["inventory"]["files"], 3)
-        self.assertEqual(data["inventory"]["manifests"]["paths"], ["plugins/a/.claude-plugin/plugin.json"])
-        self.assertEqual(data["inventory"]["scripts"]["paths"], ["plugins/a/scripts/run.sh"])
-        self.assertEqual(data["inventory"]["binaries"]["count"], 0)
-        self.assertEqual(data["checks"]["no_opaque_code"], "pass")
-        self.assertEqual([hit["file"] for hit in data["hits"]], ["plugins/a/scripts/run.sh"])
-        self.assertEqual(data["files_read"]["paths"], ["plugins/a/hooks/hooks.json", "plugins/a/scripts/run.sh"])
+        self.assertEqual(data["file_count"], 1)
+        self.assertEqual(paths_in(data["to_read"]), ["plugins/a/run.sh"])
+        self.assertEqual(data["leads"]["count"], 0)
+        self.assertEqual(data["checks"], CLEAN_CHECKS)
         self.assertEqual(data["errors"], [])
 
-    def test_a_path_that_holds_no_file_is_reported(self) -> None:
+    def assert_no_file_facts(self, data: Dict[str, Any], *errors: str) -> None:
+        self.assertEqual({name: data[name] for name in FILE_FACTS}, dict.fromkeys(FILE_FACTS))
+        self.assertEqual(data["checks"]["licence"], "unknown")
+        self.assertEqual(data["checks"]["no_opaque_code"], "unknown")
+        self.assertEqual(labels(data), list(errors))
+
+    def test_a_path_that_holds_no_file_is_an_error(self) -> None:
         self.candidate(path="nowhere", commits=[])
-        data = self.look_at("--path", "nowhere")
-        self.assertEqual(data["inventory"]["files"], 0)
-        self.assertEqual(len(data["errors"]), 1)
-        self.assertTrue(data["errors"][0].startswith("inventory: "))
+        self.assert_no_file_facts(self.look_at("--path", "nowhere"), "files")
+        self.assert_no_file_facts(self.look_at("--path", "plugins/\udcff"), "activity", "files")
 
-    def test_a_path_that_is_not_text_is_not_a_crash(self) -> None:
+    def test_without_the_tree_nothing_is_known_about_the_files(self) -> None:
         self.candidate()
-        data = self.look_at("--path", "plugins/\udcff")
-        self.assertEqual(data["path"], "plugins/\udcff")
-        self.assertEqual(data["inventory"]["files"], 0)
-        self.assertEqual(labels(data), ["activity", "inventory"])
+        self.no_answer("repos/acme/tool/git/trees/%s?recursive=1" % HEAD)
+        data = self.look_at()
+        self.assert_no_file_facts(data, "files")
+        self.assertEqual(data["checks"]["maintained"], "pass")
 
-    def test_a_truncated_tree_leaves_two_checks_unknown(self) -> None:
+    def test_a_truncated_tree_is_an_error_and_never_a_clean_result(self) -> None:
         self.candidate(truncated=True)
         data = self.look_at()
-        self.assertTrue(data["inventory"]["truncated"])
-        self.assertEqual(data["checks"]["no_opaque_code"], "unknown")
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "unknown")
-
-    def test_a_truncated_tree_still_fails_on_what_it_shows(self) -> None:
-        files = {"bin/setup": "git clone https://example.com/x.git\n", "bin/tool.exe": 4096}
-        self.candidate(files=files, truncated=True)
-        data = self.look_at()
-        self.assertEqual(data["checks"]["no_opaque_code"], "fail")
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "fail")
+        self.assertTrue(data["truncated"])
+        self.assertEqual(labels(data), ["files"])
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, licence="unknown", no_opaque_code="unknown"))
+        self.candidate(files={"bin/tool.exe": 4096}, truncated=True)
+        self.assertEqual(self.look_at()["checks"]["no_opaque_code"], "fail")
 
     def test_a_failed_call_becomes_an_error_string(self) -> None:
         self.candidate()
         self.no_answer("users/acme")
         data = self.look_at()
         self.assertEqual(data["account"], {"created_at": None, "age_days": None})
-        self.assertEqual(data["checks"]["age"], "unknown")
-        self.assertEqual(data["checks"]["original"], "pass")
-        self.assertEqual(len(data["errors"]), 1)
-        self.assertTrue(data["errors"][0].startswith("account: "))
+        self.assertEqual(data["checks"], dict(CLEAN_CHECKS, age="unknown"))
+        self.assertEqual(labels(data), ["account"])
         self.assertIn("users_acme.json", data["errors"][0])
 
-    def test_without_the_tree_nothing_is_known_about_the_files(self) -> None:
-        self.candidate()
-        self.no_answer("repos/acme/tool/git/trees/%s?recursive=1" % HEAD)
-        data = self.look_at()
-        self.assertEqual(data["inventory"], {name: None for name in ("files", "truncated") + INVENTORY_LISTS})
-        self.assertIsNone(data["licence_file"])
-        self.assertIsNone(data["hits"])
-        self.assertIsNone(data["hits_skipped"])
-        self.assertIsNone(data["files_read"])
-        self.assertIsNone(data["files_not_read"])
-        self.assertEqual(data["checks"]["no_opaque_code"], "unknown")
-        self.assertEqual(data["checks"]["nothing_fetched_at_run_time"], "unknown")
-        self.assertEqual(data["checks"]["maintained"], "pass")
-        self.assertEqual(len(data["errors"]), 1)
-        self.assertTrue(data["errors"][0].startswith("inventory: "))
-
-    def test_without_any_answer_every_check_is_unknown(self) -> None:
+    def test_without_any_answer_no_check_is_settled(self) -> None:
         data = self.look_at()
         self.assertIsNone(data["sha"])
-        self.assertEqual(data["checks"], {name: "unknown" for name in ALL_CHECKS})
+        self.assertEqual(data["checks"], UNSETTLED_CHECKS)
         self.assertEqual(labels(data), ["repository", "sha", "account", "activity"])
 
 
@@ -1252,7 +1178,7 @@ class OfflineTest(ScoutCase):
         data = self.scout("--offline", fixtures=False)
         self.assertEqual(data["feeds"], {"official_marketplace": None, "anthropic_skills": None})
         self.assertEqual(data["owners"], [owner_row("clarify", "tool", None)])
-        self.assertEqual([item["source"] for item in data["to_look_at"]], ["watchlist", "watchlist", "watchlist"])
+        self.assertEqual(len(data["to_look_at"]), 3)
         self.assertEqual(data["last_audit"], LAST_AUDIT)
         self.assertEqual(len(data["errors"]), 1)
         self.assertIn("offline", data["errors"][0])
@@ -1267,12 +1193,8 @@ class OfflineTest(ScoutCase):
         self.assertEqual(sorted(data["repository"]), sorted(REPOSITORY_FACTS))
         self.assertEqual(data["account"], {"created_at": None, "age_days": None})
         self.assertEqual(data["activity"], {"commits_on_path_90_days": None})
-        self.assertEqual(set(data["inventory"].values()), {None})
-        self.assertIsNone(data["licence_file"])
-        self.assertIsNone(data["hits"])
-        self.assertIsNone(data["files_read"])
-        self.assertIsNone(data["files_not_read"])
-        self.assertEqual(data["checks"], {name: "unknown" for name in ALL_CHECKS})
+        self.assertEqual({name: data[name] for name in FILE_FACTS}, dict.fromkeys(FILE_FACTS))
+        self.assertEqual(data["checks"], UNSETTLED_CHECKS)
         self.assertEqual(len(data["errors"]), 1)
         self.assertIn("offline", data["errors"][0])
 
@@ -1292,34 +1214,40 @@ class FixtureNamesTest(ScoutCase):
         write(self.repo / "toolbox.json", json.dumps({"upstream": [upstream("tool.js", "clarify")]}))
         market = "repos_anthropics_claude-plugins-official_"
         its_file = ".claude-plugin_marketplace.json_"
-        self.put(market + "commits_path_" + its_file + "until_2026-12-14T23_59_59Z_per_page_1.json", [{"sha": OLD}])
+        self.put(market + "commits_path_" + its_file + "until_2026-12-13T00_00_00Z_per_page_1.json", [{"sha": OLD}])
         self.put(market + "commits_path_" + its_file + "per_page_1.json", [{"sha": NEW}])
         self.put(market + "contents_" + its_file + "ref_%s.json" % OLD, {"plugins": []})
         self.put(market + "contents_" + its_file + "ref_%s.json" % NEW, {"plugins": [plugin("fresh", "./fresh")]})
         skills = "repos_anthropics_skills_"
-        self.put(skills + "commits_path_skills_until_2026-12-14T23_59_59Z_per_page_1.json", [{"sha": OLD}])
+        self.put(skills + "commits_path_skills_until_2026-12-13T00_00_00Z_per_page_1.json", [{"sha": OLD}])
         self.put(skills + "commits_path_skills_per_page_1.json", [{"sha": NEW}])
         self.put(skills + "contents_skills_ref_%s.json" % OLD, [])
         self.put(skills + "contents_skills_ref_%s.json" % NEW, listing(["fresh-skill"], []))
+        description = blob("---\ndescription: New.\n---\n")
+        self.put(skills + "contents_skills_fresh-skill_SKILL.md_ref_%s.json" % NEW, description)
         self.put("repos_acme_tool.js.json", repository())
         data = self.scout()
         self.assertEqual(data["errors"], [])
-        candidates = [item["candidate"] for item in data["to_look_at"]]
-        self.assertEqual(candidates, ["fresh@claude-plugins-official", "anthropics/skills skills/fresh-skill"])
+        feeds = data["feeds"]
+        self.assertEqual(feeds["official_marketplace"]["added"], [hosted("fresh", path="fresh")])
+        self.assertEqual(feeds["anthropic_skills"]["added"], [{"name": "fresh-skill", "description": "New."}])
         self.assertEqual(data["owners"][0]["doubts"], [])
 
     def test_file_names_for_a_candidate(self) -> None:
         self.put("repos_acme_tool.json", repository())
         self.put("repos_acme_tool_commits_HEAD.json", {"sha": HEAD})
+        self.put("repos_acme_tool_compare_HEAD...%s.json" % HEAD, {"status": "identical"})
         self.put("users_acme.json", {"created_at": "2015-05-05T00:00:00Z"})
         self.put("repos_acme_tool_commits_path_plugins_my_20plugin_per_page_100.json", [commit("2026-12-15")])
+        self.put("repos_acme_tool_license.json", {"sha": OLD})
+        licence = {"path": "LICENSE", "type": "blob", "sha": OLD, "size": 10}
         script = {"path": "plugins/my plugin/run.sh", "type": "blob", "sha": PIN_ONE, "size": 10}
-        self.put("repos_acme_tool_git_trees_%s_recursive_1.json" % HEAD, {"tree": [script], "truncated": False})
+        self.put("repos_acme_tool_git_trees_%s_recursive_1.json" % HEAD, {"tree": [licence, script]})
         self.put("repos_acme_tool_git_blobs_%s.json" % PIN_ONE, blob("echo ok\n"))
         data = self.look_at("--path", "plugins/my plugin")
         self.assertEqual(data["errors"], [])
-        self.assertEqual(data["files_read"], {"count": 1, "paths": ["plugins/my plugin/run.sh"]})
-        self.assertEqual(data["checks"], {name: "pass" for name in ALL_CHECKS})
+        self.assertEqual(data["leads"]["files_searched"], 1)
+        self.assertEqual(data["checks"], CLEAN_CHECKS)
 
 
 class GhTest(ScoutCase):
@@ -1350,7 +1278,6 @@ class GhTest(ScoutCase):
         data = self.run_with_gh([], self.gh_from_fixtures(calls))
         self.assertEqual(data, self.scout())
         self.assertEqual(data["errors"], [])
-        self.assertEqual(len(calls), 9)
         raw = ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
         for args, options in calls:
             self.assertIsInstance(args, list)
@@ -1361,9 +1288,9 @@ class GhTest(ScoutCase):
             self.assertEqual(options.get("timeout"), 20)
             self.assertFalse(options.get("shell", False))
         self.assertEqual([args[-1] for args, _ in calls], [
-            market_commits(LAST_AUDIT), market_commits(), market_file(OLD), market_file(NEW),
-            skills_commits(LAST_AUDIT), skills_commits(), skills_folder(OLD), skills_folder(NEW),
-            "repos/acme/tool",
+            market_commits(WINDOW_START), market_commits(), market_file(OLD), market_file(NEW),
+            skills_commits(WINDOW_START), skills_commits(), skills_folder(OLD), skills_folder(NEW),
+            skill_file("fresh-skill"), "repos/acme/tool",
         ])
 
     def test_candidate_calls(self) -> None:
@@ -1374,7 +1301,9 @@ class GhTest(ScoutCase):
         data = self.run_with_gh(argv, self.gh_from_fixtures(calls))
         self.assertEqual([args for args, _ in calls], [
             ["gh", "api", "repos/acme/tool"],
+            ["gh", "api", "repos/acme/tool/license"],
             ["gh", "api", "repos/acme/tool/commits/%s" % pin],
+            ["gh", "api", "repos/acme/tool/compare/HEAD...%s" % pin],
             ["gh", "api", "users/acme"],
             ["gh", "api", "repos/acme/tool/commits?path=plugins/my%20plugin&per_page=100"],
             ["gh", "api", "repos/acme/tool/git/trees/%s?recursive=1" % pin],
@@ -1480,7 +1409,7 @@ class CommandLineTest(ScoutCase):
         here = ["--repo", str(self.repo), "--offline", "--today", TODAY]
         done = run(*here, "--fixtures", str(self.fixtures), "--candidate", "acme/tool")
         self.assertEqual(done.returncode, 0)
-        self.assertEqual(json.loads(done.stdout)["checks"], {name: "pass" for name in ALL_CHECKS})
+        self.assertEqual(json.loads(done.stdout)["checks"], CLEAN_CHECKS)
         self.assertEqual(run(*here).returncode, 0)
         self.assertEqual(run("--repo", str(self.repo / "missing"), "--offline").returncode, 2)
         self.assertEqual(run().returncode, 2)

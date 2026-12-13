@@ -10,7 +10,7 @@ It is one plugin, `factory`, plus the maintained tools it relies on and a record
 |---|---|
 | Intake | Each request that changes files is routed to a lane: fast, bug, full or queue. Small work stays light. Risky work gets clarifying questions, a design check, tests first and up to three reviewers. |
 | Setup | `/factory:setup` reads a repository, writes the agent instructions, the verify command, CI and safety rules, and lists what only you can do. |
-| Hooks | An agent that changed files is kept working while the checks fail (for at most two rounds), destructive commands are blocked, and you are told when maintenance is overdue. |
+| Hooks | An agent that changed files is kept working while the checks fail (for at most two rounds), destructive commands are blocked, a push to the default branch or a merge waits for your yes, and you are told when maintenance is overdue. |
 | Audit | `/factory:audit` compares the setup with new Claude Code releases and new upstream versions, and reports what is stale, obsolete or redundant. |
 | Improvement loop | `/factory:improve` tests at most one change per cycle against evidence and records the result. Its default answer is "no change". |
 

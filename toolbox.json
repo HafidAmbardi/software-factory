@@ -150,7 +150,7 @@
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
     { "name": "simplify", "what": "Claude Code's built-in cleanup pass on changed code.", "jobs": ["cleanup"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
-    { "name": "Auto-fix and /steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on.", "jobs": ["keep-pull-request-green"] },
+    { "name": "/steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch.", "jobs": ["keep-pull-request-green"] },
     { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },
     { "name": "skill-doctor", "what": "`/skill-doctor`: per-skill context cost and recent use.", "jobs": ["skill-usage-report"] },
     { "name": "doctor-prompt-audit", "what": "`/doctor prompt-audit`: finds conflicting or outdated lines in instruction files.", "jobs": ["instruction-audit"] },

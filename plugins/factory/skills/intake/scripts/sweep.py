@@ -2,76 +2,52 @@
 """Plan and carry out one sweep of a repository's issue tracker.
 
 Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
+       sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
        sweep.py label --repo-dir PATH --item N --set LABEL [--now ISO8601]
+       sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
+Every command also takes --host github|gitlab. The rules that give an item its
+action, and those that say which text it may show, are in docs/reference.md of
+the factory's repository.
 
-The script decides from fields alone what to do with each open issue and pull
-request, so that a model reads its output and never the tracker. Text written
-by an account without write access never reaches the output: an item by an
-untrusted or bot author carries no title and no body, only text_chars, and a
-comment is named by its id.
+plan never writes. It prints one object: host, repo, viewer, can_write,
+enabled, writes, generated_at, limits, counts, notes, and items with one item on
+each line. An item has number, kind, author_class, row, action, allowed and
+reason; where they apply author, age_days, labels, title, looks, deferred and
+build_from; and the texts that a step reads: body, brief, question and replies.
+What is empty is left out, except allowed. --action NAME keeps the items that
+have this action and are allowed; counts still covers the whole plan. --format
+report prints Markdown instead: the counts, what allows or stops a write, the
+items in four sections, and the notes.
+
+label reads one open item again, sets the label when the rules still ask for
+exactly that, then removes the other state labels, and prints item, added and
+removed. --all does this for every allowed set-label action of a fresh plan, at
+most 50 in one run, because GitHub limits writes per minute. It prints added (a
+count for each label), refused (a list of item and reason) and left (how many
+wait for another run). A refused item and a failed call leave the exit status at
+0. The run ends early when no write is allowed any more, or at HTTP 403 or 429,
+GitHub's answers to too many requests.
+
+judge records a verdict on one issue, first in the sweep's one comment there and
+then as the label ready-for-agent, needs-info or ready-for-human. It prints
+item, verdict, label and comment_id. The text is 1 to 2,000 characters and holds
+no mention and no "<!--"; needs-info and handback need one and ready takes none.
 
 Exit status: 0 done; 1 refused by a guard, with one line on stderr and nothing
 written; 2 usage or environment error (not a git repository, no origin remote,
-unsupported host, host program missing, or a failed API call that the rules
-below do not excuse). --now exists for tests; the default is the current time.
+unsupported host, host program missing, or a failed call). In a plan, a failed
+call about one item only makes that item a report, unless the host answers that
+there were too many requests. --now exists for tests; the default is the current
+time.
 
 Host: the origin remote, as https://host/owner/name(.git),
-git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is
-read with `gh api`. A host whose name contains "gitlab" is read with
-`glab api`. sweep.host (auto, github, gitlab) overrides the name.
-
-Settings, from .factory/config.json: sweep.writes (none, labels or judged;
-default none), sweep.max_items (10), sweep.stale_days (14),
-sweep.trusted_logins ([]), sweep.host (auto) and risk_paths ([]), globs in
-which ** spans any number of path segments and * stays inside one. A value
-that is not valid takes the default and adds a line to the plan's notes.
-
-Trust: an account is `bot` (type Bot, or a login ending in [bot]), `trusted`
-(listed in sweep.trusted_logins, or holding admin or write permission) or
-`untrusted`. Permission is looked up once per login, and only for the viewer,
-for authors GitHub calls OWNER, MEMBER or COLLABORATOR, and for the account
-that applied ready-for-agent. A failed lookup means untrusted. can_write is
-true when the viewer is trusted.
-
-Switch: the Actions variable AGENTS_ENABLED. Missing means on; false, 0, off
-or no means off; any other failure means off, with a note.
-
-plan never writes. It prints one object: host, repo, viewer, can_write,
-enabled, writes, generated_at, limits, counts, items (sorted by number) and
-notes. Each item has number, kind, url, author, author_class, created_at,
-updated_at, age_days, labels, row, action, allowed, reason and flags; where
-they apply deferred, build_from, checks, failing_checks,
-review_comments_waiting and looks; and either title and body (trusted author)
-or text_chars. Rows, first match: issue-conflict, issue-ready, issue-parked,
-issue-needs-info, issue-new-trusted, issue-new-untrusted, pr-foreign, pr-bot,
-pr-risk-unlabelled, pr-agent, pr-owner. Actions: none, report, queue,
-set-label:<label>, judge-readiness. A set-label action is allowed from
-sweep.writes labels on, judge-readiness only with judged and within
-sweep.max_items; no write is allowed when the switch is off or the viewer
-cannot write. --format report prints the same facts as Markdown.
-
-An agent pull request (row pr-agent) that is not a draft, whose checks passed
-and that has no conflict, no review comment since the last push and no standing
-change request from a reviewer with write access is reported as waiting for
-the owner's merge. When its base is the branch of another open pull request,
-the reason names the number that merges first. The script never merges or
-approves.
-
-label and judge rebuild the entry of one open item from live data and refuse
-unless it carries exactly that action and allows it. label adds the label
-after removing the other state labels. judge first creates or edits the
-sweep's one comment on the item (the body, then the marker
-<!-- factory-sweep v1 {"looks":N,"last_comment":ID_OR_NULL} -->), then sets
-ready-for-agent, needs-info or ready-for-human. The body is 1 to 2,000
-characters and holds no mention and no "<!--"; needs-info and handback need
-one and ready takes none. An item labelled wontfix is never changed. A comment
-that holds the marker is never read as input.
-
-On GitLab the label history, the replies, the review comments, the reviews
-and the switch are not read, so a merge request is never said to wait only for
-its merge; no write is allowed, and label and judge refuse.
+git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is read
+with gh, a host whose name contains "gitlab" with glab, and --host says it for
+any other name. On GitLab no write is supported, and none of it has ever run
+against a live server: it was written from GitLab's documentation and tested
+with made-up answers.
 
 Pure functions for tests:
   parse_remote(url) -> (host, path), or None
@@ -86,6 +62,8 @@ import json
 import re
 import subprocess
 import sys
+import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -94,46 +72,106 @@ from urllib.parse import quote, urlsplit
 API_TIMEOUT_SECONDS = 30
 PAGED_TIMEOUT_SECONDS = 180
 GIT_TIMEOUT_SECONDS = 10
+MERGE_PAUSE_SECONDS = 2
+MERGE_PAUSES = 10
+MERGE_TRIES = 3
 SCAN_LIMIT = 300
+LABEL_LIMIT = 50
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
-NAMED_CHECKS = 5
+NAMED_ITEMS = 20
+SECTION_LINES = 20
 GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
 STATE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
+OWNER_LABELS = ("needs-triage", "ready-for-human")
 SETTABLE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "risk:high")
 KNOWN_LABELS = STATE_LABELS + ("agent", "risk:high")
 VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handback": "ready-for-human"}
 WRITE_STAGES = ("none", "labels", "judged")
-HOST_SETTINGS = ("auto", "github", "gitlab")
+CONFIG_FILE = ".factory/config.json"
+DEFAULT_RISK_PATHS = (
+    ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
+    "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**",
+)
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
 SET_LABEL = "set-label:"
+ACTIONS = READ_ACTIONS + (JUDGE,) + tuple(SET_LABEL + label for label in SETTABLE_LABELS)
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
-FAILING_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
-REVIEW_VERDICTS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
-GITLAB_PIPELINE_STATES = {"failed": "failing", "success": "passing"}
+RATE_LIMIT_STATUSES = (403, 429)
+FAILED_BUCKETS = ("fail", "cancel")
+NOT_MERGEABLE_YET = {
+    "BLOCKED": "GitHub does not let it merge yet: a required check or review is missing",
+    "BEHIND": "GitHub does not let it merge yet: its branch is behind the base branch",
+    "UNKNOWN": "GitHub has not worked out yet whether it can merge",
+}
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
+OUTSIDE_EDIT = "edited by an account not known to have write access"
+FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
+BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
-BRIEF_HEADING = "## Agent Brief"
+BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_ \t]*agent brief(?:[ \t]*\([^)\n]*\))?[*_]*:)", re.I | re.M)
+# GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
+COPIED_POST = "originally posted by"
+BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)
+CLOSING_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 MENTION = re.compile(r"@[A-Za-z0-9_]")
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
 HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?")
 PATH_SEGMENT = re.compile(r"(?!\.+\Z)[A-Za-z0-9_.-]+")
-COMMIT_SHA = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
+WHO = "{ login type: __typename }"
+SAID = "body authorAssociation author %s" % WHO
+EDITS = """lastEditedAt includesCreatedEdit
+    edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }""" % WHO
+ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { nameWithOwner item: %s(number: $number) {
+    labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
+      nodes { ... on LabeledEvent { createdAt label { name } actor %s } }
+    }
+    renames: timelineItems(first: 100, itemTypes: [RENAMED_TITLE_EVENT]) {
+      pageInfo { hasNextPage } nodes { ... on RenamedTitleEvent { editor: actor %s } }
+    }
+    comments(last: 100) { pageInfo { hasPreviousPage } nodes { databaseId createdAt %s } }
+    %s
+  } }
+}"""
+ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, WHO, "%s %s" % (SAID, EDITS), """%s
+    closing: closedByPullRequestsReferences(first: 100) {
+      nodes { number state isCrossRepository repository { nameWithOwner } authorAssociation author %s }
+    }
+""" % (EDITS, WHO))
+PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, WHO, SAID, """
+    isCrossRepository isDraft mergeStateStatus
+    baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
+    commits(last: 1) { nodes { commit { committedDate } } }
+    reviews(last: 100) {
+      pageInfo { hasPreviousPage } nodes { submittedAt %s comments(first: 100) { nodes { replyTo { id } } } }
+    }
+    verdicts: latestOpinionatedReviews(first: 100) { nodes { state authorAssociation author %s } }
+""" % (SAID, WHO))
 
 
 class SweepError(Exception):
     pass
 
 
+class Unread(SweepError):
+    pass
+
+
 class Refused(Exception):
+    pass
+
+
+class GateClosed(Refused):
     pass
 
 
@@ -149,8 +187,7 @@ class Settings:
     max_items: int = 10
     stale_days: int = 14
     trusted_logins: Tuple[str, ...] = ()
-    host: str = "auto"
-    risk_paths: Tuple[str, ...] = ()
+    risk_paths: Tuple[str, ...] = DEFAULT_RISK_PATHS
     notes: List[str] = field(default_factory=list)
 
 
@@ -175,6 +212,8 @@ class Entry:
     is_open: bool = True
     fork: bool = False
     draft: bool = False
+    blocked_by: int = 0
+    vouched: bool = False
 
 
 @dataclass
@@ -182,7 +221,8 @@ class Comment:
     id: int
     author: Account
     body: str
-    created: Optional[dt.datetime]
+    created: dt.datetime
+    row: Dict[str, Any]
 
     @property
     def marked(self) -> bool:
@@ -192,11 +232,12 @@ class Comment:
 @dataclass
 class Pull:
     fork: bool
-    head_sha: str = ""
     draft: bool = False
-    conflict: bool = False
-    base_branch: str = ""
-    default_branch: str = ""
+    merge_state: str = ""
+    checks: List[str] = field(default_factory=list)
+    comments: Optional[int] = None
+    objections: int = 0
+    merges_after: Optional[int] = None
 
 
 @dataclass
@@ -204,7 +245,6 @@ class Decision:
     row: str
     action: str
     reason: str = ""
-    flags: List[str] = field(default_factory=list)
     extras: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -215,26 +255,25 @@ class Gate:
     enabled: bool
     supported: bool
 
-    def blocker(self, action: str, deferred: bool = False) -> Optional[str]:
+    def closed(self) -> List[str]:
+        if not self.supported:
+            return [GITLAB_REFUSAL]
+        reasons = (
+            (not self.enabled, "the AGENTS_ENABLED switch is off"),
+            (not self.can_write, "the viewer has no write access"),
+            (self.writes == "none", "sweep.writes is none"),
+        )
+        return [reason for holds, reason in reasons if holds]
+
+    def blocker(self, action: str) -> Optional[str]:
         if action in READ_ACTIONS:
             return None
-        if deferred:
-            return "it is beyond sweep.max_items for one sweep"
-        if not self.supported:
-            return GITLAB_REFUSAL
-        if not self.enabled:
-            return "the AGENTS_ENABLED switch is off"
-        if not self.can_write:
-            return "the viewer has no write access"
-        if self.writes == "none" or (action == JUDGE and self.writes != "judged"):
+        closed = self.closed()
+        if closed:
+            return closed[0]
+        if action == JUDGE and self.writes != "judged":
             return "sweep.writes is %s" % self.writes
         return None
-
-
-def as_utc(moment: dt.datetime) -> dt.datetime:
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=dt.timezone.utc)
-    return moment.astimezone(dt.timezone.utc)
 
 
 def parse_time(value: Any) -> Optional[dt.datetime]:
@@ -247,15 +286,10 @@ def parse_time(value: Any) -> Optional[dt.datetime]:
     if match and match.group(2):
         text = match.group(1) + match.group(2)[:7].ljust(7, "0") + match.group(3)
     try:
-        return as_utc(dt.datetime.fromisoformat(text))
+        moment = dt.datetime.fromisoformat(text)
     except ValueError:
         return None
-
-
-def iso_utc(moment: Optional[dt.datetime]) -> Optional[str]:
-    if moment is None:
-        return None
-    return as_utc(moment).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.replace(tzinfo=dt.timezone.utc) if moment.tzinfo is None else moment.astimezone(dt.timezone.utc)
 
 
 def whole_days(earlier: Optional[dt.datetime], now: dt.datetime) -> Optional[int]:
@@ -280,6 +314,10 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def is_blank(value: Any) -> bool:
+    return value is None or value is False or value in ("", [], {})
+
+
 def is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
@@ -294,6 +332,11 @@ def dig(value: Any, *keys: str) -> Any:
             return None
         value = value.get(key)
     return value
+
+
+def nodes(value: Any, key: str) -> List[Dict[str, Any]]:
+    listed = dig(value, key, "nodes")
+    return [row for row in listed if isinstance(row, dict)] if isinstance(listed, list) else []
 
 
 def unexpected(call: str) -> SweepError:
@@ -370,31 +413,30 @@ def chosen(source: Dict[str, Any], key: str, name: str, valid: Callable[[Any], b
         return default
     if valid(source[key]):
         return source[key]
-    notes.append("%s in .factory/config.json is not valid; the default was used." % name)
+    notes.append("%s in %s is not valid; the default was used." % (name, CONFIG_FILE))
     return default
 
 
-def load_settings(repo: Path) -> Settings:
+def load_settings(read: Callable[[], Any]) -> Settings:
     settings = Settings()
-    path = repo / ".factory" / "config.json"
-    if not path.is_file():
-        return settings
+    problem = "on the default branch could not be read as a JSON object"
     try:
-        config = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        config = read()
+    except ApiFailure as failure:
         config = None
+        if failure.status == 404:
+            problem = "does not exist on the default branch"
     if not isinstance(config, dict):
-        settings.notes.append(".factory/config.json could not be read as a JSON object; the defaults were used.")
+        settings.notes.append("%s %s, so the defaults hold." % (CONFIG_FILE, problem))
         return settings
     notes = settings.notes
     sweep = chosen(config, "sweep", "sweep", lambda value: isinstance(value, dict), {}, notes)
     settings.writes = chosen(sweep, "writes", "sweep.writes", lambda value: value in WRITE_STAGES, settings.writes, notes)
     settings.max_items = chosen(sweep, "max_items", "sweep.max_items", is_count, settings.max_items, notes)
     settings.stale_days = chosen(sweep, "stale_days", "sweep.stale_days", is_count, settings.stale_days, notes)
-    settings.host = chosen(sweep, "host", "sweep.host", lambda value: value in HOST_SETTINGS, settings.host, notes)
     logins = chosen(sweep, "trusted_logins", "sweep.trusted_logins", is_strings, [], notes)
     settings.trusted_logins = tuple(login.lower() for login in logins)
-    settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, [], notes))
+    settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, settings.risk_paths, notes))
     return settings
 
 
@@ -403,25 +445,18 @@ class Api:
         self.program = program
         self.hostname = hostname
 
-    def call(self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None) -> List[Any]:
-        command = [self.program, "api", "--hostname", self.hostname]
-        if paginate:
-            command.append("--paginate")
-        if method != "GET":
-            command += ["--method", method]
-        command.append(path)
-        if payload is not None:
-            command += ["--input", "-"]
-        call = "%s %s" % (method, path)
+    def run(
+        self, arguments: List[str], call: str, payload: Optional[Dict[str, Any]] = None, timeout: int = API_TIMEOUT_SECONDS
+    ) -> subprocess.CompletedProcess:
         try:
-            completed = subprocess.run(
-                command,
+            return subprocess.run(
+                [self.program, *arguments],
                 input=None if payload is None else json.dumps(payload),
                 stdin=subprocess.DEVNULL if payload is None else None,
                 capture_output=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=PAGED_TIMEOUT_SECONDS if paginate else API_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
         except FileNotFoundError as exc:
             raise SweepError("%s is not installed" % self.program) from exc
@@ -429,6 +464,22 @@ class Api:
             raise ApiFailure(call) from exc
         except OSError as exc:
             raise SweepError("%s could not be started" % self.program) from exc
+
+    def call(
+        self, method: str, path: str, paginate: bool = False, payload: Optional[Dict[str, Any]] = None, accept: str = ""
+    ) -> List[Any]:
+        arguments = ["api", "--hostname", self.hostname]
+        if paginate:
+            arguments.append("--paginate")
+        if accept:
+            arguments += ["--header", "Accept: %s" % accept]
+        if method != "GET":
+            arguments += ["--method", method]
+        arguments.append(path)
+        if payload is not None:
+            arguments += ["--input", "-"]
+        call = "%s %s" % (method, path)
+        completed = self.run(arguments, call, payload, PAGED_TIMEOUT_SECONDS if paginate else API_TIMEOUT_SECONDS)
         if completed.returncode != 0:
             # gh and glab report a failed request only on stderr, as "<program>: <message> (HTTP <status>)".
             status = HTTP_STATUS.search(completed.stderr)
@@ -438,17 +489,14 @@ class Api:
         except ValueError as exc:
             raise ApiFailure(call) from exc
 
-    def get(self, path: str) -> Any:
-        documents = self.call("GET", path)
+    def get(self, path: str, accept: str = "") -> Any:
+        documents = self.call("GET", path, accept=accept)
         return documents[0] if documents else None
-
-    def pages(self, path: str) -> List[Any]:
-        # With --paginate, gh and glab write one JSON document per page, back to back.
-        return self.call("GET", path, paginate=True)
 
     def rows(self, path: str) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
-        for page in self.pages(path):
+        # With --paginate, gh and glab write one JSON document per page, back to back.
+        for page in self.call("GET", path, paginate=True):
             if not isinstance(page, list):
                 raise unexpected("GET %s" % path)
             rows.extend(row for row in page if isinstance(row, dict))
@@ -464,17 +512,17 @@ class Tracker:
     program = ""
     writes_supported = False
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
+    def __init__(self, host: str, repo: str) -> None:
         self.host = host
         self.repo = repo
-        self.settings = settings
+        self.settings = Settings()
         self.api = Api(self.program, host)
         self.notes: List[str] = []
         self.viewer = Account("", None, False)
         self.access: Dict[str, bool] = {}
 
     def is_viewer(self, account: Account) -> bool:
-        return bool(account.login) and account.login.lower() == self.viewer.login.lower()
+        return same_login(account, self.viewer)
 
     def classify(self, account: Account) -> str:
         if self.is_viewer(account):
@@ -489,17 +537,34 @@ class Tracker:
         if not account.lookup:
             return "untrusted"
         if login not in self.access:
-            self.access[login] = self.has_write_access(account)
+            try:
+                self.access[login] = self.has_write_access(account)
+            except ApiFailure as failure:
+                if ends_the_run(failure):
+                    raise ApiFailure("the lookup of an account", failure.status) from failure
+                raise Unread("the write access of an account could not be read") from failure
         return "trusted" if self.access[login] else "untrusted"
 
+    def is_trusted(self, account: Account) -> bool:
+        return self.classify(account) == "trusted"
+
     def can_write(self) -> bool:
-        return self.classify(self.viewer) == "trusted"
+        return self.is_trusted(self.viewer)
 
     def note(self, text: str) -> None:
         if text not in self.notes:
             self.notes.append(text)
 
     def sign_in(self) -> None:
+        self.viewer = self.account(self.api.get("user"), lookup=True)
+        if not self.viewer.login:
+            raise unexpected("GET user")
+        self.settings = load_settings(self.config_file)
+
+    def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
+        raise NotImplementedError
+
+    def config_file(self) -> Any:
         raise NotImplementedError
 
     def has_write_access(self, account: Account) -> bool:
@@ -511,13 +576,16 @@ class Tracker:
     def entries(self) -> List[Entry]:
         raise NotImplementedError
 
-    def url(self, entry: Entry) -> str:
+    def newest_label(self, entry: Entry, labels: List[str]) -> str:
+        return ""
+
+    def new_issue(self, entry: Entry, room: bool) -> Decision:
+        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
+
+    def ready_issue(self, entry: Entry) -> Decision:
         raise NotImplementedError
 
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
-        raise NotImplementedError
-
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         raise NotImplementedError
 
     def pull(self, entry: Entry) -> Pull:
@@ -526,44 +594,42 @@ class Tracker:
     def changed_paths(self, entry: Entry) -> List[str]:
         raise NotImplementedError
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
-        raise NotImplementedError
-
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
-        raise NotImplementedError
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
-        raise NotImplementedError
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
-        raise NotImplementedError
-
 
 class GitHub(Tracker):
     kind = "github"
     program = "gh"
     writes_supported = True
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
-        super().__init__(host, repo, settings)
+    def __init__(self, host: str, repo: str) -> None:
+        super().__init__(host, repo)
         self.base = "repos/%s" % repo
+        self.listed: List[Entry] = []
         self.threads: Dict[int, List[Comment]] = {}
+        self.present_name = ""
+        self.pauses_left = MERGE_PAUSES
+        own = re.escape(repo)
+        self.reference = r"(?:(?<![\w/.-])(?:%s)?#|https://%s/%s/issues/)(\d+)\b" % (own, re.escape(host), own)
 
-    def sign_in(self) -> None:
-        self.viewer = self.account(self.api.get("user"), lookup=True)
-        if not self.viewer.login:
-            raise unexpected("GET user")
+    def config_file(self) -> Any:
+        return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
 
     def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
+        # A bot is "name[bot]" in the REST API and "name" in GraphQL.
         login = text_of(dig(user, "login"))
-        bot = dig(user, "type") == "Bot" or login.endswith("[bot]")
-        return Account(login, bot, lookup or association in LOOKUP_ASSOCIATIONS)
+        name = login[: -len(BOT_SUFFIX)] if login.endswith(BOT_SUFFIX) else login
+        return Account(name, dig(user, "type") == "Bot" or name != login, lookup or association in LOOKUP_ASSOCIATIONS)
 
     def has_write_access(self, account: Account) -> bool:
+        viewer = self.is_viewer(account)
+        # GitHub says who can write only to an account that can push, and answers 403 to any other.
+        if not viewer and not self.can_write():
+            return False
         try:
             answer = self.api.get("%s/collaborators/%s/permission" % (self.base, quote(account.login, safe="")))
-        except ApiFailure:
-            return False
+        except ApiFailure as failure:
+            if failure.status == 404 or (viewer and failure.status == 403):
+                return False
+            raise
         return dig(answer, "permission") in WRITE_PERMISSIONS
 
     def switch(self) -> Tuple[bool, Optional[str]]:
@@ -581,21 +647,24 @@ class GitHub(Tracker):
             return None
         labels = row.get("labels") if isinstance(row.get("labels"), list) else []
         names = [label if isinstance(label, str) else dig(label, "name") for label in labels]
+        blocked_by = dig(row, "issue_dependencies_summary", "blocked_by")
         return Entry(
             number=row["number"],
             kind="pull_request" if "pull_request" in row else "issue",
             author=self.account(row.get("user"), row.get("author_association")),
             title=text_of(row.get("title")),
             body=text_of(row.get("body")),
-            labels=[name for name in names if isinstance(name, str)],
+            labels=known_labels(names),
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             is_open=row.get("state") == "open",
+            blocked_by=blocked_by if is_count(blocked_by) else 0,
         )
 
     def entries(self) -> List[Entry]:
         rows = self.api.rows("%s/issues?state=open&per_page=100&sort=created&direction=asc" % self.base)
-        return [entry for entry in map(self.entry_of, rows) if entry is not None]
+        self.listed = [entry for entry in map(self.entry_of, rows) if entry is not None]
+        return self.listed
 
     def entry(self, number: int) -> Entry:
         path = "%s/issues/%d" % (self.base, number)
@@ -604,88 +673,182 @@ class GitHub(Tracker):
             raise unexpected("GET %s" % path)
         return entry
 
-    def url(self, entry: Entry) -> str:
-        return "https://%s/%s/%s/%d" % (self.host, self.repo, "issues" if entry.kind == "issue" else "pull", entry.number)
+    def ask(self, entry: Entry) -> Dict[str, Any]:
+        owner, name = self.repo.split("/")
+        payload = {
+            "query": ISSUE_QUERY if entry.kind == "issue" else PULL_QUERY,
+            "variables": {"owner": owner, "name": name, "number": entry.number},
+        }
+        answer = dig(self.api.send("POST", "graphql", payload), "data", "repository")
+        item = dig(answer, "item")
+        if not isinstance(item, dict):
+            raise unexpected("POST graphql")
+        # After a rename, origin may still hold the former name, which GitHub redirects.
+        self.present_name = text_of(dig(answer, "nameWithOwner"))
+        entry.vouched = (
+            self.is_trusted(entry.author)
+            and self.only_trusted(item, "renames")
+            and (entry.kind != "issue" or (COPIED_POST not in entry.body.lower() and self.is_unaltered(item)))
+        )
+        return item
 
-    def comments_at(self, path: str) -> List[Comment]:
-        comments = [
+    def writer(self, row: Dict[str, Any]) -> Account:
+        return self.account(row.get("author"), row.get("authorAssociation"))
+
+    def only_trusted(self, item: Dict[str, Any], key: str) -> bool:
+        editors = [self.account(change.get("editor"), lookup=True) for change in nodes(item, key)]
+        return dig(item, key, "pageInfo", "hasNextPage") is False and all(map(self.is_trusted, editors))
+
+    def is_unaltered(self, row: Dict[str, Any]) -> bool:
+        if row.get("lastEditedAt") is None and not nodes(row, "edits"):
+            return True
+        return row.get("includesCreatedEdit") is True and self.only_trusted(row, "edits")
+
+    def is_vouched(self, comment: Comment) -> bool:
+        return self.is_trusted(comment.author) and self.is_unaltered(comment.row)
+
+    def thread(self, entry: Entry) -> Dict[str, Any]:
+        item = self.ask(entry)
+        if is_cut(item, "comments"):
+            raise Unread("more than 100 comments")
+        self.threads[entry.number] = [
             Comment(
-                row["id"],
-                self.account(row.get("user"), row.get("author_association")),
-                text_of(row.get("body")),
-                parse_time(row.get("created_at")),
+                row["databaseId"], self.writer(row), text_of(row.get("body")), parse_time(row.get("createdAt")) or EPOCH, row
             )
-            for row in self.api.rows(path)
-            if is_count(row.get("id"))
+            for row in nodes(item, "comments") if is_count(row.get("databaseId"))
         ]
-        return sorted(comments, key=lambda comment: (comment.created or EPOCH, comment.id))
+        return item
 
-    def comments(self, number: int) -> List[Comment]:
-        if number not in self.threads:
-            self.threads[number] = self.comments_at("%s/issues/%d/comments" % (self.base, number))
-        return self.threads[number]
+    def newest_label(self, entry: Entry, labels: List[str]) -> str:
+        events = [event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels]
+        return label_name(events[-1]) if self.set_by_trusted(events) else ""
 
-    def own_comment(self, comments: List[Comment]) -> Optional[Comment]:
-        own = [comment for comment in comments if comment.marked and self.is_viewer(comment.author)]
-        return own[-1] if own else None
+    def set_by_trusted(self, labelings: List[Dict[str, Any]]) -> bool:
+        return bool(labelings) and self.is_trusted(self.account(labelings[-1].get("actor"), lookup=True))
 
-    def label_actor(self, number: int, label: str) -> Optional[Account]:
-        newest: Optional[Dict[str, Any]] = None
-        for event in self.api.rows("%s/issues/%d/events" % (self.base, number)):
-            if event.get("event") != "labeled" or text_of(dig(event, "label", "name")).lower() != label:
-                continue
-            if newest is None or text_of(event.get("created_at")) >= text_of(newest.get("created_at")):
-                newest = event
-        return None if newest is None else self.account(newest.get("actor"), lookup=True)
+    def conversation(self, entry: Entry) -> Tuple[Optional[Comment], List[Comment]]:
+        question: Optional[Comment] = None
+        replies: List[Comment] = []
+        for comment in self.threads[entry.number]:
+            if comment.marked:
+                if self.is_vouched(comment):
+                    question, replies = comment, []
+            elif same_login(comment.author, entry.author):
+                replies.append(comment)
+        return question, replies
 
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
+    def answers(self, question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
+        if not all(map(self.is_vouched, replies)):
+            raise Unread("a reply was %s" % OUTSIDE_EDIT)
+        return {"question": without_marker(question.body) if question else "", "replies": [reply.body for reply in replies]}
+
+    def new_issue(self, entry: Entry, room: bool) -> Decision:
+        decision = super().new_issue(entry, room)
+        if not room:
+            return decision
+        self.thread(entry)
+        if not entry.vouched:
+            return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue; %s" % FOREIGN_TEXT)
+        question, replies = self.conversation(entry)
+        decision.extras = {"body": entry.body, **(self.answers(question, replies) if question and replies else {})}
+        return decision
+
+    def is_ours(self, row: Any) -> bool:
+        return dig(row, "repository", "nameWithOwner") == self.present_name
+
+    def closing_pull(self, entry: Entry, item: Dict[str, Any]) -> Optional[int]:
+        linked = [
+            row["number"] for row in nodes(item, "closing")
+            if is_count(row.get("number")) and row.get("state") == "OPEN" and self.is_ours(row)
+            and (row.get("isCrossRepository") is False or self.is_trusted(self.writer(row)))
+        ]
+        # GitHub links a pull request to an issue only when the base is the default branch, so a stacked one is read here.
+        closed = re.compile(CLOSING_WORD + self.reference, re.I)
+        named = [
+            other.number for other in self.listed
+            if other.kind == "pull_request" and self.is_trusted(other.author)
+            and str(entry.number) in closed.findall(HTML_COMMENT.sub("", other.body))
+        ]
+        return min(linked + named, default=None)
+
+    def open_blockers(self, text: str) -> int:
+        named = {number for match in BLOCKED_BY.finditer(text) for number in re.findall(self.reference, match.group(0), re.I)}
+        return sum(1 for other in self.listed if str(other.number) in named)
+
+    def ready_issue(self, entry: Entry) -> Decision:
         row = "issue-ready"
-        actor = self.label_actor(entry.number, "ready-for-agent")
-        if actor is None or self.classify(actor) != "trusted":
+        if entry.blocked_by:
+            return Decision(row, "none", "blocked by %s" % counted(entry.blocked_by, "open issue"))
+        item = self.thread(entry)
+        if not self.set_by_trusted(label_events(item, "ready-for-agent")):
             return Decision(row, "report", "the label was applied by an account without write access")
-        if author_class == "trusted":
-            return Decision(row, "queue", "labelled ready by a person with write access", extras={"build_from": "body"})
-        for comment in reversed(self.comments(entry.number)):
-            if not comment.marked and has_brief(comment.body) and self.classify(comment.author) == "trusted":
-                return Decision(
-                    row, "queue", "an agent brief from a person with write access",
-                    extras={"build_from": {"comment_id": comment.id}},
-                )
-        return Decision(row, "report", "no agent brief from a person with write access")
+        pull = self.closing_pull(entry, item)
+        if pull is not None:
+            return Decision(row, "none", "pull request #%d closes it" % pull)
+        briefs = [
+            comment for comment in self.threads[entry.number]
+            if not comment.marked and BRIEF.search(comment.body) and self.is_vouched(comment)
+        ]
+        by_trusted = self.is_trusted(entry.author)
+        if not briefs and not entry.vouched:
+            reason = "no agent brief from a person with write access"
+            return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if by_trusted else reason)
+        extras = {"brief": briefs[-1].body} if briefs else {"body": entry.body}
+        blockers = self.open_blockers(briefs[-1].body if briefs else entry.body)
+        if blockers:
+            return Decision(row, "none", "blocked by %s" % counted(blockers, "open issue"))
+        build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
+        question, replies = self.conversation(entry)
+        if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):
+            extras.update(self.answers(question, replies))
+            ids = ", ".join(str(reply.id) for reply in replies)
+            build_from += " and %s %s" % ("comment" if len(replies) == 1 else "comments", ids)
+        return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from, **extras})
 
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         row = "issue-needs-info"
-        comments = self.comments(entry.number)
-        own = self.own_comment(comments)
-        looks, seen = read_marker(own.body) if own else (0, None)
-        reply = newest_unmarked(comments)
-        extras = {"looks": looks}
-        if reply is None or not same_login(reply.author, entry.author) or (own is not None and reply.id == seen):
-            return Decision(row, "none", "no new reply from the reporter", extras=extras)
-        if author_class != "trusted":
-            return Decision(row, "report", "the reporter replied", extras=extras)
+        labelings = label_events(self.thread(entry), "needs-info")
+        asked = max((parse_time(event.get("createdAt")) or EPOCH for event in labelings), default=EPOCH)
+        question, replies = self.conversation(entry)
+        looks, seen = read_marker(question.body) if question else (0, None)
+        new = [reply for reply in replies if reply.id > (seen or 0) and reply.created > asked]
+        extras: Dict[str, Any] = {"looks": looks}
+        if not new:
+            return Decision(row, "none", "no new reply from the reporter", extras)
+        if not entry.vouched:
+            return Decision(row, "report", "the reporter replied", extras)
         if looks >= MAX_LOOKS:
             reason = "the reporter replied and the sweep has looked %s" % counted(looks, "time")
-            return Decision(row, SET_LABEL + "ready-for-human", reason, extras=extras)
-        return Decision(row, JUDGE, "the reporter replied", extras=extras)
+            return Decision(row, SET_LABEL + "ready-for-human", reason, extras)
+        extras.update(body=entry.body, **self.answers(question, replies if question else new))
+        return Decision(row, JUDGE, "the reporter replied", extras)
 
     def pull(self, entry: Entry) -> Pull:
-        path = "%s/pulls/%d" % (self.base, entry.number)
-        answer = self.api.get(path)
-        head, base = dig(answer, "head", "repo", "full_name"), dig(answer, "base", "repo", "full_name")
-        if not (isinstance(head, str) and isinstance(base, str) and head.lower() == base.lower()):
+        item = self.ask(entry)
+        if item.get("isCrossRepository") is not False:
             return Pull(fork=True)
-        sha = dig(answer, "head", "sha")
-        if not isinstance(sha, str) or not COMMIT_SHA.fullmatch(sha):
-            raise unexpected("GET %s" % path)
-        return Pull(
-            fork=False,
-            head_sha=sha,
-            draft=dig(answer, "draft") is True,
-            conflict=dig(answer, "mergeable_state") == "dirty",
-            base_branch=text_of(dig(answer, "base", "ref")),
-            default_branch=text_of(dig(answer, "base", "repo", "default_branch")),
+        for _ in range(MERGE_TRIES):
+            if item.get("mergeStateStatus") != "UNKNOWN" or not self.pauses_left:
+                break
+            # GitHub works out whether a pull request can merge only after somebody asked.
+            self.pauses_left -= 1
+            time.sleep(MERGE_PAUSE_SECONDS)
+            item = self.ask(entry)
+        pull = Pull(False, item.get("isDraft") is True, text_of(item.get("mergeStateStatus")))
+        if pull.merge_state == "DIRTY":
+            return pull
+        pull.checks = self.checks(entry)
+        pull.comments = self.comments_since_the_push(item, entry.author)
+        pull.objections = sum(
+            1 for verdict in nodes(item, "verdicts")
+            if verdict.get("state") == "CHANGES_REQUESTED" and self.is_trusted(self.writer(verdict))
         )
+        stacked_on = [
+            row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
+            if is_count(row.get("number")) and row["number"] != entry.number and self.is_ours(row)
+        ]
+        pull.merges_after = min(stacked_on, default=None)
+        return pull
 
     def changed_paths(self, entry: Entry) -> List[str]:
         paths: List[str] = []
@@ -693,84 +856,57 @@ class GitHub(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("filename", "previous_filename") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
-        path = "%s/commits/%s/check-runs" % (self.base, pull.head_sha)
-        runs: List[Dict[str, Any]] = []
-        for page in self.api.pages(path):
-            listed = dig(page, "check_runs")
-            if not isinstance(listed, list):
-                raise unexpected("GET %s" % path)
-            runs.extend(run for run in listed if isinstance(run, dict))
-        failing = [
-            one_line(text_of(run.get("name"))) or "unnamed check"
-            for run in runs
-            if run.get("conclusion") in FAILING_CONCLUSIONS
-        ]
-        if failing:
-            return "failing", list(dict.fromkeys(failing))
-        if not runs:
-            return "none", []
-        if any(run.get("status") != "completed" for run in runs):
-            return "pending", []
-        return "passing", []
+    def checks(self, entry: Entry) -> List[str]:
+        call = "gh pr checks %d" % entry.number
+        arguments = ["pr", "checks", str(entry.number), "--repo", "%s/%s" % (self.host, self.repo), "--json", "bucket"]
+        completed = self.api.run(arguments, call)
+        # Versions of gh differ in the exit status for failed checks. Without any check they print only this message.
+        if not completed.stdout.strip() and "no checks reported" in completed.stderr:
+            return []
+        try:
+            return [text_of(dig(row, "bucket")) for row in json.loads(completed.stdout)]
+        except (TypeError, ValueError) as exc:
+            raise ApiFailure(call) from exc
 
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
-        path = "%s/commits/%s" % (self.base, pull.head_sha)
-        pushed = parse_time(dig(self.api.get(path), "commit", "committer", "date"))
-        if pushed is None:
-            raise unexpected("GET %s" % path)
-        waiting = 0
-        for comment in self.comments_at("%s/pulls/%d/comments" % (self.base, entry.number)):
-            after_push = comment.created is not None and comment.created > pushed
-            if after_push and not comment.marked and self.classify(comment.author) == "trusted":
-                waiting += 1
-        return waiting
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
-        reviews = self.api.rows("%s/pulls/%d/reviews" % (self.base, entry.number))
-        verdicts: Dict[str, str] = {}
-        for review in sorted(reviews, key=lambda review: text_of(review.get("submitted_at"))):
-            reviewer = self.account(review.get("user"), review.get("author_association"))
-            if review.get("state") in REVIEW_VERDICTS and self.classify(reviewer) == "trusted":
-                verdicts[reviewer.login.lower()] = review["state"]
-        return sum(1 for verdict in verdicts.values() if verdict == "CHANGES_REQUESTED")
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
-        if not (pull.base_branch and pull.default_branch) or pull.base_branch == pull.default_branch:
+    def comments_since_the_push(self, item: Dict[str, Any], author: Account) -> Optional[int]:
+        pushes = [parse_time(dig(row, "commit", "committedDate")) for row in nodes(item, "commits")]
+        if not pushes or pushes[-1] is None:
             return None
-        head = quote("%s:%s" % (self.repo.split("/")[0], pull.base_branch), safe="")
-        numbers = [
-            row["number"]
-            for row in self.api.rows("%s/pulls?state=open&head=%s" % (self.base, head))
-            if is_count(row.get("number")) and row["number"] != entry.number and dig(row, "head", "ref") == pull.base_branch
-        ]
-        return min(numbers) if numbers else None
+        waiting, unread = 0, False
+        for key, moment in (("comments", "createdAt"), ("reviews", "submittedAt")):
+            rows = nodes(item, key)
+            newer = [row for row in rows if (parse_time(row.get(moment)) or EPOCH) > pushes[-1]]
+            unread = unread or (is_cut(item, key) and len(newer) == len(rows))
+            for row in newer:
+                body, writer = text_of(row.get("body")), self.writer(row)
+                if MARKER_TEXT not in body and self.is_trusted(writer):
+                    by_author = same_login(writer, author)
+                    remarks = [remark for remark in nodes(row, "comments") if not (by_author and remark.get("replyTo"))]
+                    waiting += bool(body.strip()) + len(remarks)
+        return waiting if waiting or not unread else None
 
     def set_label(self, entry: Entry, label: str) -> List[str]:
         path = "%s/issues/%d/labels" % (self.base, entry.number)
-        removed: List[str] = []
-        if label in STATE_LABELS:
-            for name in entry.labels:
-                if name.lower() in STATE_LABELS and name.lower() != label:
-                    self.api.send("DELETE", "%s/%s" % (path, quote(name, safe="")))
-                    removed.append(name)
         if not has_label(entry, label):
             self.api.send("POST", path, {"labels": [label]})
+        others = [name for name in entry.labels if name.lower() in STATE_LABELS and name.lower() != label]
+        removed = others if label in STATE_LABELS else []
+        for name in removed:
+            self.api.send("DELETE", "%s/%s" % (path, quote(name, safe="")))
         return removed
 
-    def record_look(self, entry: Entry, body: Optional[str]) -> Optional[int]:
-        comments = self.comments(entry.number)
-        own = self.own_comment(comments)
-        if own is None and body is None:
+    def record_look(self, entry: Entry, body: Optional[str], waits: bool) -> Optional[int]:
+        question, _ = self.conversation(entry)
+        if question is None and body is None:
             return None
-        previous = own.body if own else ""
-        text = MARKER.sub("", previous).strip() if body is None else body
-        newest = newest_unmarked(comments)
-        marker = write_marker(read_marker(previous)[0] + 1, newest.id if newest else None)
-        payload = {"body": "\n\n".join(part for part in (text, marker) if part)}
-        if own is not None:
-            self.api.send("PATCH", "%s/issues/comments/%d" % (self.base, own.id), payload)
-            return own.id
+        looks, seen = read_marker(question.body) if question else (0, None)
+        if waits:
+            seen = max((comment.id for comment in self.threads[entry.number] if not comment.marked), default=None)
+        text = without_marker(question.body) if body is None else body
+        payload = {"body": "\n\n".join(part for part in (text, write_marker(looks + 1, seen)) if part)}
+        if question is not None:
+            self.api.send("PATCH", "%s/issues/comments/%d" % (self.base, question.id), payload)
+            return question.id
         created = dig(self.api.send("POST", "%s/issues/%d/comments" % (self.base, entry.number), payload), "id")
         return created if is_count(created) else None
 
@@ -779,18 +915,15 @@ class GitLab(Tracker):
     kind = "gitlab"
     program = "glab"
 
-    def __init__(self, host: str, repo: str, settings: Settings) -> None:
-        super().__init__(host, repo, settings)
+    def __init__(self, host: str, repo: str) -> None:
+        super().__init__(host, repo)
         self.base = "projects/%s" % quote(repo, safe="")
-        self.details: Dict[int, Any] = {}
         self.authors_looked_up = 0
 
-    def sign_in(self) -> None:
-        self.viewer = self.account(self.api.get("user"))
-        if not self.viewer.login:
-            raise unexpected("GET user")
+    def config_file(self) -> Any:
+        return self.api.get("%s/repository/files/%s/raw" % (self.base, quote(CONFIG_FILE, safe="")))
 
-    def account(self, user: Any) -> Account:
+    def account(self, user: Any, association: Any = None, lookup: bool = False) -> Account:
         bot, user_id = dig(user, "bot"), dig(user, "id")
         return Account(
             text_of(dig(user, "username")),
@@ -809,8 +942,10 @@ class GitLab(Tracker):
             return False
         try:
             member = self.api.get("%s/members/all/%d" % (self.base, account.user_id))
-        except ApiFailure:
-            return False
+        except ApiFailure as failure:
+            if failure.status == 404:
+                return False
+            raise
         if not is_count(dig(member, "access_level")) or member["access_level"] < GITLAB_WRITE_LEVEL:
             return False
         if account.bot is False or dig(member, "bot") is False:
@@ -832,7 +967,7 @@ class GitLab(Tracker):
             author=self.account(row.get("author")),
             title=text_of(row.get("title")),
             body=text_of(row.get("description")),
-            labels=[name for name in labels if isinstance(name, str) and name.lower() in KNOWN_LABELS],
+            labels=known_labels(labels),
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             fork=kind == "pull_request" and not (is_count(source) and source == target),
@@ -845,25 +980,22 @@ class GitLab(Tracker):
         found += [self.entry_of(row, "pull_request") for row in self.api.rows(self.base + "/merge_requests" + query)]
         return [entry for entry in found if entry is not None]
 
-    def url(self, entry: Entry) -> str:
-        section = "issues" if entry.kind == "issue" else "merge_requests"
-        return "https://%s/%s/-/%s/%d" % (self.host, self.repo, section, entry.number)
-
-    def ready_issue(self, entry: Entry, author_class: str) -> Decision:
+    def ready_issue(self, entry: Entry) -> Decision:
         return Decision("issue-ready", "report", "label history is not read on GitLab; the owner starts the queue")
 
-    def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
+    def needs_info_issue(self, entry: Entry) -> Decision:
         return Decision("issue-needs-info", "none", "replies are not read on GitLab")
-
-    def detail(self, number: int) -> Any:
-        if number not in self.details:
-            self.details[number] = self.api.get("%s/merge_requests/%d" % (self.base, number))
-        return self.details[number]
 
     def pull(self, entry: Entry) -> Pull:
         if entry.fork:
             return Pull(fork=True)
-        return Pull(False, draft=entry.draft, conflict=dig(self.detail(entry.number), "has_conflicts") is True)
+        detail = self.api.get("%s/merge_requests/%d" % (self.base, entry.number))
+        return Pull(
+            fork=False,
+            draft=entry.draft,
+            merge_state="DIRTY" if dig(detail, "has_conflicts") is True else "",
+            checks=["fail"] if dig(detail, "head_pipeline", "status") == "failed" else [],
+        )
 
     def changed_paths(self, entry: Entry) -> List[str]:
         paths: List[str] = []
@@ -871,34 +1003,25 @@ class GitLab(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("new_path", "old_path") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
-        status = dig(self.detail(entry.number), "head_pipeline", "status")
-        if not isinstance(status, str):
-            return "none", []
-        state = GITLAB_PIPELINE_STATES.get(status, "pending")
-        return state, ["pipeline"] if state == "failing" else []
 
-    def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
-        return None
-
-    def change_requests(self, entry: Entry) -> Optional[int]:
-        return None
-
-    def merges_after(self, entry: Entry, pull: Pull) -> Optional[int]:
-        return None
+def label_name(event: Dict[str, Any]) -> str:
+    return text_of(dig(event, "label", "name")).lower()
 
 
-def has_brief(body: str) -> bool:
-    return any(line.startswith(BRIEF_HEADING) for line in body.splitlines())
+def label_events(item: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
+    return [event for event in nodes(item, "labelings") if label_name(event) == label]
+
+
+def is_cut(item: Dict[str, Any], key: str) -> bool:
+    return dig(item, key, "pageInfo", "hasPreviousPage") is not False
 
 
 def same_login(one: Account, other: Account) -> bool:
-    return bool(one.login) and one.login.lower() == other.login.lower()
+    return bool(one.login) and (one.login.lower(), bool(one.bot)) == (other.login.lower(), bool(other.bot))
 
 
-def newest_unmarked(comments: List[Comment]) -> Optional[Comment]:
-    unmarked = [comment for comment in comments if not comment.marked]
-    return unmarked[-1] if unmarked else None
+def without_marker(body: str) -> str:
+    return MARKER.sub("", body).strip()
 
 
 def read_marker(body: str) -> Tuple[int, Optional[int]]:
@@ -917,6 +1040,10 @@ def write_marker(looks: int, seen: Optional[int]) -> str:
     return "%s v1 %s -->" % (MARKER_TEXT, json.dumps({"looks": looks, "last_comment": seen}, separators=(",", ":")))
 
 
+def known_labels(names: List[Any]) -> List[str]:
+    return [name for name in names if isinstance(name, str) and name.lower() in KNOWN_LABELS]
+
+
 def lowered_labels(entry: Entry) -> List[str]:
     return [name.lower() for name in entry.labels]
 
@@ -925,151 +1052,109 @@ def has_label(entry: Entry, label: str) -> bool:
     return label in lowered_labels(entry)
 
 
-def is_stale(entry: Entry, now: dt.datetime, settings: Settings) -> bool:
-    return entry.updated is not None and now - entry.updated > dt.timedelta(days=settings.stale_days)
+def touches_risk_path(tracker: Tracker, entry: Entry) -> bool:
+    globs = tracker.settings.risk_paths
+    return bool(globs) and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in globs)
 
 
-def idle_text(entry: Entry, now: dt.datetime) -> str:
-    return days_text(whole_days(entry.updated, now))
+def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, now: dt.datetime) -> Decision:
+    pull = Pull(fork=True) if author_class == "untrusted" else tracker.pull(entry)
+    if pull.fork:
+        if label == "needs-info":
+            return Decision("pr-foreign", "report", "from outside, labelled needs-info")
+        return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
+    row = "pr-open"
+    if pull.merge_state == "DIRTY":
+        return Decision(row, "report", "merge conflict")
+    failed = sum(pull.checks.count(bucket) for bucket in FAILED_BUCKETS)
+    if failed:
+        return Decision(row, "report", "%s failed" % counted(failed, "check"))
+    if pull.comments:
+        return Decision(row, "report", "%s since the last push" % counted(pull.comments, "comment"))
+    if pull.objections:
+        return Decision(row, "report", "changes requested by %s" % counted(pull.objections, "reviewer"))
+    reasons: List[str] = []
+    stale_days = tracker.settings.stale_days
+    if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
+        reasons.append("changes a risk path")
+    action = SET_LABEL + "risk:high" if reasons else "report"
+    finished = pull.comments is not None and set(pull.checks) <= {"pass", "skipping"}
+    if finished and (not pull.draft or has_label(entry, "agent")):
+        passed = "checks passed" if pull.checks else "no checks ran"
+        merge = NOT_MERGEABLE_YET.get(pull.merge_state, "%s; only your merge is missing" % passed)
+        reasons.append("%s; an agent's draft that waits for your review" % passed if pull.draft else merge)
+        if pull.merges_after:
+            reasons.append("#%d merges first" % pull.merges_after)
+    elif entry.updated is not None and now - entry.updated > dt.timedelta(days=stale_days):
+        reasons.append("no update for more than %s" % counted(stale_days, "day"))
+    return Decision(row, action if reasons else "none", "; ".join(reasons))
 
 
-def failing_text(names: List[str]) -> str:
-    text = "checks failing: %s" % ", ".join(names[:NAMED_CHECKS])
-    return text if len(names) <= NAMED_CHECKS else "%s and %d more" % (text, len(names) - NAMED_CHECKS)
+def row_of(entry: Entry, name: str) -> str:
+    return "%s-%s" % ("issue" if entry.kind == "issue" else "pr", name)
 
 
-def check_facts(state: str, failing: List[str]) -> Dict[str, Any]:
-    return {"checks": state, "failing_checks": failing} if state == "failing" else {"checks": state}
-
-
-def decide_issue(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    states = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
-    if len(states) > 1:
-        return Decision("issue-conflict", "report", "more than one state label: %s" % ", ".join(states))
-    if states == ["ready-for-agent"]:
-        return tracker.ready_issue(entry, author_class)
-    if states == ["needs-info"]:
-        return tracker.needs_info_issue(entry, author_class)
-    if states:
-        if is_stale(entry, now, tracker.settings):
-            return Decision("issue-parked", "report", "waiting for the owner for %s" % idle_text(entry, now))
-        return Decision("issue-parked", "none", "parked under %s" % states[0])
+def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime, room: bool) -> Decision:
+    labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
+    label = labels[0] if labels else ""
+    if len(labels) > 1:
+        row, reason = row_of(entry, "conflict"), "more than one state label: %s" % ", ".join(labels)
+        newest = "" if "wontfix" in labels else tracker.newest_label(entry, labels)
+        return Decision(row, SET_LABEL + newest, reason + "; the newest stands") if newest else Decision(row, "report", reason)
+    if label == "wontfix":
+        return Decision(row_of(entry, "parked"), "none", "labelled wontfix, which the sweep never changes")
+    if label in OWNER_LABELS:
+        return Decision(row_of(entry, "parked"), "report", "labelled %s" % label)
+    if entry.kind == "pull_request":
+        return decide_pull(tracker, entry, author_class, label, now)
+    if label == "ready-for-agent":
+        return tracker.ready_issue(entry)
+    if label == "needs-info":
+        return tracker.needs_info_issue(entry)
     if author_class == "trusted":
-        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
+        return tracker.new_issue(entry, room)
     source = "a bot" if author_class == "bot" else "an account without write access"
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
 
 
-def decide_checked_pull(tracker: Tracker, entry: Entry, pull: Pull, row: str, flags: List[str], now: dt.datetime) -> Decision:
-    state, failing = tracker.checks(entry, pull)
-    reasons: List[str] = []
-    if state == "failing":
-        reasons.append(failing_text(failing))
-    if is_stale(entry, now, tracker.settings):
-        reasons.append("no update for %s" % idle_text(entry, now))
-    return Decision(row, "report" if reasons else "none", "; ".join(reasons), flags, check_facts(state, failing))
-
-
-def decide_agent_pull(tracker: Tracker, entry: Entry, pull: Pull, flags: List[str], now: dt.datetime) -> Decision:
-    row = "pr-agent"
-    if has_label(entry, "ready-for-human"):
-        return Decision(row, "none", "handed to the owner", flags)
-    if pull.conflict:
-        return Decision(row, "report", "merge conflict", flags)
-    state, failing = tracker.checks(entry, pull)
-    facts = check_facts(state, failing)
-    if state == "failing":
-        return Decision(row, "report", failing_text(failing), flags, facts)
-    waiting = tracker.review_comments_waiting(entry, pull)
-    if waiting is not None:
-        facts["review_comments_waiting"] = waiting
-    if waiting:
-        return Decision(row, "report", "%s since the last push" % counted(waiting, "review comment"), flags, facts)
-    requests = tracker.change_requests(entry) if state == "passing" and not pull.draft else None
-    if requests:
-        return Decision(row, "report", "changes requested by %s" % counted(requests, "reviewer"), flags, facts)
-    only_the_merge_is_missing = requests == 0
-    if state in ("passing", "none") and is_stale(entry, now, tracker.settings):
-        reason = "ready and waiting for the owner for %s" % idle_text(entry, now)
-    elif only_the_merge_is_missing:
-        reason = "checks passed; it waits for you to merge it"
-    else:
-        return Decision(row, "none", "", flags, facts)
-    first = tracker.merges_after(entry, pull) if only_the_merge_is_missing else None
-    if first is not None:
-        reason = "%s; #%d merges first" % (reason, first)
-    return Decision(row, "report", reason, flags, facts)
-
-
-def decide_pull(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    pull = Pull(fork=True) if author_class == "untrusted" else tracker.pull(entry)
-    if pull.fork:
-        if has_label(entry, "needs-triage"):
-            return Decision("pr-foreign", "none", "already labelled needs-triage")
-        return Decision("pr-foreign", SET_LABEL + "needs-triage", "from a fork or from an account without write access")
-    flags = ["draft"] if pull.draft else []
-    if author_class == "bot":
-        return decide_checked_pull(tracker, entry, pull, "pr-bot", flags, now)
-    risk_paths = tracker.settings.risk_paths
-    if risk_paths and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in risk_paths):
-        flags.insert(0, "risk-path")
-        if not has_label(entry, "risk:high"):
-            return Decision("pr-risk-unlabelled", SET_LABEL + "risk:high", "changes a risk path without the risk:high label", flags)
-    if has_label(entry, "agent") and tracker.is_viewer(entry.author):
-        return decide_agent_pull(tracker, entry, pull, flags, now)
-    return decide_checked_pull(tracker, entry, pull, "pr-owner", flags, now)
-
-
-def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    choose = decide_issue if entry.kind == "issue" else decide_pull
-    decision = choose(tracker, entry, author_class, now)
-    if decision.action not in READ_ACTIONS and has_label(entry, "wontfix"):
-        decision.action = "none"
-        decision.reason = "labelled wontfix, which the sweep never changes"
-    return decision
-
-
-def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, Any]:
-    author_class = tracker.classify(entry.author)
-    decision = decide(tracker, entry, author_class, now)
+def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = True) -> Dict[str, Any]:
+    author_class = "unknown"
+    try:
+        author_class = tracker.classify(entry.author)
+        decision = decide(tracker, entry, author_class, now, room)
+    except SweepError as problem:
+        if ends_the_run(problem):
+            raise
+        reason = str(problem) if isinstance(problem, Unread) else "the details could not be read"
+        decision, entry.vouched = Decision(row_of(entry, "unread"), "report", reason), False
+    if decision.action == JUDGE and not room:
+        decision.extras, entry.vouched = {"deferred": True}, False
     item: Dict[str, Any] = {
         "number": entry.number,
         "kind": entry.kind,
-        "url": tracker.url(entry),
-        "author": entry.author.login or None,
+        "author": entry.author.login if author_class == "trusted" else "",
         "author_class": author_class,
-        "created_at": iso_utc(entry.created),
-        "updated_at": iso_utc(entry.updated),
         "age_days": whole_days(entry.created, now),
-        "labels": list(entry.labels),
+        "labels": entry.labels,
         "row": decision.row,
         "action": decision.action,
         "allowed": False,
         "reason": decision.reason,
-        "flags": decision.flags,
+        "title": entry.title if entry.vouched and decision.action != "none" else "",
+        **decision.extras,
     }
-    if decision.action == JUDGE:
-        item["deferred"] = False
-    item.update(decision.extras)
-    if author_class == "trusted":
-        item["title"] = entry.title
-        item["body"] = entry.body
-    else:
-        item["text_chars"] = len(entry.title) + len(entry.body)
-    return item
+    return {key: value for key, value in item.items() if key == "allowed" or not is_blank(value)}
 
 
 def count_items(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    by_action: Dict[str, int] = {}
-    for item in items:
-        by_action[item["action"]] = by_action.get(item["action"], 0) + 1
+    kinds, classes, actions = (Counter(item[key] for item in items) for key in ("kind", "author_class", "action"))
     return {
-        "issues": sum(1 for item in items if item["kind"] == "issue"),
-        "pull_requests": sum(1 for item in items if item["kind"] == "pull_request"),
-        "untrusted": sum(1 for item in items if item["author_class"] == "untrusted"),
-        "bots": sum(1 for item in items if item["author_class"] == "bot"),
-        "deferred": sum(1 for item in items if item.get("deferred")),
-        "by_action": {action: by_action[action] for action in sorted(by_action)},
+        "issues": kinds["issue"],
+        "pull_requests": kinds["pull_request"],
+        "untrusted": classes["untrusted"],
+        "bots": classes["bot"],
+        "deferred": sum("deferred" in item for item in items),
+        "by_action": dict(sorted(actions.items())),
     }
 
 
@@ -1085,11 +1170,9 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
     items: List[Dict[str, Any]] = []
     judged = 0
     for entry in entries[:SCAN_LIMIT]:
-        item = build_item(tracker, entry, now)
-        if item["action"] == JUDGE:
-            judged += 1
-            item["deferred"] = judged > settings.max_items
-        item["allowed"] = gate.blocker(item["action"], item.get("deferred", False)) is None
+        item = build_item(tracker, entry, now, room=judged < settings.max_items)
+        judged += item["action"] == JUDGE
+        item["allowed"] = "deferred" not in item and gate.blocker(item["action"]) is None
         items.append(item)
     items.sort(key=lambda item: (item["number"], item["kind"]))
     return {
@@ -1099,16 +1182,21 @@ def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
         "can_write": can_write,
         "enabled": enabled,
         "writes": settings.writes,
-        "generated_at": iso_utc(now),
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "limits": {"max_items": settings.max_items, "stale_days": settings.stale_days},
         "counts": count_items(items),
-        "items": items,
         "notes": notes + tracker.notes,
+        "items": items,
     }
 
 
+def render_json(plan: Dict[str, Any]) -> str:
+    facts = json.dumps({key: value for key, value in plan.items() if key != "items"})
+    return '%s, "items": [\n%s\n]}\n' % (facts[:-1], ",\n".join(map(json.dumps, plan["items"])))
+
+
 def report_section(item: Dict[str, Any]) -> Optional[str]:
-    if item.get("deferred"):
+    if "deferred" in item:
         return "Deferred"
     if item["action"] == "queue":
         return "Ready for the queue"
@@ -1119,74 +1207,128 @@ def report_section(item: Dict[str, Any]) -> Optional[str]:
     return "Will do"
 
 
-def report_line(item: Dict[str, Any], gate: Gate) -> str:
+def report_text(item: Dict[str, Any], gate: Gate) -> str:
     action = item["action"]
+    if "deferred" in item:
+        return "beyond sweep.max_items for one sweep"
     if action == "report":
-        text = item["reason"]
-    elif action == "queue":
-        comment_id = dig(item.get("build_from"), "comment_id")
-        text = "build from the issue body" if comment_id is None else "build from comment %d" % comment_id
-    else:
-        text = "judge readiness" if action == JUDGE else "set %s" % action[len(SET_LABEL):]
-        if item["reason"]:
-            text = "%s (%s)" % (text, item["reason"])
-        blocker = gate.blocker(action, item.get("deferred", False))
-        if blocker:
-            text = "would %s, but %s" % (text, blocker)
-    kind = "issue" if item["kind"] == "issue" else "pull request"
-    line = "- #%d %s, %s, %s old: %s" % (item["number"], kind, item["author_class"], days_text(item["age_days"]), text)
-    if "title" in item:
-        line += ' ("%s")' % one_line(item["title"])
-    return line
+        return item["reason"]
+    if action == "queue":
+        return "build from %s" % item["build_from"]
+    text = "%s (%s)" % ("judge readiness" if action == JUDGE else "set " + action[len(SET_LABEL):], item["reason"])
+    if item["allowed"]:
+        return text
+    blocker = gate.blocker(action)
+    return "would %s" % text if blocker in gate.closed() else "would %s, but %s" % (text, blocker)
+
+
+def named(items: List[Dict[str, Any]]) -> str:
+    numbers = ", ".join("#%d" % item["number"] for item in items[:NAMED_ITEMS])
+    return numbers + (" and %d more" % (len(items) - NAMED_ITEMS) if len(items) > NAMED_ITEMS else "")
+
+
+def report_line(items: List[Dict[str, Any]], noun: str, who: str, text: str) -> str:
+    first = items[0]
+    if "title" in first:
+        age = days_text(first.get("age_days"))
+        return '- #%d %s%s, %s old: %s ("%s")' % (first["number"], noun, who, age, text, one_line(first["title"]))
+    return "- %s%s: %s: %s" % (counted(len(items), noun), who, text, named(items))
+
+
+def report_lines(items: List[Dict[str, Any]], gate: Gate) -> List[str]:
+    groups: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+    for item in items:
+        who = "" if "deferred" in item or item["row"].endswith("-parked") else ", %s" % item["author_class"]
+        alone = item["number"] if "title" in item else None
+        noun = "issue" if item["kind"] == "issue" else "pull request"
+        groups.setdefault((alone, noun, who, report_text(item, gate)), []).append(item)
+    lines = [report_line(alike, *key[1:]) for key, alike in groups.items()]
+    if len(lines) <= SECTION_LINES:
+        return lines
+    rest = [item for alike in list(groups.values())[SECTION_LINES - 1:] for item in alike]
+    return lines[: SECTION_LINES - 1] + ["- %d more: %s" % (len(rest), named(rest))]
 
 
 def render_report(plan: Dict[str, Any]) -> str:
     gate = Gate(plan["writes"], plan["can_write"], plan["enabled"], plan["host"] == GitHub.kind)
-    sections: Dict[str, List[str]] = {name: [] for name in REPORT_SECTIONS}
+    sections: Dict[str, List[Dict[str, Any]]] = {name: [] for name in REPORT_SECTIONS}
     for item in plan["items"]:
         section = report_section(item)
         if section is not None:
-            sections[section].append(report_line(item, gate))
-    counts = plan["counts"]
+            sections[section].append(item)
+    counts, closed = plan["counts"], gate.closed()
     lines = [
-        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred. "
-        "sweep.writes is %s and the switch is %s."
+        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred."
         % (
             plan["repo"], plan["host"], plan["viewer"],
             counted(counts["issues"], "open issue"), counted(counts["pull_requests"], "open pull request"),
             *(len(sections[name]) for name in REPORT_SECTIONS),
-            plan["writes"], "on" if plan["enabled"] else "off",
-        )
+        ),
+        "No write is allowed: %s." % "; ".join(closed) if closed
+        else "sweep.writes is %s and the AGENTS_ENABLED switch is on." % plan["writes"],
     ]
     for name in REPORT_SECTIONS:
-        lines += ["", "## %s" % name, *(sections[name] or ["Nothing."])]
+        lines += ["", "## %s" % name, *(report_lines(sections[name], gate) or ["Nothing."])]
     if plan["notes"]:
         lines += ["", "## Notes", *("- %s" % note for note in plan["notes"])]
     return "\n".join(lines) + "\n"
 
 
-def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> Entry:
-    gate = Gate(tracker.settings.writes, tracker.can_write(), tracker.switch()[0], tracker.writes_supported)
-    blocker = gate.blocker(action)
+def require_open_gate(tracker: GitHub, action: str) -> None:
+    enabled, unreadable = tracker.switch()
+    gate = Gate(tracker.settings.writes, tracker.can_write(), enabled, tracker.writes_supported)
+    blocker = unreadable or gate.blocker(action)
     if blocker:
-        raise Refused("item %d: %s" % (number, blocker))
+        raise GateClosed(blocker)
+
+
+def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> Entry:
+    require_open_gate(tracker, action)
     entry = tracker.entry(number)
     if not entry.is_open:
-        raise Refused("item %d is closed" % number)
+        raise Refused("the item is closed")
     if has_label(entry, "wontfix"):
-        raise Refused("item %d is labelled wontfix, which the sweep never changes" % number)
-    planned = build_item(tracker, entry, now)["action"]
-    if planned != action:
-        raise Refused("item %d: the plan says %s, not %s" % (number, planned, action))
+        raise Refused("the item is labelled wontfix, which the sweep never changes")
+    planned = build_item(tracker, entry, now)
+    if planned["action"] != action:
+        why = " (%s)" % planned["reason"] if "reason" in planned else ""
+        raise Refused("the plan says %s, not %s%s" % (planned["action"], action, why))
     return entry
+
+
+def apply_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> List[str]:
+    return tracker.set_label(live_entry(tracker, number, SET_LABEL + label, now), label)
 
 
 def run_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> Dict[str, Any]:
     if label not in SETTABLE_LABELS:
         raise Refused("the sweep may not set that label")
     tracker.sign_in()
-    entry = live_entry(tracker, number, SET_LABEL + label, now)
-    return {"item": number, "added": label, "removed": tracker.set_label(entry, label)}
+    return {"item": number, "added": label, "removed": apply_label(tracker, number, label, now)}
+
+
+def ends_the_run(problem: Exception) -> bool:
+    return isinstance(problem, GateClosed) or (isinstance(problem, ApiFailure) and problem.status in RATE_LIMIT_STATUSES)
+
+
+def run_label_all(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:
+    tracker.sign_in()
+    require_open_gate(tracker, SET_LABEL)
+    items = build_plan(tracker, now)["items"]
+    waiting = [item for item in items if item["allowed"] and item["action"].startswith(SET_LABEL)]
+    added: Dict[str, int] = {}
+    refused: List[Dict[str, Any]] = []
+    for item in waiting[:LABEL_LIMIT]:
+        label = item["action"][len(SET_LABEL):]
+        try:
+            apply_label(tracker, item["number"], label, now)
+        except (Refused, SweepError) as problem:
+            refused.append({"item": item["number"], "reason": str(problem)})
+            if ends_the_run(problem):
+                break
+        else:
+            added[label] = added.get(label, 0) + 1
+    return {"added": added, "refused": refused, "left": len(waiting) - sum(added.values()) - len(refused)}
 
 
 def read_body(verdict: str, body_file: Optional[str]) -> Optional[str]:
@@ -1213,27 +1355,25 @@ def run_judge(tracker: GitHub, number: int, verdict: str, body_file: Optional[st
     body = read_body(verdict, body_file)
     tracker.sign_in()
     entry = live_entry(tracker, number, JUDGE, now)
-    comment_id = tracker.record_look(entry, body)
+    comment_id = tracker.record_look(entry, body, waits=verdict == "needs-info")
     label = VERDICT_LABELS[verdict]
     tracker.set_label(entry, label)
     return {"item": number, "verdict": verdict, "label": label, "comment_id": comment_id}
 
 
-def open_tracker(repo_dir: Path) -> Tracker:
+def open_tracker(repo_dir: Path, kind: Optional[str]) -> Tracker:
     remote = parse_remote(origin_url(repo_dir))
     if remote is None:
         raise SweepError("the origin remote is not a repository address the sweep can read")
     host, path = remote
-    settings = load_settings(repo_dir)
     name = host.split(":")[0]
-    kind = settings.host
-    if kind == "auto":
+    if kind is None:
         kind = GitHub.kind if name == "github.com" else GitLab.kind if "gitlab" in name else ""
     if kind == GitLab.kind:
-        return GitLab(host, path, settings)
+        return GitLab(host, path)
     if kind == GitHub.kind and path.count("/") == 1:
-        return GitHub(host, path, settings)
-    raise SweepError("the origin remote is not a GitHub or GitLab repository the sweep can read; sweep.host names the host")
+        return GitHub(host, path)
+    raise SweepError("the origin remote is not a GitHub or GitLab repository the sweep can read; --host says which of the two it is")
 
 
 def item_number(text: str) -> int:
@@ -1255,31 +1395,46 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan", help="print what the sweep would do; never writes")
     plan.add_argument("--format", choices=("json", "report"), default="json", help="output form (default: json)")
-    label = commands.add_parser("label", help="set the label the plan proposes for one item")
-    label.add_argument("--item", type=item_number, required=True, help="issue or pull request number")
-    label.add_argument("--set", dest="label", required=True, help="the label to set")
+    plan.add_argument("--action", choices=ACTIONS, default=None, help="print only the allowed items with this action")
+    label = commands.add_parser("label", help="set the label the plan proposes, for one item or for all")
+    target = label.add_mutually_exclusive_group(required=True)
+    target.add_argument("--item", type=item_number, help="issue or pull request number; needs --set")
+    target.add_argument("--all", action="store_true", help="every label the plan allows, at most %d in one run" % LABEL_LIMIT)
+    label.add_argument("--set", dest="label", help="the label to set")
     judge = commands.add_parser("judge", help="record a readiness verdict for one issue")
     judge.add_argument("--item", type=item_number, required=True, help="issue number")
     judge.add_argument("--verdict", choices=tuple(VERDICT_LABELS), required=True)
     judge.add_argument("--body-file", default=None, help="comment text; needed for needs-info and handback")
     for command in (plan, label, judge):
         command.add_argument("--repo-dir", required=True, help="repository root")
+        command.add_argument("--host", choices=(GitHub.kind, GitLab.kind), default=None, help="when the address of origin does not say it")
         command.add_argument("--now", type=moment, default=None, help="the current time, for tests")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "plan" and args.action and args.format == "report":
+        plan.error("--action prints JSON, so it does not go with --format report")
+    if args.command == "label" and args.all == bool(args.label):
+        label.error("--item needs --set, and --all does not take it")
+    return args
 
 
 def run(args: argparse.Namespace) -> str:
-    tracker = open_tracker(Path(args.repo_dir))
+    tracker = open_tracker(Path(args.repo_dir), args.host)
     now = args.now or dt.datetime.now(dt.timezone.utc)
     if args.command == "plan":
         tracker.sign_in()
         plan = build_plan(tracker, now)
-        return render_report(plan) if args.format == "report" else json.dumps(plan, indent=2) + "\n"
+        if args.action:
+            plan["items"] = [item for item in plan["items"] if item["action"] == args.action and item["allowed"]]
+        return render_report(plan) if args.format == "report" else render_json(plan)
     if not isinstance(tracker, GitHub):
         raise Refused(GITLAB_REFUSAL)
-    if args.command == "label":
-        return json.dumps(run_label(tracker, args.item, args.label, now)) + "\n"
-    return json.dumps(run_judge(tracker, args.item, args.verdict, args.body_file, now)) + "\n"
+    if args.command == "judge":
+        done = run_judge(tracker, args.item, args.verdict, args.body_file, now)
+    elif args.all:
+        done = run_label_all(tracker, now)
+    else:
+        done = run_label(tracker, args.item, args.label, now)
+    return json.dumps(done) + "\n"
 
 
 def main(argv: Optional[List[str]] = None) -> int:

@@ -295,6 +295,22 @@ class AuditFactsTest(unittest.TestCase):
                 self.assertIsNone(scanner["pin_mismatch"])
                 self.assertEqual((scanner["behind"], scanner["changed_paths"]), (behind, changed))
 
+    def test_a_cut_list_of_changed_files_is_an_error(self) -> None:
+        for changed, expected in ((299, None), (300, "GitHub names only the first 300 changed files")):
+            def many_files(args: List[str]) -> Any:
+                if "/compare/" in args[-1]:
+                    return {"ahead_by": 7, "files": [{"filename": "docs/%d.md" % n} for n in range(changed)]}
+                return fake_gh(args)
+
+            with self.subTest(changed=changed), mock.patch.object(audit_facts, "run_gh", many_files):
+                report = audit_facts.build_report(self.root, False, str(self.root / "no-claude"))
+                scanner = {u["name"]: u for u in report["upstreams"]}["playbook-scanner"]
+                self.assertEqual(scanner["changed_paths"], [])
+                if expected:
+                    self.assertIn(expected, scanner["error"] or "")
+                else:
+                    self.assertIsNone(scanner["error"])
+
     def test_an_unknown_tracking_value_is_an_error(self) -> None:
         toolbox = json.loads((self.root / "toolbox.json").read_text(encoding="utf-8"))
         toolbox["upstream"][0]["tracking"] = "playbok"

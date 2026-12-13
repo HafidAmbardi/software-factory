@@ -114,7 +114,7 @@ FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
 BOT_SUFFIX = "[bot]"
 MARKER_TEXT = "<!-- factory-sweep"
 MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
-BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_> \t]*agent brief(?:[ \t]*\([^)\n]*\))?[*_]*:)", re.I | re.M)
+BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_ \t]*agent brief(?:[ \t]*\([^)\n]*\))?[*_]*:)", re.I | re.M)
 # GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
 COPIED_POST = "originally posted by"
 BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)

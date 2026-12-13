@@ -2,7 +2,7 @@
 
 One file per decision that is hard to reverse, would surprise a later reader, and was a real trade-off. Each states the decision and its reason in a few sentences. The format is the one the upstream `domain-modeling` skill uses, so that skill can add records here.
 
-To change a decision, add a new record that says which one it replaces, and set `status: superseded by NNNN` in the old one. The old record stays as it was.
+To change a decision, add a new record that says which one it replaces, and set `status: superseded by NNNN` in the old one. The old record stays as it was. A gap in the numbers belongs to a branch that has not merged yet.
 
 <!-- generated:adr-index:start -->
 | # | Decision | Status |

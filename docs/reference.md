@@ -246,7 +246,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - Several problems in one entry are joined with `; ` in `error`.
 - `jobs`: `duplicates`, a list of `{ "job", "tools" }` for each job claimed by more than one tool across `upstream`, `builtin` and `local`.
-- `skills`: for each `SKILL.md` under `plugins/*/skills/` and `.claude/skills/`, outside any `templates/` folder: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`).
+- `skills`: for each `SKILL.md` under `plugins/*/skills/`, outside any `templates/` folder, and for each `.claude/skills/<folder>/SKILL.md`: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`; without a `description` the first line of the body counts, as it does in Claude Code), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`), `hash` (a sha256 over the names and the bytes of the files in the skill's folder; caches and files whose own name starts with a dot are left out).
 - `description_budget`: `limit_per_skill` (1536), `over_limit` (names of skills whose `description_chars` exceeds it).
 - `instructions`: one entry per file, `AGENTS.md` and `CLAUDE.md` at the root, that exists: `path`, `lines`, `over_budget` (more than 150 lines).
 - `dead_references`: a list of `{ "file", "line", "target" }`.
@@ -255,20 +255,27 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - Scans `*.md` outside `reports/` and `research_notes/` at the root, `.claude/worktrees/`, any `templates/` directory, `.git`, `node_modules`, virtual environments and caches.
 - `config`: `present`, `errors` (unknown keys and wrong types, at the top level and one level down, such as `hooks.max_stop_blocks`; or one line when the file is not a JSON object).
 - `overdue`: `audit`, `improve` (booleans, by the cadence settings; true when there is no record, as in section 4).
-- `prompt_budget`: the text this repository and its plugins put in front of the agent whether or not it is needed, in characters.
-  - `instruction_characters`: `AGENTS.md` and `CLAUDE.md`, each with its `characters`. A line that only imports another file counts as 0.
-  - `listed`: for each plugin with a manifest, how many skills the model may start and the `characters` of their names, `description` and `when_to_use`. Skills that only the user may start are left out, as Claude Code leaves them out.
+- `prompt_budget`: the text this repository and its plugins put in front of the agent whether or not it is needed, in characters. It follows Claude Code's documentation on [instruction files](https://code.claude.com/docs/en/memory.md) and [skills](https://code.claude.com/docs/en/skills.md), for a session that starts in the root of the repository. Each file counts once, by its real path.
+  - `instruction_characters`: the files that load at session start, each with its `path` and `characters`.
+    - `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, or `AGENTS.md` and `.claude/AGENTS.md` when there is none of those three.
+    - The rules in `.claude/rules/` that have no `paths`.
+    - What any of these import with `@path`, up to four hops away.
+    - The front matter of a rule and an HTML comment on lines of its own do not count, because Claude Code removes them.
+  - `listed`: for each plugin with a manifest, how many skills the model may start and the `characters` of their names, `description` and `when_to_use`, of which at most 1536 count for one skill. The project's own skills and commands, in `.claude/skills/` and `.claude/commands/`, are one entry with a null `plugin`. Skills that only the user may start are left out, as Claude Code leaves them out. A skill with `paths` counts, because the documentation does not say whether it is listed before a file matches.
   - `hook_notes`: for each plugin with a `ROUTING_NOTE`, its length under `per_prompt_characters` or `session_start_characters`, by `routing.reminder`. Both are 0 without a config file, because the hooks then print nothing.
   - `session_start_characters` and `per_prompt_characters`: the sums.
   - `similar_descriptions`: pairs of model-started skills whose descriptions share at least half of their words, with the `overlap`.
   - `limits`: the `budget` settings in force. `over`: one sentence for each limit that is passed, and one when anything is added to every prompt.
-  - Not counted: upstream plugins, other people's settings and Claude Code's own text. `/context` and `/skill-doctor` show those in a live session.
+  - Not counted: installed plugins, which in a product repository include the factory; files outside the repository; linked folders of rules and commands; the descriptions of subagents; MCP servers; settings that hide a file or a skill; and Claude Code's own text. A listing that is too long for Claude Code loses descriptions, and here it counts in full. `/context` and `/skill-doctor` show what a live session holds.
 - `evals`: what was measured.
-  - `cases` (a count) and `by_skill`. A case covers a skill when its folder has the skill's name or starts with it and a hyphen, or when the skill is in the case's `tags`.
-  - `results`: the newest `docs/factory/evals/YYYY-MM-DD*` file: `file`, `date`, `age_days`, `cases_passed`, `cases_total`, `mean_delta`, `claude_version`, `partial` and `cases`. Null when there is none.
-  - `skills_without_case`, and `unmeasured`: a skill with its `reason`, which is `no eval case`, `no recorded result`, `not in the last recorded result` or `changed after the last recorded result`.
-  - `no_gain`: skills whose every case in the newest result has a `delta` of zero or less.
-- `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit.
+  - `cases` (a count) and `by_skill`. A case covers a skill when its folder has the skill's name or starts with it and a hyphen, or when the skill is in the case's `tags`. A case goes by the `name` in its `prompt.md`, else by the name of its folder, as it does in the result of `claude plugin eval`.
+  - `results`: for each case, the newest `docs/factory/evals/YYYY-MM-DD.json` that holds it: `file`, and `delta`, which is null when the record has no number there. A run of one case on a new day leaves the results of the others as they were.
+  - `skills_without_case`, and `unmeasured`: a skill with its `reason`. A skill is measured when at least one of its cases has a number as its `delta` and the skill's `hash` is still the recorded one. Otherwise the reason is `no eval case`, or says for its cases which of these it was: `no recorded result`, `no difference recorded: the run was cut short or had no baseline`, `changed since it was measured`. A record that cannot be read and a case whose name is not text never count, and the reason names the file.
+  - `no_gain`: skills whose every case is measured in that sense, with a `delta` of zero or less.
+- `handled_by_pull_request`: from `docs/factory/findings.md`, the handled lines that end in ` -> pull request #N`: `total`, `since_last_audit`, and `areas` with a count for each area since the last audit. `counted_by` says how the lines since the last audit were told apart:
+  - `commit`: they were not yet handled at the commit that last changed the newest report.
+  - `date`: they are dated after that report. This is used without git, in a shallow clone, and while the report is not committed. It misses a fix for an older finding, because a line carries the date of the finding.
+  - null: there is no report, so every line counts.
 
 ### `skills/audit/scripts/scout_facts.py`
 
@@ -290,7 +297,7 @@ Gathers facts for the scouting step of an audit and prints one JSON object. It n
 Prints one metrics snapshot (section 6) and writes it to `<out-dir>/<YYYY-MM-DD>.json` (local date, like the other records; `generated_at` inside is UTC). `--out-dir` defaults to `docs/factory/metrics` under the repo and is created when needed. A snapshot from the same day is overwritten. With `--no-write` nothing is written. `--days` defaults to 30.
 
 - `--github` defaults to the GitHub slug of the origin remote. With `--no-network`, without a slug, or when `gh` fails, the `pull_requests` block is null and a note says why. Network calls use `gh` only, with a 20-second limit each.
-- Pull requests come from `gh pr list --state merged --limit 200 --search "merged:>=<window start>"`. The commits of at most 100 of them, and the check runs of each first commit, take two REST calls more for each. They are not part of the list call, because GitHub refuses a list that asks for the commits of 50 or more pull requests at once. A note is added when the list hits 200, when only the first 100 were looked up, and when some lookups fail; those pull requests are left out of the rate.
+- Pull requests come from `gh pr list --state merged --limit 200 --search "merged:>=<window start>"`. The commits of at most 100 of them, and the check runs of each first commit, take two REST calls more for each. They are not part of the list call, because GitHub refuses a list that asks for the commits of 50 or more pull requests at once. A note is added when the list hits 200, when only the first 100 were looked up, and when some lookups fail; those pull requests are left out of the rate, and `agent_merged` is null when it depends on one of them (section 6).
 - Without `--transcripts-dir`, the folders read are `~/.claude/projects/<slug>` for the repository and for each of its git worktrees: folders whose name is the repository's slug followed by `--claude-worktrees-`, and the folders of the paths `git worktree list` prints. The slug is the absolute path with every `/` and `.` replaced by `-`; when that folder does not exist, the path with every character other than a letter or digit replaced by `-` is tried. With `--transcripts-dir`, only that folder is read. If no folder exists the `sessions` block is null. The worktree folder names follow Claude Code's naming as observed for the main checkout; they have not been checked against a real worktree session.
 - Every `*.jsonl` file in those folders and below them is read, which includes the transcripts of subagents. Files last modified before the window are skipped, and so are lines whose `timestamp` is before the window. Lines without a timestamp count.
 - Transcript files are not a documented interface, so every field read from them is optional, a malformed line is skipped and a parse failure yields null, never an error.
@@ -310,12 +317,13 @@ The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EX
 
 `scripts/run_evals.py [--plugin DIR] [--case GLOB] [--runs N] [--max-cost-usd N] [--out-dir DIR] [--from-json FILE]`
 
-Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Only a person runs it: the first run asks whether the plugin folder is trusted, the script passes no flag that answers for them, and a run spends their plan usage.
+Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Every run spends the user's plan usage, so an agent runs it only when the user or an improvement cycle asks for it. Claude Code asks once for each folder whether it is trusted, and that answer is the user's. The script passes no flag that gives it. Until the folder is trusted, a run without a terminal is refused.
 
 - Claude Code is looked up as `scripts/verify` does it.
-- The command keeps the terminal, so that the person can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
+- The command keeps the terminal, so that the user can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
 - The full result, with excerpts and local paths, stays in `<plugin>/evals/results/<timestamp>/`, which git ignores. The script prints the path of its `report.html`.
-- `--from-json` turns an existing result into a record and runs nothing.
+- Each recorded case names the skills it covers and the `hash` each one had. Both come from `audit_facts.py --offline`, so each fact has one implementation. The script asks it before the run, so a skill that is edited during the run does not count as measured. If it fails, no case is run.
+- `--from-json` turns an existing result into a record and runs nothing. The hashes are then those of that moment, so record a result before its skills change.
 - When today's record exists, a case that ran again replaces the one of the same name and the others stay. The totals are then null, because the totals of one run do not describe a merged list.
 - The exit status is that of the command. When no record is written, one line on stderr says why and the status is not 0.
 
@@ -394,7 +402,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 **Watchlist**, `docs/factory/watchlist.md` (factory repo only): three headings, `## Watching`, `## Rejected` and `## Closed`, each a list of lines in the form `- YYYY-MM-DD | candidate | job | verdict | look again | why`. The verdict is `watch` or `proposed` under Watching, `rejected` under Rejected and `adopted` under Closed. Look again is `never`, a date, or a date followed by `, or when <condition>`. `plugins/factory/skills/audit/scout.md` says who writes a line and when.
 
-**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names and numbers only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name` and, under `aggregates`, its `score` and `delta`. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
+**Eval result**, `docs/factory/evals/YYYY-MM-DD.json` (factory repo only): written by `scripts/run_evals.py` (section 5). It holds names, numbers and hashes only: `schemaVersion`, `claudeVersion`, `partial`, `partialReason`, `costUsd`, `aggregates` (`overallScore`, `casesPassed`, `casesTotal`, `meanDelta`) and `cases`, each with its `name`, its `score` and `delta` under `aggregates`, and `skills`, which maps each skill the case covers to the `hash` it had when it was measured. A `delta` is the score with the plugin minus the score without it. A field the result did not give is null.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 
@@ -420,7 +428,8 @@ touches: plugins/factory/skills/intake/SKILL.md
 - `fingerprint.config_hash` is a sha256 over the sorted relative paths and content hashes of, when present: `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `.factory/config.json`, `toolbox.json`, `.claude-plugin/marketplace.json` (the last two hold the upstream pins), everything under `.claude/`, and everything under `plugins/*/skills/` and `plugins/*/hooks/`. Files named `settings.local.json` or `.DS_Store`, `*.pyc` files, `__pycache__` folders and `.claude/worktrees/` are left out. `files` is the number of files hashed. Two snapshots with the same hash were taken under the same setup.
 - `factory_version` is the `version` in `plugins/factory/.claude-plugin/plugin.json` when the repo contains it, else null.
 - Only pull requests merged within `window_days` before `generated_at` count.
-- An agent pull request is one labelled `agent`, or with a commit whose message has a `Co-Authored-By:` line naming Claude. The settings template turns that line off, so in a repository the factory set up the label is the only signal.
+- An agent pull request is one labelled `agent`, or with a `Co-Authored-By:` line naming Claude in the message of one of its first 100 commits. The settings template turns that line off, so in a repository the factory set up the label is the only signal.
+- `agent_merged` is null, with a note, when a merged pull request has no such label and its commits were not read, because the lookup failed or was not made. A number that is too low would be worse than none.
 - `first_pass_ci_rate` is the share of merged pull requests whose first commit's check runs all concluded `success`, `neutral` or `skipped`. A null conclusion counts as not passing. Pull requests with no check runs are left out of the rate.
 - A revert is a merged pull request whose title starts with `Revert` or whose body contains `This reverts commit`.
 - Rates are null when their denominator is zero. Rates are rounded to 4 decimals; `median_hours_to_merge` and `per_merged_pr` values to 2.

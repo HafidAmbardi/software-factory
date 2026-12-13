@@ -754,12 +754,13 @@ class EvalRecordsTest(unittest.TestCase):
         unread = "no recorded result; docs/factory/evals/2026-02-01.json "
         for content, reason in (
             ("{ broken", unread + "is not valid JSON"),
+            ("[" * 200000, unread + "is not valid JSON"),
             ("[]", unread + "is not a record with schemaVersion 1"),
             (json.dumps({"schemaVersion": 2, "cases": [case]}), unread + "is not a record with schemaVersion 1"),
             (json.dumps({"schemaVersion": 1}), "no recorded result"),
             (json.dumps({"schemaVersion": 1, "cases": {"beta-a": case}}), "no recorded result"),
         ):
-            with self.subTest(content=content):
+            with self.subTest(content=content[:80]):
                 write(self.records / "2026-02-01.json", content)
                 self.assertTrue(self.reasons()["beta"].startswith(reason), self.reasons()["beta"])
                 self.assertEqual(self.evals()["no_gain"], [])

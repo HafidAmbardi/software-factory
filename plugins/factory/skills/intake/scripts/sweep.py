@@ -24,9 +24,10 @@ read with `gh api`. A host whose name contains "gitlab" is read with
 
 Settings, from .factory/config.json: sweep.writes (none, labels or judged;
 default none), sweep.max_items (10), sweep.stale_days (14),
-sweep.trusted_logins ([]), sweep.host (auto) and risk_paths ([]), globs in
-which ** spans any number of path segments and * stays inside one. A value
-that is not valid takes the default and adds a line to the plan's notes.
+sweep.trusted_logins ([]), sweep.host (auto) and risk_paths (the globs in
+docs/reference.md, section 2). In a glob, ** spans any number of path
+segments and * stays inside one. A value that is not valid takes the default
+and adds a line to the plan's notes.
 
 Trust: an account is `bot` (type Bot, or a login ending in [bot]), `trusted`
 (listed in sweep.trusted_logins, or holding admin or write permission) or
@@ -106,6 +107,10 @@ KNOWN_LABELS = STATE_LABELS + ("agent", "risk:high")
 VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handback": "ready-for-human"}
 WRITE_STAGES = ("none", "labels", "judged")
 HOST_SETTINGS = ("auto", "github", "gitlab")
+DEFAULT_RISK_PATHS = (
+    ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
+    "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**",
+)
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
 SET_LABEL = "set-label:"
@@ -150,7 +155,7 @@ class Settings:
     stale_days: int = 14
     trusted_logins: Tuple[str, ...] = ()
     host: str = "auto"
-    risk_paths: Tuple[str, ...] = ()
+    risk_paths: Tuple[str, ...] = DEFAULT_RISK_PATHS
     notes: List[str] = field(default_factory=list)
 
 
@@ -394,7 +399,7 @@ def load_settings(repo: Path) -> Settings:
     settings.host = chosen(sweep, "host", "sweep.host", lambda value: value in HOST_SETTINGS, settings.host, notes)
     logins = chosen(sweep, "trusted_logins", "sweep.trusted_logins", is_strings, [], notes)
     settings.trusted_logins = tuple(login.lower() for login in logins)
-    settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, [], notes))
+    settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, settings.risk_paths, notes))
     return settings
 
 

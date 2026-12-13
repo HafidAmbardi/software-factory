@@ -58,7 +58,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
-| `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. Raised only by a decision record that cites metrics. |
+| `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `prompt`: remind on every prompt. `session`: once per session. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
@@ -346,7 +346,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
-**Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` for a fix that arrived with a release, or ` -> dropped: reason`.
+**Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 

@@ -12,6 +12,8 @@ It is not legal advice. The rules in the reference files were read on 14 Decembe
 
 ## 1. Detect what the product is
 
+If the folder holds no product, tell the owner so, add that this is not legal advice and that nothing was changed, and stop. Report no finding.
+
 Read the repository: manifests, routes, templates, Xcode and Gradle files, migrations, environment examples and infrastructure code. Decide for each signal whether it is present, absent or unknown, and name the file that shows it:
 
 - a web front end with or without public marketing pages, an iOS or Android app;
@@ -26,7 +28,7 @@ Done when each area below is marked applies, does not apply, or unknown, with it
 
 | Area | Applies when | Read |
 |---|---|---|
-| Legal pages, consumer rules, cookies, accessibility, names | a web front end or mobile app that collects personal data, takes payments, sends messages or loads trackers | [legal.md](legal.md) |
+| Legal pages, consumer rules, cookies, accessibility, names | any web front end or mobile app, or anything that sends messages | [legal.md](legal.md) |
 | Store rules | an iOS or Android app | [stores.md](stores.md) |
 | Security | always | [security.md](security.md) |
 | Marketing page | public web pages | [page.md](page.md) |
@@ -40,7 +42,9 @@ Answer every check that the reference files list for the areas that apply, by re
 - the scanners that [security.md](security.md) and [legal.md](legal.md) name, only where the product repo already has them configured;
 - searches of the repository for the signals each reference file names.
 
-A running site is checked through the built-in `/run` and `/verify` where the product can be started locally. Make no request to a production site unless the owner gave the address and said to check it. A rate-limit burst only ever targets the owner's own local or staging copy.
+A running site is checked through the built-in `/run` where the product can be started locally. Make no request to a production site unless the owner gave the address and said to check it. A rate-limit burst only ever targets the owner's own local or staging copy, with the provider stubbed or in its test mode, never with live keys.
+
+When the rules were read more than 90 days ago, open the source of a rule again before you report a line that rests on it. If it does not open, the line says so.
 
 Done when every check in every area that applies has pass, fail, or "not run" with the reason, and each pass or fail names its evidence: the command, the file and line, or the request.
 
@@ -48,7 +52,7 @@ Done when every check in every area that applies has pass, fail, or "not run" wi
 
 Copy the owner questions of each area that applies, filled with the facts found in step 2. Copy the lawyer questions the same way.
 
-Check the stop signs in [legal.md](legal.md): a product aimed at children, biometric or health data, marketing texts or calls, or payments in a regulated field. A stop sign found or left unknown goes under "needs a lawyer" with the files that show it. Do not try to settle it.
+Check the stop signs in [legal.md](legal.md): a product aimed at children, biometric or health data, marketing texts or calls, or payments in a regulated field. A stop sign found or left unknown goes under "needs a lawyer" with the files that show it.
 
 Done when every owner and lawyer question names the fact it rests on.
 

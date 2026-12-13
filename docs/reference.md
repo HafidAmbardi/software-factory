@@ -22,7 +22,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `scripts/verify` | setup | The one command that says whether the repo is healthy |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
-| `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and `"attribution": false`, which removes Claude's lines from commits and pull requests (Claude Code 2.1.281 or later) |
+| `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 
 The factory repo adds `toolbox.json` (section 3), `.claude-plugin/marketplace.json` and `plugins/factory/`.

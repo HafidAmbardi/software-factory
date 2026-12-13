@@ -15,6 +15,8 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-14 | settings | `"attribution": false` makes a Claude Code older than 2.1.281 skip the whole settings file, deny rules included; two reviewers of pull request #2 found it, and no check runs an older version | .claude/settings.json and its template -> pull request #2
+- 2026-12-14 | verify | under dash the script accepted a Claude Code path that exists but cannot run and ended with status 126; a reviewer of pull request #2 found it, and the tests ran under one shell only | scripts/verify -> pull request #2
 - 2026-12-14 | verify | the manifest validation was skipped in CI and in sessions started by the desktop app, because no claude command is on PATH there, and the only sign was one log line in a green run | scripts/verify, .github/workflows/verify.yml -> pull request #2
 - 2026-12-14 | github setup | the playbook told every repository to squash, but a stack of dependent pull requests conflicts after the first squash | plugins/factory/skills/setup/playbooks/git-github.md -> pull request #2
 - 2026-12-14 | setup | running setup on this repository showed it had no pull request template, although the playbook says every pull request carries one | .github/pull_request_template.md -> pull request #2

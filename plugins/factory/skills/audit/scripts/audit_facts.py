@@ -11,7 +11,8 @@ does not.
 
 Output keys: generated_at, repo, claude_code, last_audit,
 days_since_last_audit, upstreams (only when toolbox.json exists), jobs,
-skills, description_budget, instructions, dead_references, config, overdue.
+skills, description_budget, instructions, dead_references, config, overdue,
+prompt_budget, evals, handled_by_pull_request.
 See docs/reference.md, section 5, for the meaning of each key. Paths in the
 output are relative to the repository; `repo` is the directory name only.
 Exit status is 0 whenever the script ran.
@@ -19,6 +20,7 @@ Exit status is 0 whenever the script ran.
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import json
 import re
@@ -33,6 +35,7 @@ DESCRIPTION_LIMIT = 1536
 INSTRUCTION_LINE_BUDGET = 150
 CHANGED_PATHS_LIMIT = 50
 GH_TIMEOUT_SECONDS = 20
+GIT_TIMEOUT_SECONDS = 20
 OFFICIAL_MARKETPLACE_ARGS = [
     "api",
     "-H",
@@ -48,6 +51,10 @@ FACTORY_MENTION = re.compile(r"(?<![\w/])/factory:([a-z0-9][a-z0-9_-]*)")
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache"}
 TOP_LEVEL_EXCLUDED = {"reports", "research_notes"}
+DESCRIPTION_WORD = re.compile(r"[^\W_]+")
+SIMILARITY_THRESHOLD = 0.5
+HANDLED_LINE = re.compile(r"^\s*[-*]\s*(.*?)\s->\s*pull request #\d+\s*$")
+DEFAULT_BUDGET = {"session_start_characters": 5400, "description_characters": 350, "listed_skills": 5}
 
 CONFIG_SCHEMA: Dict[str, Any] = {
     "version": int,
@@ -80,6 +87,15 @@ CONFIG_SCHEMA: Dict[str, Any] = {
         "revert_rate_max": "number",
         "relative_drop": "number",
     },
+    "budget": {"session_start_characters": int, "description_characters": int, "listed_skills": int},
+    "scout": {
+        "enabled": bool,
+        "max_looked_at": int,
+        "max_proposals": int,
+        "min_age_days": int,
+        "recheck_days": int,
+    },
+    "sweep": {"writes": str, "max_items": int, "stale_days": int, "trusted_logins": list, "host": str},
 }
 DEFAULT_CADENCE = {"audit_days": 30, "improve_days": 14}
 
@@ -496,22 +512,306 @@ def has_evals(plugin: Optional[Path], skill_name: str) -> bool:
     )
 
 
-def skill_facts(repo: Path) -> List[Dict[str, Any]]:
-    results: List[Dict[str, Any]] = []
+def skill_records(repo: Path) -> List[Dict[str, Any]]:
+    records: List[Dict[str, Any]] = []
     for path, plugin in skill_files(repo):
         fields, body, _ = split_front_matter(read_text(path) or "")
-        name = fields.get("name") or path.parent.name
-        description = fields.get("description", "")
-        when_to_use = fields.get("when_to_use", "")
-        results.append({
-            "name": name,
-            "path": path.relative_to(repo).as_posix(),
-            "description_chars": len(description) + len(when_to_use),
+        records.append({
+            "name": fields.get("name") or path.parent.name,
+            "file": path,
+            "plugin": plugin,
+            "description": fields.get("description", ""),
+            "when_to_use": fields.get("when_to_use", ""),
             "body_lines": len(body),
             "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
-            "has_evals": has_evals(plugin, name),
         })
+    return records
+
+
+def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [
+        {
+            "name": record["name"],
+            "path": record["file"].relative_to(repo).as_posix(),
+            "description_chars": len(record["description"]) + len(record["when_to_use"]),
+            "body_lines": record["body_lines"],
+            "model_invocable": record["model_invocable"],
+            "has_evals": has_evals(record["plugin"], record["name"]),
+        }
+        for record in records
+    ]
+
+
+def manifest_plugins(repo: Path) -> List[Tuple[Path, str]]:
+    plugins = repo / "plugins"
+    if not plugins.is_dir():
+        return []
+    found: List[Tuple[Path, str]] = []
+    for folder in sorted(p for p in plugins.iterdir() if p.is_dir()):
+        manifest = folder / ".claude-plugin" / "plugin.json"
+        if not manifest.is_file():
+            continue
+        data, _ = read_json(manifest)
+        name = data.get("name") if isinstance(data, dict) else None
+        found.append((folder, name if isinstance(name, str) and name else folder.name))
+    return found
+
+
+def instruction_characters(repo: Path) -> List[Dict[str, Any]]:
+    results: List[Dict[str, Any]] = []
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        path = repo / name
+        if not path.is_file():
+            continue
+        lines = (read_text(path) or "").splitlines(keepends=True)
+        if name == "CLAUDE.md":
+            lines = [line for line in lines if line.strip() != "@AGENTS.md"]
+        results.append({"path": name, "characters": len("".join(lines))})
     return results
+
+
+def routing_note_length(plugin: Path) -> Optional[int]:
+    text = read_text(plugin / "hooks" / "hook_context.py")
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    length: Optional[int] = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if not any(isinstance(t, ast.Name) and t.id == "ROUTING_NOTE" for t in targets):
+            continue
+        try:
+            literal = ast.literal_eval(value)
+        except ValueError:
+            continue
+        if isinstance(literal, str):
+            length = len(literal)
+    return length
+
+
+def routing_reminder(config: Dict[str, Any]) -> Any:
+    routing = config.get("routing")
+    if isinstance(routing, dict) and "reminder" in routing:
+        return routing["reminder"]
+    return "prompt"
+
+
+def budget_limits(config: Dict[str, Any]) -> Dict[str, int]:
+    block = config.get("budget")
+    limits = dict(DEFAULT_BUDGET)
+    if isinstance(block, dict):
+        for key in limits:
+            if type_matches(block.get(key), int):
+                limits[key] = block[key]
+    return limits
+
+
+def description_words(text: str) -> set:
+    return {word for word in DESCRIPTION_WORD.findall(text.lower()) if len(word) >= 3}
+
+
+def similar_descriptions(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    words = [(record["name"], description_words(record["description"])) for record in records]
+    pairs: List[Tuple[float, str, str]] = []
+    for index, (first, first_words) in enumerate(words):
+        for second, second_words in words[index + 1:]:
+            union = first_words | second_words
+            if not union:
+                continue
+            overlap = len(first_words & second_words) / len(union)
+            if overlap >= SIMILARITY_THRESHOLD:
+                pairs.append((overlap, first, second))
+    pairs.sort(key=lambda pair: (-pair[0], pair[1], pair[2]))
+    return [{"skills": [first, second], "overlap": round(overlap, 2)} for overlap, first, second in pairs]
+
+
+def records_of(records: List[Dict[str, Any]], plugin: Path) -> List[Dict[str, Any]]:
+    return [record for record in records if record["plugin"] == plugin]
+
+
+def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    plugins = manifest_plugins(repo)
+    reminder = routing_reminder(config)
+    limits = budget_limits(config)
+    instructions = instruction_characters(repo)
+    listed: List[Dict[str, Any]] = []
+    hook_notes: List[Dict[str, Any]] = []
+    invocable_all: List[Dict[str, Any]] = []
+    for folder, name in plugins:
+        invocable = [r for r in records_of(records, folder) if r["model_invocable"]]
+        invocable_all.extend(invocable)
+        listed.append({
+            "plugin": name,
+            "skills": len(invocable),
+            "characters": sum(len(r["name"]) + len(r["description"]) + len(r["when_to_use"]) for r in invocable),
+        })
+        note = routing_note_length(folder)
+        if note is not None:
+            hook_notes.append({
+                "plugin": name,
+                "per_prompt_characters": note if reminder == "prompt" else 0,
+                "session_start_characters": note if reminder == "session" else 0,
+            })
+    session_start = (
+        sum(entry["characters"] for entry in instructions)
+        + sum(entry["characters"] for entry in listed)
+        + sum(entry["session_start_characters"] for entry in hook_notes)
+    )
+    per_prompt = sum(entry["per_prompt_characters"] for entry in hook_notes)
+    over: List[str] = []
+    if session_start > limits["session_start_characters"]:
+        over.append("Session-start text is %d characters, over the limit of %d."
+                    % (session_start, limits["session_start_characters"]))
+    for record in invocable_all:
+        length = len(record["description"]) + len(record["when_to_use"])
+        if length > limits["description_characters"]:
+            over.append("The description of skill %s is %d characters, over the limit of %d."
+                        % (record["name"], length, limits["description_characters"]))
+    for entry in listed:
+        if entry["skills"] > limits["listed_skills"]:
+            over.append("Plugin %s lists %d model-invocable skills, over the limit of %d."
+                        % (entry["plugin"], entry["skills"], limits["listed_skills"]))
+    if per_prompt > 0:
+        over.append("The routing note adds %d characters to every prompt; the target is 0." % per_prompt)
+    return {
+        "instruction_characters": instructions,
+        "listed": listed,
+        "hook_notes": hook_notes,
+        "session_start_characters": session_start,
+        "per_prompt_characters": per_prompt,
+        "similar_descriptions": similar_descriptions(invocable_all),
+        "limits": limits,
+        "over": over,
+    }
+
+
+def front_matter_list(value: str) -> List[str]:
+    value = value.strip()
+    if value.startswith("[") and value.endswith("]"):
+        parts = value[1:-1].split(",")
+    elif value.startswith("- "):
+        parts = re.split(r"(?:^|\s)-\s+", value)
+    else:
+        parts = [value]
+    return [strip_quotes(part) for part in parts if strip_quotes(part)]
+
+
+def eval_cases(plugin: Path) -> List[Tuple[str, List[str]]]:
+    evals = plugin / "evals"
+    if not evals.is_dir():
+        return []
+    cases: List[Tuple[str, List[str]]] = []
+    for folder in sorted(p for p in evals.iterdir() if p.is_dir() and p.name != "results"):
+        prompt = folder / "prompt.md"
+        if not prompt.is_file():
+            continue
+        fields, _, _ = split_front_matter(read_text(prompt) or "")
+        cases.append((folder.name, front_matter_list(fields.get("tags", ""))))
+    return cases
+
+
+def case_covers(case: str, tags: List[str], skill: str) -> bool:
+    return case == skill or case.startswith(skill + "-") or skill in tags
+
+
+def newest_results(repo: Path, today: dt.date) -> Optional[Dict[str, Any]]:
+    candidates = [
+        (parse_date(p.name), p.name, p)
+        for p in dated_files(repo / "docs" / "factory" / "evals", "*")
+        if parse_date(p.name) is not None
+    ]
+    if not candidates:
+        return None
+    date, _, path = max(candidates, key=lambda item: (item[0], item[1]))
+    return {"file": path.relative_to(repo).as_posix(), "date": date.isoformat(), "age_days": (today - date).days}
+
+
+def last_commit_date(repo: Path, folder: Path) -> Optional[dt.date]:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), "log", "-1", "--format=%cs", "--", folder.relative_to(repo).as_posix()],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    return parse_date(completed.stdout)
+
+
+def eval_facts(repo: Path, records: List[Dict[str, Any]], today: dt.date) -> Dict[str, Any]:
+    count = 0
+    by_skill: Dict[str, List[str]] = {}
+    without_case: List[str] = []
+    covered: List[Tuple[Dict[str, Any], bool]] = []
+    for folder, _ in manifest_plugins(repo):
+        cases = eval_cases(folder)
+        count += len(cases)
+        for record in records_of(records, folder):
+            names = [case for case, tags in cases if case_covers(case, tags, record["name"])]
+            if names:
+                by_skill.setdefault(record["name"], []).extend(names)
+            else:
+                without_case.append(record["name"])
+            covered.append((record, bool(names)))
+    results = newest_results(repo, today)
+    results_date = parse_date(results["date"]) if results else None
+    unmeasured: List[Dict[str, str]] = []
+    for record, has_case in covered:
+        reason = None
+        if not has_case:
+            reason = "no eval case"
+        elif results_date is None:
+            reason = "no recorded result"
+        else:
+            changed = last_commit_date(repo, record["file"].parent)
+            if changed is not None and changed > results_date:
+                reason = "changed after the last recorded result"
+        if reason:
+            unmeasured.append({"skill": record["name"], "reason": reason})
+    return {
+        "cases": count,
+        "by_skill": {name: sorted(set(cases)) for name, cases in sorted(by_skill.items())},
+        "skills_without_case": without_case,
+        "results": results,
+        "unmeasured": unmeasured,
+    }
+
+
+def handled_by_pull_request(repo: Path, audit_date: Optional[dt.date]) -> Dict[str, Any]:
+    text = read_text(repo / "docs" / "factory" / "findings.md") or ""
+    total = 0
+    recent = 0
+    areas: Dict[str, int] = {}
+    in_handled = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            in_handled = line[3:].strip() == "Handled"
+            continue
+        if not in_handled:
+            continue
+        match = HANDLED_LINE.match(line)
+        if not match:
+            continue
+        total += 1
+        fields = [field.strip() for field in match.group(1).split("|")]
+        date = parse_date(fields[0])
+        if audit_date is not None and (date is None or date <= audit_date):
+            continue
+        recent += 1
+        if len(fields) > 1 and fields[1]:
+            areas[fields[1]] = areas.get(fields[1], 0) + 1
+    return {"total": total, "since_last_audit": recent, "areas": areas}
 
 
 def instruction_facts(repo: Path) -> List[Dict[str, Any]]:
@@ -647,7 +947,8 @@ def build_report(
                     upstreams.append(upstream_facts(entry, local_marketplace, offline, gh_call, official_cache))
         report["upstreams"] = upstreams
     report["jobs"] = {"duplicates": duplicate_jobs(toolbox)}
-    skills = skill_facts(repo)
+    records = skill_records(repo)
+    skills = skill_facts(repo, records)
     report["skills"] = skills
     report["description_budget"] = {
         "limit_per_skill": DESCRIPTION_LIMIT,
@@ -660,6 +961,9 @@ def build_report(
         "audit": is_overdue(audit_date, today, cadence_days(config, "audit_days")),
         "improve": is_overdue(newest_experiment_date(repo), today, cadence_days(config, "improve_days")),
     }
+    report["prompt_budget"] = prompt_budget(repo, config, records)
+    report["evals"] = eval_facts(repo, records, today)
+    report["handled_by_pull_request"] = handled_by_pull_request(repo, audit_date)
     return report
 
 

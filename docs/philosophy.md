@@ -6,11 +6,11 @@ Nine principles decide how the factory is built. Each one names the decision rec
 
 A type checker, a linter, a test suite and CI decide whether a change is healthy. They are fast, they give the same answer twice, and an agent can run them without you. A person decides what to build and approves what carries real risk. Reading every line of every pull request is not on that list. It does not scale past a few changes a day, and it is not what makes a change safe.
 
-In practice: `scripts/verify` is the definition of done, an agent that changed files is kept working while it fails, and only changes to risk paths wait for you. See [decision 0011](adr/0011-approval-by-risk.md).
+In practice: `scripts/verify` is the definition of done, an agent that changed files is kept working while it fails, and a change to a risk path waits for you at every trust level. At level 0, where you start, every change does. See [decision 0011](adr/0011-approval-by-risk.md).
 
 ## 2. Use maintained tools and write only glue
 
-A skill with a maintainer keeps improving. A private copy starts ageing the day it is made. The factory installs upstream skills and writes only what none of them provides: routing, setup, audit, the improvement loop and four hooks. Third-party skills run with an agent's permissions, so each one is tied to a commit that was read first. See decisions [0003](adr/0003-depend-on-maintained-upstreams.md) and [0004](adr/0004-mattpocock-skills-as-backbone.md).
+A skill with a maintainer keeps improving. A private copy starts ageing the day it is made. The factory installs upstream skills and writes only what none of them provides: routing, the sweep, setup, the audit, the improvement loop, the launch check and four hooks. Third-party skills run with an agent's permissions, so each one is tied to a commit that Anthropic screened or that was reviewed here first. See decisions [0003](adr/0003-depend-on-maintained-upstreams.md) and [0004](adr/0004-mattpocock-skills-as-backbone.md).
 
 ## 3. One job, one tool
 

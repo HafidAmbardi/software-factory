@@ -14,7 +14,9 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_evals.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "run_evals.py"
+AUDIT_FACTS = "plugins/factory/skills/audit/scripts/audit_facts.py"
 LOCAL_PATH = "/Users/someone/private/notes.txt"
 WITHHELD = "withheld: it named a local path"
 FAKE_CLAUDE = r"""#!/bin/sh
@@ -38,8 +40,17 @@ def beside(path: Path, what: str) -> Path:
     return Path("%s.%s" % (path, what))
 
 
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
 def eval_case(name: str, score: float = 1.0, delta: float = 0.5) -> Dict[str, Any]:
     return {"name": name, "aggregates": {"score": score, "delta": delta}}
+
+
+def recorded(case: Dict[str, Any], **skills: str) -> Dict[str, Any]:
+    return dict(case, skills=skills)
 
 
 def eval_result(*cases: Dict[str, Any], **fields: Any) -> Dict[str, Any]:
@@ -78,6 +89,8 @@ class RunEvalsTestCase(unittest.TestCase):
         self.script = self.repo / "scripts" / "run_evals.py"
         self.script.parent.mkdir(parents=True)
         shutil.copy(str(SCRIPT), str(self.script))
+        (self.repo / AUDIT_FACTS).parent.mkdir(parents=True)
+        shutil.copy(str(ROOT / AUDIT_FACTS), str(self.repo / AUDIT_FACTS))
         (self.repo / "plugins" / "factory" / "evals").mkdir(parents=True)
 
     def write_fake(self, path: Path, result: Any = None, behaviour: str = ":", ending: str = "exit 0") -> Path:
@@ -402,7 +415,7 @@ class RecordTest(RunEvalsTestCase):
             "partialReason": WITHHELD,
             "costUsd": 0.42,
             "aggregates": {"overallScore": 0.9, "casesPassed": 2, "casesTotal": 3, "meanDelta": 0.25},
-            "cases": [{"name": "intake-bug", "aggregates": {"score": 0.75, "delta": -0.25}}],
+            "cases": [{"name": "intake-bug", "aggregates": {"score": 0.75, "delta": -0.25}, "skills": {}}],
         }
         self.assertEqual(self.record_path().read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
 
@@ -435,7 +448,7 @@ class RecordTest(RunEvalsTestCase):
             "partialReason": None,
             "costUsd": None,
             "aggregates": {"overallScore": None, "casesPassed": None, "casesTotal": None, "meanDelta": None},
-            "cases": [{"name": WITHHELD, "aggregates": {"score": None, "delta": None}}],
+            "cases": [{"name": WITHHELD, "aggregates": {"score": None, "delta": None}, "skills": {}}],
         })
 
     def test_only_the_number_of_the_claude_version_is_kept(self) -> None:
@@ -463,7 +476,8 @@ class RecordTest(RunEvalsTestCase):
             record["aggregates"], {"overallScore": None, "casesPassed": None, "casesTotal": 2, "meanDelta": None}
         )
         self.assertEqual(record["cases"], [
-            {"name": "a", "aggregates": None}, {"name": "b", "aggregates": {"score": 1, "delta": None}},
+            {"name": "a", "aggregates": None, "skills": {}},
+            {"name": "b", "aggregates": {"score": 1, "delta": None}, "skills": {}},
         ])
 
     def test_cases_are_sorted_by_name(self) -> None:
@@ -526,8 +540,9 @@ class MergeTest(RunEvalsTestCase):
             "costUsd": 5,
             "aggregates": None,
             "cases": [
-                eval_case("audit", score=0.7), eval_case("improve", score=0.1), eval_case("intake-bug", score=0.8),
-                eval_case("intake-fast", score=0.9), eval_case("intake-full", score=0.3), eval_case("setup", score=0.4),
+                recorded(eval_case("audit", score=0.7)), recorded(eval_case("improve", score=0.1)),
+                recorded(eval_case("intake-bug", score=0.8)), recorded(eval_case("intake-fast", score=0.9)),
+                recorded(eval_case("intake-full", score=0.3)), recorded(eval_case("setup", score=0.4)),
             ],
         })
 
@@ -539,25 +554,33 @@ class MergeTest(RunEvalsTestCase):
         )
         self.assertEqual(self.counts(completed), "cases: 1 replaced, 1 added, 0 kept")
         self.assertEqual(self.record()["aggregates"], totals)
-        self.assertEqual(self.record()["cases"], [eval_case("intake-bug", score=0.9), eval_case("setup")])
+        self.assertEqual(
+            self.record()["cases"], [recorded(eval_case("intake-bug", score=0.9)), recorded(eval_case("setup"))]
+        )
 
     def test_a_result_without_cases_keeps_the_recorded_ones(self) -> None:
         self.record_result(eval_result(eval_case("intake-bug")))
         completed = self.record_result({"schemaVersion": 1})
         self.assertEqual(self.counts(completed), "cases: 0 replaced, 0 added, 1 kept")
-        self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
+        self.assertEqual(self.record()["cases"], [recorded(eval_case("intake-bug"))])
         self.record_path().unlink()
         self.record_result({"schemaVersion": 1})
         self.record_result(eval_result(eval_case("setup")))
-        self.assertEqual(self.record()["cases"], [eval_case("setup")])
+        self.assertEqual(self.record()["cases"], [recorded(eval_case("setup"))])
 
     def test_a_kept_case_is_held_to_the_contract_too(self) -> None:
         self.record_result(eval_result(eval_case("intake-bug")))
         edited = self.record()
-        edited["cases"][0]["note"] = LOCAL_PATH
-        self.record_path().write_text(json.dumps(edited), encoding="utf-8")
-        self.record_result(eval_result(eval_case("setup")))
-        self.assertEqual(self.record()["cases"], [eval_case("intake-bug"), eval_case("setup")])
+        kept = {"intake": "a" * 64}
+        for skills in (dict(kept, setup=LOCAL_PATH, improve=5), [LOCAL_PATH]):
+            with self.subTest(skills=skills):
+                edited["cases"][0].update(note=LOCAL_PATH, skills=skills)
+                self.record_path().write_text(json.dumps(edited), encoding="utf-8")
+                self.record_result(eval_result(eval_case("setup")))
+                self.assertEqual(self.record()["cases"], [
+                    recorded(eval_case("intake-bug"), **(kept if isinstance(skills, dict) else {})),
+                    recorded(eval_case("setup")),
+                ])
 
     def test_a_record_that_cannot_be_read_is_not_overwritten(self) -> None:
         self.record_result(eval_result(eval_case("intake-bug")))
@@ -569,6 +592,82 @@ class MergeTest(RunEvalsTestCase):
                     completed, 1, self.record_path().relative_to(self.repo).as_posix(), "--from-json"
                 )
                 self.assertEqual(self.record_path().read_text(encoding="utf-8"), damaged)
+
+
+class SkillsOfACaseTest(RunEvalsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_plugin(self.repo / "plugins" / "factory")
+
+    def add_plugin(self, folder: Path) -> None:
+        write(folder / ".claude-plugin" / "plugin.json", json.dumps({"name": folder.name}))
+        for skill in ("intake", "setup"):
+            write(folder / "skills" / skill / "SKILL.md", "---\nname: %s\n---\nOf %s.\n" % (skill, folder.name))
+        write(folder / "evals" / "intake-bug" / "prompt.md", "---\ntags: [setup]\n---\nprompt\n")
+        write(folder / "evals" / "intake-fast" / "prompt.md", "prompt\n")
+
+    def hashes(self, plugin: str = "factory") -> Dict[str, str]:
+        completed = subprocess.run(
+            [sys.executable, str(ROOT / AUDIT_FACTS), "--repo", str(self.repo), "--offline", "--claude-bin", os.devnull],
+            stdout=subprocess.PIPE, timeout=60, check=True,
+        )
+        skills = json.loads(completed.stdout)["skills"]
+        return {skill["name"]: skill["hash"] for skill in skills if skill["path"].startswith("plugins/%s/" % plugin)}
+
+    def recorded_skills(self) -> Dict[str, Dict[str, str]]:
+        return {case["name"]: case["skills"] for case in self.record()["cases"]}
+
+    def test_a_case_names_the_skills_it_covers_with_their_hashes(self) -> None:
+        hashes = self.hashes()
+        stranger = dict(eval_case("stranger"), skills={"intake": LOCAL_PATH})
+        for arguments in ([], ["--from-json", "result.json"]):
+            with self.subTest(arguments=arguments):
+                result = eval_result(eval_case("intake-bug"), eval_case("intake-fast"), stranger)
+                write(self.repo / "result.json", json.dumps(result))
+                completed = self.record_result(result, *arguments)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(self.recorded_skills(), {
+                    "intake-bug": hashes, "intake-fast": {"intake": hashes["intake"]}, "stranger": {},
+                })
+                self.record_path().unlink()
+
+    def test_a_skill_edited_during_the_run_keeps_the_hash_it_had_at_the_start(self) -> None:
+        before = self.hashes()
+        self.write_fake(
+            self.claude, result=eval_result(eval_case("intake-fast")),
+            behaviour="echo more >> plugins/factory/skills/intake/SKILL.md",
+        )
+        self.run_script(CLAUDE_BIN=str(self.claude))
+        self.assertNotEqual(self.hashes(), before)
+        self.assertEqual(self.recorded_skills(), {"intake-fast": {"intake": before["intake"]}})
+
+    def test_a_kept_case_keeps_the_hashes_it_was_measured_with(self) -> None:
+        first = self.hashes()
+        self.record_result(eval_result(eval_case("intake-bug")))
+        write(self.repo / "plugins" / "factory" / "skills" / "intake" / "SKILL.md", "Rewritten.\n")
+        self.record_result(eval_result(eval_case("intake-fast")))
+        self.assertEqual(self.recorded_skills(), {
+            "intake-bug": first, "intake-fast": {"intake": self.hashes()["intake"]},
+        })
+
+    def test_the_hashes_are_those_of_the_plugin_that_was_run(self) -> None:
+        self.add_plugin(self.repo / "plugins" / "other")
+        self.add_plugin(self.scratch / "elsewhere")
+        self.assertNotEqual(self.hashes("other"), self.hashes())
+        for plugin, hashes in (("plugins/other", self.hashes("other")), (str(self.scratch / "elsewhere"), {})):
+            with self.subTest(plugin=plugin):
+                self.record_result(eval_result(eval_case("intake-bug")), "--plugin", plugin)
+                self.assertEqual(self.recorded_skills(), {"intake-bug": hashes})
+
+    def test_no_case_is_run_when_the_hashes_cannot_be_had(self) -> None:
+        for broken in ("raise SystemExit(1)\n", "print('no JSON')\n"):
+            with self.subTest(broken=broken):
+                write(self.repo / AUDIT_FACTS, broken)
+                before = self.visible_to_git()
+                completed = self.record_result(eval_result(eval_case("intake-bug")))
+                self.assert_one_line_on_stderr(completed, 1, AUDIT_FACTS, "no case was run")
+                self.assertFalse(self.was_run(self.claude))
+                self.assertEqual(self.visible_to_git(), before)
 
 
 class ExitStatusTest(RunEvalsTestCase):
@@ -626,7 +725,7 @@ class FromJsonTest(RunEvalsTestCase):
                 completed = self.run_script("--from-json", self.given, **extra)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertEqual(self.counts(completed), "cases: %s, 0 kept" % counts)
-                self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
+                self.assertEqual(self.record()["cases"], [recorded(eval_case("intake-bug"))])
         self.assertFalse(self.was_run(self.claude))
 
     def test_a_result_that_cannot_be_recorded_is_one_line(self) -> None:

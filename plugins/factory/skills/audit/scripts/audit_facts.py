@@ -790,22 +790,26 @@ def front_matter_list(value: str) -> List[str]:
     return [strip_quotes(part) for part in parts if strip_quotes(part)]
 
 
-def eval_cases(plugin: Path) -> List[Tuple[str, List[str]]]:
+def eval_cases(plugin: Path) -> List[Dict[str, Any]]:
     evals = plugin / "evals"
     if not evals.is_dir():
         return []
-    cases: List[Tuple[str, List[str]]] = []
+    cases: List[Dict[str, Any]] = []
     for folder in sorted(p for p in evals.iterdir() if p.is_dir() and p.name != "results"):
         prompt = folder / "prompt.md"
         if not prompt.is_file():
             continue
         fields, _, _ = split_front_matter(read_text(prompt) or "")
-        cases.append((folder.name, front_matter_list(fields.get("tags", ""))))
+        cases.append({
+            "name": fields.get("name") or folder.name,
+            "folder": folder.name,
+            "tags": front_matter_list(fields.get("tags", "")),
+        })
     return cases
 
 
-def case_covers(case: str, tags: List[str], skill: str) -> bool:
-    return case == skill or case.startswith(skill + "-") or skill in tags
+def case_covers(case: Dict[str, Any], skill: str) -> bool:
+    return case["folder"] == skill or case["folder"].startswith(skill + "-") or skill in case["tags"]
 
 
 def field(data: Any, *keys: str) -> Any:
@@ -856,7 +860,7 @@ def eval_facts(repo: Path, records: List[Dict[str, Any]]) -> Dict[str, Any]:
         cases = eval_cases(folder)
         count += len(cases)
         for skill in records_of(records, folder):
-            names = [case for case, tags in cases if case_covers(case, tags, skill["name"])]
+            names = [case["name"] for case in cases if case_covers(case, skill["name"])]
             reasons = [why_unmeasured(skill, results.get(name)) for name in names]
             if not names:
                 without_case.append(skill["name"])

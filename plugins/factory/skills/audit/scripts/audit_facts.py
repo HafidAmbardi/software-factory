@@ -95,7 +95,7 @@ CONFIG_SCHEMA: Dict[str, Any] = {
         "min_age_days": int,
         "recheck_days": int,
     },
-    "sweep": {"writes": str, "max_items": int, "stale_days": int, "trusted_logins": list, "host": str},
+    "sweep": {"writes": str, "max_items": int, "stale_days": int, "trusted_logins": list},
 }
 DEFAULT_CADENCE = {"audit_days": 30, "improve_days": 14}
 

@@ -21,6 +21,7 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0012](0012-schedule-with-session-start-fallback.md) | Run maintenance on a schedule where one exists, with a session-start note as the fallback | accepted |
 | [0013](0013-data-safety-by-reach.md) | Protect data by what an agent can reach, not by what it is told | accepted |
 | [0014](0014-owner-requests-skip-the-loop.md) | An owner request skips the improvement loop, and the audit judges it afterwards | accepted |
+| [0015](0015-defect-fixes-write-no-experiment-record.md) | A defect fix writes no experiment record | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

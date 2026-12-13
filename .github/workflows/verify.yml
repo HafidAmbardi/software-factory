@@ -16,14 +16,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CLAUDE_CODE_VERSION: "2.1.345"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # npm ci checks each package against the hash in the lock file and runs no install script.
+      # The one script that puts the platform's binary in place is then run by name.
       - name: Install Claude Code
-        run: npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+        run: |
+          mkdir "$RUNNER_TEMP/claude-code"
+          cp .github/claude-code/package.json .github/claude-code/package-lock.json "$RUNNER_TEMP/claude-code/"
+          cd "$RUNNER_TEMP/claude-code"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/@anthropic-ai/claude-code/install.cjs
       - name: Verify
         env:
           CLAUDE_BIN: ${{ runner.temp }}/claude-code/node_modules/.bin/claude

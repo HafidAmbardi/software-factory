@@ -273,7 +273,7 @@ The module exposes pure functions that the tests call with canned data: `summari
 
 `scripts/verify [--quick | --manifests]`. With no option it runs `check_repo.py`, the unit tests and then the manifest step. `--quick` leaves the manifest step out. `--manifests` runs only that step: `claude plugin validate --strict` on the repository root and on every folder under `plugins/` that has a manifest.
 
-The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EXECPATH`, which Claude Code sets in the sessions it starts and which is not a documented interface; then `claude` on `PATH`. When `CLAUDE_BIN` is set, nothing else is tried. When no command is found the step fails with exit 1. It never skips, because a skipped check reads as a passed one. CI installs the version named by `CLAUDE_CODE_VERSION` in `.github/workflows/verify.yml`.
+The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EXECPATH`, which Claude Code sets in the sessions it starts and which is not a documented interface; then `claude` on `PATH`. When `CLAUDE_BIN` is set, nothing else is tried. A path that exists but cannot run counts as not found. When no command is found the step fails with exit 1. It never skips, because a skipped check reads as a passed one. CI installs the version pinned in `.github/claude-code/package-lock.json`. `npm ci` checks every package against the hash in that file and runs no install script, and the workflow then runs by name the one script of the Claude Code package that puts the binary in place. To move to a newer version, change the version in `.github/claude-code/package.json` and write the lock file again with `npm install --package-lock-only --ignore-scripts`.
 
 ### `scripts/check_repo.py` (factory repo)
 

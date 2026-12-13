@@ -14,7 +14,9 @@
     "CODING_STANDARDS.md",
     "toolbox.json",
     "plugins/**/hooks/**",
-    "plugins/**/skills/setup/templates/**"
+    "plugins/**/skills/**",
+    "plugins/**/evals/**",
+    "scripts/**"
   ],
   "protected_paths": [],
   "review": { "max_rounds": 2 },

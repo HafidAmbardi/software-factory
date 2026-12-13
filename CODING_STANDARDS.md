@@ -58,6 +58,6 @@ This list follows the comment rule in Lauren Tan's pstack. [Decision 0007](docs/
 ## Changes
 
 - One purpose per pull request.
-- A change in behaviour comes with a changelog entry and a version bump. Pull requests that land together as a stack share one bump, in the last of them. Until then their entries sit under `## Unreleased`.
-- A change to the setup also comes with an experiment record, unless it is an owner request. `AGENTS.md` has the rule.
+- A change in behaviour comes with a changelog entry and a version bump. Stacked pull requests that land together share one bump, in the last of them. Until then their entries sit under `## Unreleased`.
+- A change to the setup also comes with an experiment record, unless it is an owner request or a defect fix. `AGENTS.md` has the rule.
 - A new upstream tool needs a row in `toolbox.json` with the commit that was read and what was read.

@@ -46,11 +46,12 @@ or no means off; any other failure means off, with a note.
 
 plan never writes. It prints one object: host, repo, viewer, can_write,
 enabled, writes, generated_at, limits, counts, notes and items. Items are
-sorted by number, one on each line. An item has number, kind, author,
-author_class, age_days, labels, row, action, allowed, reason and flags; where
-they apply deferred, build_from, checks, failing_checks,
-review_comments_waiting and looks; and either title (trusted author) or
-text_chars. It has a body only when its author is trusted and its action is
+sorted by number, one on each line. An item has number, kind, author_class,
+age_days, labels, row, action, allowed, reason and flags; where they apply
+deferred, build_from, checks, review_comments_waiting and looks; and either
+author and title (trusted author) or text_chars. Names that other people choose
+stay out as well: labels holds only the labels the factory knows, and failed
+checks are counted. It has a body only when its author is trusted and its action is
 judge-readiness or queue, because no other step reads one. A key whose value
 is empty, null or false is left out of an item, except allowed. A 0 stays.
 
@@ -128,7 +129,6 @@ SCAN_LIMIT = 300
 LABEL_LIMIT = 50
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
-NAMED_CHECKS = 5
 NAMED_ITEMS = 20
 GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
@@ -588,7 +588,7 @@ class Tracker:
     def changed_paths(self, entry: Entry) -> List[str]:
         raise NotImplementedError
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
+    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
         raise NotImplementedError
 
     def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
@@ -647,7 +647,7 @@ class GitHub(Tracker):
             author=self.account(row.get("user"), row.get("author_association")),
             title=text_of(row.get("title")),
             body=text_of(row.get("body")),
-            labels=[name for name in names if isinstance(name, str)],
+            labels=known_labels(names),
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             is_open=row.get("state") == "open",
@@ -751,7 +751,7 @@ class GitHub(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("filename", "previous_filename") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
+    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
         path = "%s/commits/%s/check-runs" % (self.base, pull.head_sha)
         runs: List[Dict[str, Any]] = []
         for page in self.api.pages(path):
@@ -759,18 +759,14 @@ class GitHub(Tracker):
             if not isinstance(listed, list):
                 raise unexpected("GET %s" % path)
             runs.extend(run for run in listed if isinstance(run, dict))
-        failing = [
-            one_line(text_of(run.get("name"))) or "unnamed check"
-            for run in runs
-            if run.get("conclusion") in FAILING_CONCLUSIONS
-        ]
-        if failing:
-            return "failing", list(dict.fromkeys(failing))
+        failed = {text_of(run.get("name")) for run in runs if run.get("conclusion") in FAILING_CONCLUSIONS}
+        if failed:
+            return "failing", len(failed)
         if not runs:
-            return "none", []
+            return "none", 0
         if any(run.get("status") != "completed" for run in runs):
-            return "pending", []
-        return "passing", []
+            return "pending", 0
+        return "passing", 0
 
     def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
         path = "%s/commits/%s" % (self.base, pull.head_sha)
@@ -888,7 +884,7 @@ class GitLab(Tracker):
             author=self.account(row.get("author")),
             title=text_of(row.get("title")),
             body=text_of(row.get("description")),
-            labels=[name for name in labels if isinstance(name, str) and name.lower() in KNOWN_LABELS],
+            labels=known_labels(labels),
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             fork=kind == "pull_request" and not (is_count(source) and source == target),
@@ -923,12 +919,12 @@ class GitLab(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("new_path", "old_path") if row.get(key))
         return paths
 
-    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, List[str]]:
+    def checks(self, entry: Entry, pull: Pull) -> Tuple[str, int]:
         status = dig(self.detail(entry.number), "head_pipeline", "status")
         if not isinstance(status, str):
-            return "none", []
+            return "none", 0
         state = GITLAB_PIPELINE_STATES.get(status, "pending")
-        return state, ["pipeline"] if state == "failing" else []
+        return state, int(state == "failing")
 
     def review_comments_waiting(self, entry: Entry, pull: Pull) -> Optional[int]:
         return None
@@ -969,6 +965,10 @@ def write_marker(looks: int, seen: Optional[int]) -> str:
     return "%s v1 %s -->" % (MARKER_TEXT, json.dumps({"looks": looks, "last_comment": seen}, separators=(",", ":")))
 
 
+def known_labels(names: List[Any]) -> List[str]:
+    return [name for name in names if isinstance(name, str) and name.lower() in KNOWN_LABELS]
+
+
 def lowered_labels(entry: Entry) -> List[str]:
     return [name.lower() for name in entry.labels]
 
@@ -985,15 +985,6 @@ def idle_text(entry: Entry, author_class: str, settings: Settings, now: dt.datet
     if author_class == "trusted":
         return days_text(whole_days(entry.updated, now))
     return "more than %s" % counted(settings.stale_days, "day")
-
-
-def failing_text(names: List[str]) -> str:
-    text = "checks failing: %s" % ", ".join(names[:NAMED_CHECKS])
-    return text if len(names) <= NAMED_CHECKS else "%s and %d more" % (text, len(names) - NAMED_CHECKS)
-
-
-def check_facts(state: str, failing: List[str]) -> Dict[str, Any]:
-    return {"checks": state, "failing_checks": failing} if state == "failing" else {"checks": state}
 
 
 def decide_issue(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
@@ -1019,13 +1010,13 @@ def decide_checked_pull(
     tracker: Tracker, entry: Entry, pull: Pull, author_class: str, flags: List[str], now: dt.datetime
 ) -> Decision:
     row = "pr-bot" if author_class == "bot" else "pr-owner"
-    state, failing = tracker.checks(entry, pull)
+    state, failed = tracker.checks(entry, pull)
     reasons: List[str] = []
-    if state == "failing":
-        reasons.append(failing_text(failing))
+    if failed:
+        reasons.append("%s failed" % counted(failed, "check"))
     if is_stale(entry, now, tracker.settings):
         reasons.append("no update for %s" % idle_text(entry, author_class, tracker.settings, now))
-    return Decision(row, "report" if reasons else "none", "; ".join(reasons), flags, check_facts(state, failing))
+    return Decision(row, "report" if reasons else "none", "; ".join(reasons), flags, {"checks": state})
 
 
 def decide_agent_pull(tracker: Tracker, entry: Entry, pull: Pull, flags: List[str], now: dt.datetime) -> Decision:
@@ -1034,10 +1025,10 @@ def decide_agent_pull(tracker: Tracker, entry: Entry, pull: Pull, flags: List[st
         return Decision(row, "none", "handed to the owner", flags)
     if pull.conflict:
         return Decision(row, "report", "merge conflict", flags)
-    state, failing = tracker.checks(entry, pull)
-    facts = check_facts(state, failing)
-    if state == "failing":
-        return Decision(row, "report", failing_text(failing), flags, facts)
+    state, failed = tracker.checks(entry, pull)
+    facts: Dict[str, Any] = {"checks": state}
+    if failed:
+        return Decision(row, "report", "%s failed" % counted(failed, "check"), flags, facts)
     waiting = tracker.review_comments_waiting(entry, pull)
     if waiting is not None:
         facts["review_comments_waiting"] = waiting
@@ -1093,7 +1084,7 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
     item: Dict[str, Any] = {
         "number": entry.number,
         "kind": entry.kind,
-        "author": entry.author.login,
+        "author": entry.author.login if author_class == "trusted" else "",
         "author_class": author_class,
         "age_days": whole_days(entry.created, now),
         "labels": entry.labels,

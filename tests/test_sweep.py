@@ -1167,9 +1167,7 @@ class PullRowsTest(unittest.TestCase):
         world.checks(world.pull(8, author="dependabot[bot]", association="NONE", kind="Bot"),
                      check("build", "failure"), check("lint"))
         item = world.item(8)
-        self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-bot", "report", "failing"))
-        self.assertEqual(item["failing_checks"], ["build"])
-        self.assertIn("build", item["reason"])
+        self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-bot", "report", "1 check failed"))
         self.assertNotIn("GET repos/octo/widgets/pulls/8/files", world.requested())
 
     def test_stale_bot_pull_request_is_reported(self) -> None:
@@ -1244,22 +1242,15 @@ class PullRowsTest(unittest.TestCase):
         self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-agent", "report", "merge conflict"))
         self.assertEqual([call for call in world.requested() if "/commits/" in call], [])
 
-    def test_agent_pull_request_with_failing_checks_names_up_to_five(self) -> None:
+    def test_failed_checks_are_counted_by_name(self) -> None:
         world = GitHubWorld(self)
         world.checks(
             world.pull(9, labels=["agent"]),
-            check("unit"),
-            *[check("fail-%d" % index, "failure") for index in range(1, 6)],
-            check("slow", "timed_out"),
+            check("unit"), check("build", "failure"), check("build", "failure"), check("slow", "timed_out"),
             check("boot", "startup_failure"),
         )
         item = world.item(9)
-        self.assertEqual((item["row"], item["action"], item["checks"]), ("pr-agent", "report", "failing"))
-        self.assertEqual(item["failing_checks"], ["fail-1", "fail-2", "fail-3", "fail-4", "fail-5", "slow", "boot"])
-        for name in ("fail-1", "fail-2", "fail-3", "fail-4", "fail-5"):
-            self.assertIn(name, item["reason"])
-        for name in ("slow", "boot", "unit"):
-            self.assertNotIn(name, item["reason"])
+        self.assertEqual((item["row"], item["action"], item["reason"]), ("pr-agent", "report", "3 checks failed"))
         self.assertNotIn("GET repos/octo/widgets/pulls/9/comments", world.requested())
 
     def test_agent_pull_request_with_review_comments_since_the_push_is_reported(self) -> None:
@@ -1486,7 +1477,7 @@ class PullRowsTest(unittest.TestCase):
         plan = world.plan()
         self.assertEqual([(item["row"], item["action"]) for item in plan["items"]],
                          [("pr-owner", "report"), ("pr-owner", "report"), ("pr-owner", "none")])
-        self.assertIn("build", item_of(plan, 9)["reason"])
+        self.assertEqual(item_of(plan, 9)["reason"], "1 check failed")
         self.assertIn("20 days", item_of(plan, 10)["reason"])
         self.assertEqual([item.get("flags") for item in plan["items"]], [None, None, ["draft"]])
         self.assertIn("title", item_of(plan, 9))
@@ -1517,8 +1508,7 @@ class PullRowsTest(unittest.TestCase):
             {"total_count": 2, "check_runs": [check("build")]},
             {"total_count": 2, "check_runs": [check("deploy", "failure")]},
         ])
-        item = world.item(9)
-        self.assertEqual((item["checks"], item["failing_checks"]), ("failing", ["deploy"]))
+        self.assertEqual(world.item(9)["reason"], "1 check failed")
 
 
 class SecurityTest(unittest.TestCase):
@@ -1825,16 +1815,16 @@ class PlanOutputTest(unittest.TestCase):
 
     def test_item_holds_what_is_known_and_nothing_empty_but_allowed(self) -> None:
         world = GitHubWorld(self)
-        world.issue(1, title="Add dark mode", body="Use the system setting.", labels=["bug"], age=3.5, idle=2)
+        world.issue(1, title="Add dark mode", body="Use the system setting.", labels=["bug", "agent"], age=3.5, idle=2)
         world.issue(2, author="carol", association="NONE", title="Hello", body="World!", age=0.5)
         world.checks(world.pull(3, draft=True, title="Add the footer"), check("build"))
         world.issue(4, body=None, title="No text")["user"] = None
         self.assertEqual(world.plan()["items"], [
-            {"number": 1, "kind": "issue", "author": "owner", "author_class": "trusted", "age_days": 3, "labels": ["bug"],
+            {"number": 1, "kind": "issue", "author": "owner", "author_class": "trusted", "age_days": 3, "labels": ["agent"],
              "row": "issue-new-trusted", "action": "judge-readiness", "allowed": False,
              "reason": "new issue from a person with write access",
              "title": "Add dark mode", "body": "Use the system setting."},
-            {"number": 2, "kind": "issue", "author": "carol", "author_class": "untrusted", "age_days": 0,
+            {"number": 2, "kind": "issue", "author_class": "untrusted", "age_days": 0,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access", "text_chars": 11},
             {"number": 3, "kind": "pull_request", "author": "owner", "author_class": "trusted", "age_days": 1,
@@ -1975,7 +1965,7 @@ class PlanOutputTest(unittest.TestCase):
             "- 2 issues, untrusted: the reporter replied: #1, #2",
             "- 2 issues, bot: the reporter replied: #3, #4",
             "- 2 issues, untrusted: more than one state label: needs-info, needs-triage: #5, #6",
-            "- 2 pull requests, bot: checks failing: build: #7, #8",
+            "- 2 pull requests, bot: 1 check failed: #7, #8",
         ])
 
     def test_stale_items_without_a_title_share_a_line(self) -> None:

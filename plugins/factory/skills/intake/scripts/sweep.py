@@ -207,6 +207,10 @@ class SweepError(Exception):
     pass
 
 
+class Unread(SweepError):
+    pass
+
+
 class Refused(Exception):
     pass
 
@@ -587,7 +591,10 @@ class Tracker:
         if not account.lookup:
             return "untrusted"
         if login not in self.access:
-            self.access[login] = self.has_write_access(account)
+            try:
+                self.access[login] = self.has_write_access(account)
+            except ApiFailure as failure:
+                raise Unread("the write access of an account could not be read") from failure
         return "trusted" if self.access[login] else "untrusted"
 
     def can_write(self) -> bool:
@@ -652,10 +659,16 @@ class GitHub(Tracker):
         return Account(name, dig(user, "type") == "Bot" or name != login, lookup or association in LOOKUP_ASSOCIATIONS)
 
     def has_write_access(self, account: Account) -> bool:
+        viewer = self.is_viewer(account)
+        # GitHub says who can write only to an account that can push, and answers 403 to any other.
+        if not viewer and not self.can_write():
+            return False
         try:
             answer = self.api.get("%s/collaborators/%s/permission" % (self.base, quote(account.login, safe="")))
-        except ApiFailure:
-            return False
+        except ApiFailure as failure:
+            if failure.status == 404 or (viewer and failure.status == 403):
+                return False
+            raise
         return dig(answer, "permission") in WRITE_PERMISSIONS
 
     def switch(self) -> Tuple[bool, Optional[str]]:
@@ -883,8 +896,10 @@ class GitLab(Tracker):
             return False
         try:
             member = self.api.get("%s/members/all/%d" % (self.base, account.user_id))
-        except ApiFailure:
-            return False
+        except ApiFailure as failure:
+            if failure.status == 404:
+                return False
+            raise
         if not is_count(dig(member, "access_level")) or member["access_level"] < GITLAB_WRITE_LEVEL:
             return False
         if account.bot is False or dig(member, "bot") is False:
@@ -1029,16 +1044,19 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
     return Decision(row, action if reasons else "none", "; ".join(reasons))
 
 
+def row_of(entry: Entry, name: str) -> str:
+    return "%s-%s" % ("issue" if entry.kind == "issue" else "pr", name)
+
+
 def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) -> Decision:
-    rows = "issue-%s" if entry.kind == "issue" else "pr-%s"
     labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
     label = labels[0] if labels else ""
     if len(labels) > 1:
-        return Decision(rows % "conflict", "report", "more than one state label: %s" % ", ".join(labels))
+        return Decision(row_of(entry, "conflict"), "report", "more than one state label: %s" % ", ".join(labels))
     if label == "wontfix":
-        return Decision(rows % "parked", "none", "labelled wontfix, which the sweep never changes")
+        return Decision(row_of(entry, "parked"), "none", "labelled wontfix, which the sweep never changes")
     if label in OWNER_LABELS:
-        return Decision(rows % "parked", "report", "labelled %s" % label)
+        return Decision(row_of(entry, "parked"), "report", "labelled %s" % label)
     if entry.kind == "pull_request":
         return decide_pull(tracker, entry, author_class, label, now)
     if label == "ready-for-agent":
@@ -1052,8 +1070,13 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) 
 
 
 def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, Any]:
-    author_class = tracker.classify(entry.author)
-    decision = decide(tracker, entry, author_class, now)
+    author_class = "unknown"
+    try:
+        author_class = tracker.classify(entry.author)
+        decision = decide(tracker, entry, author_class, now)
+    except SweepError as problem:
+        reason = str(problem) if isinstance(problem, Unread) else "the details could not be read"
+        decision = Decision(row_of(entry, "unread"), "report", reason)
     item: Dict[str, Any] = {
         "number": entry.number,
         "kind": entry.kind,
@@ -1067,7 +1090,7 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
         "reason": decision.reason,
         **decision.extras,
     }
-    if author_class == "trusted":
+    if author_class == "trusted" and not decision.row.endswith("-unread"):
         item["title"] = entry.title
         if decision.action in BODY_ACTIONS:
             item["body"] = entry.body
@@ -1220,9 +1243,10 @@ def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> E
         raise Refused("the item is closed")
     if has_label(entry, "wontfix"):
         raise Refused("the item is labelled wontfix, which the sweep never changes")
-    planned = build_item(tracker, entry, now)["action"]
-    if planned != action:
-        raise Refused("the plan says %s, not %s" % (planned, action))
+    planned = build_item(tracker, entry, now)
+    if planned["action"] != action:
+        why = " (%s)" % planned["reason"] if "reason" in planned else ""
+        raise Refused("the plan says %s, not %s%s" % (planned["action"], action, why))
     return entry
 
 

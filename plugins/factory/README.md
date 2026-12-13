@@ -4,6 +4,14 @@ A Claude Code plugin that turns a request into a checked, reviewed pull request,
 
 It decides how much process a change needs and keeps a few safety nets in place. To clarify requests, build test-first and debug, it calls upstream skills, which it names and does not copy.
 
+## Install
+
+```text
+/plugin install factory --marketplace HafidAmbardi/software-factory
+```
+
+Then type `/factory:setup` in the repository you want to make ready.
+
 ## Commands
 
 Ask for a change in plain words, and intake starts by itself. It picks a lane (fast, bug, full or queue) and says which before any work.

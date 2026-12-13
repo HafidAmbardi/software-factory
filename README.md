@@ -39,13 +39,12 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. This repository is private, so the first command needs an account with access.
 
 1. **Install.** In a terminal:
 
    ```bash
-   claude plugin marketplace add HafidAmbardi/software-factory
-   claude plugin install factory@software-factory
+   claude plugin install factory --marketplace HafidAmbardi/software-factory
    claude plugin install mattpocock-skills@claude-plugins-official
    ```
 

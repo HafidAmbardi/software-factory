@@ -69,7 +69,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
 | `hooks.max_stop_blocks` | How many times in a row the Stop hook may keep the agent working before it lets it stop and tells you. 0 means it only tells you. |
-| `hooks.guard_bash` | Whether the destructive-command guard is on. |
+| `hooks.guard_bash` | Whether the command guard is on: destructive commands, pushes to the default branch, merges. |
 | `guard.allow` | Regular expressions. A shell command that matches one skips the guard. |
 | `cadence.audit_days`, `cadence.improve_days` | How old the newest audit or experiment record may get before the session-start note mentions it. |
 | `budget.*` | What the audit accepts as always-loaded text: characters at session start, characters of one skill description, skills one plugin offers to the model (decision 0016). The settings template leaves the block out, so the values above apply. |
@@ -169,16 +169,17 @@ Keeps the agent from stopping while the quick verify command fails. It acts only
 
 ### `guard_bash.py` (PreToolUse, matcher `Bash`)
 
-A seatbelt against destructive shell commands. It is not the control that protects production; keeping production write credentials out of reach is (see the database playbook).
+A seatbelt against destructive shell commands, and against a session that pushes to the default branch or merges a pull request on its own. It is not the control that protects production or the default branch; keeping production write credentials out of reach is (see the database playbook), and so is a ruleset on the server (see the GitHub playbook).
 
-- Input fields used: `tool_name`, `tool_input.command`.
+- Input fields used: `tool_name`, `tool_input.command`, `cwd`.
 - Exits 0 with no output when `hooks.guard_bash` is false, when the tool is not `Bash`, or when the command matches any regular expression in `guard.allow`. An invalid expression in `guard.allow` is skipped.
 - Deny list (the command never runs): `terraform destroy`, `terraform apply` with `-destroy`, `tofu destroy`, `pulumi destroy`; recursive forced `rm` of `/`, `/*`, `~`, `~/*`, `$HOME` or `.git`; SQL `DROP DATABASE`; `gh repo delete`; a force push (`--force`, `-f`, `--force-with-lease`) that names `main` or `master`; `aws rds delete-db-instance` and `delete-db-cluster`; `gcloud sql instances delete`; `supabase db reset --linked`; `railway` volume, environment or service delete; `fly` or `flyctl` apps or volumes destroy; `kubectl delete namespace` (or `ns`).
 - Ask list (a person must confirm): SQL `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE`; `git reset --hard`; `git clean` with `-f`; any other force push; `git branch -D`; `prisma migrate reset`; `alembic downgrade base`; `rails db:drop` and `db:reset`; `dropdb`.
+- Also on the ask list, since experiment 0002: a merge on GitHub (`gh pr merge`, or `gh api` with a path that ends in `pulls/<number>/merge`), and a `git push` that reaches the default branch. The default branch is `main`, `master` or the branch that `origin/HEAD` points to. A push reaches it when a refspec names it as the destination, when it carries `--all`, `--branches` or `--mirror`, or when it names no branch (or `HEAD`) while the checkout at `cwd` is on the default branch. A push with `--dry-run` passes, and so does a push of tags alone. These two rules match only where a shell command can start, so a mention inside quotes passes. To let a session turn on auto-merge from trust level 1 on, the owner adds a pattern for that command to `guard.allow`.
 - Aliases and option orders of the listed commands match too: `fly ... delete`, `rake db:drop`, `git -C dir reset --hard`, `kubectl --context x delete ns`. A flag counts only inside the same shell segment as its command, so nothing after `;`, `&`, `|` or a newline is attached to it.
 - SQL keywords match case-insensitively. `TRUNCATE` matches only when an identifier follows, so the shell command `truncate -s 0 file` passes.
 - Matching runs over the whole command string, so a statement inside `psql -c "..."` is caught. The price is a false positive on a command that only mentions a pattern: `grep "DROP TABLE" docs/` asks, and `echo terraform destroy` is denied. `guard.allow` is the way out.
-- Known misses: a force push written as a `+main` refspec, and unusual spellings of the `rm` flags.
+- Known misses: unusual spellings of the `rm` flags; a push or a merge made by a script, a git alias or a tool other than the shell; a push configured to reach the default branch from a branch with another name. A force push written as a `+main` refspec asks, where one written with a flag is denied. A line inside a here-document that begins with one of the two commands asks, although nothing runs it.
 - The reason given to the agent names what matched and says that a person can run the command themselves. It does not mention `guard.allow`: the way around the guard is the owner's to use, not the agent's.
 - On a match prints, and exits 0:
 

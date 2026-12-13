@@ -8,15 +8,15 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Open
 
-- 2026-12-14 | github setup | GitHub refused the branch ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one; nothing on the server stops a direct push to main | docs/factory/setup-report.md
 - 2026-12-14 | review | the first draft of the owner-request rule contradicted `CODING_STANDARDS.md`, used a word on the glossary's avoid list and clashed with decision 0008; reviewers found all three, no check compares a new rule with the standing ones | pull request #1
 - 2026-12-14 | review | the second review round of the owner-request rule found five more places where standing text disagreed with it (who merges, a step described as existing, the pause, decision 0001, the endings of a handled finding); the round limit was reached, so the fixes went in without a third round | pull request #1
-- 2026-12-14 | guard | nothing stops a session from pushing to the default branch or merging its own pull request: the bash guard denies only force pushes, and the server has no ruleset; a reviewer of pull request #2 found it | plugins/factory/hooks/guard_bash.py
 - 2026-12-14 | risk paths | the reference, the rules of the loop and the decision records are not risk paths, so above trust level 0 a change to them could merge without the owner; a reviewer of pull request #2 noted it | .factory/config.json
 - 2026-12-14 | review | the second review round of pull request #2 found five more gaps (a bare command name that cannot run, two sentences that still stated the old rule, a promise nothing tracked, a wrong count in the setup report, tests missing from the risk paths); the round limit was reached, so the fixes went in without a third round | pull request #2
 
 ## Handled
 
+- 2026-12-14 | github setup | GitHub refused the branch ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one; nothing on the server stops a direct push to main | docs/factory/setup-report.md -> experiment 0002
+- 2026-12-14 | guard | nothing stops a session from pushing to the default branch or merging its own pull request: the bash guard denies only force pushes, and the server has no ruleset; a reviewer of pull request #2 found it | plugins/factory/hooks/guard_bash.py -> experiment 0002
 - 2026-12-14 | metrics | the metrics script never read a pull request: GitHub refuses a list that asks for the commits of 50 or more at once, and the only sign was a note beside a null block, so no drift alarm could fire; found by taking a snapshot for an improvement cycle, the tests' stand-in for `gh` did not know the limit | plugins/factory/skills/improve/scripts/collect_metrics.py -> pull request #3
 - 2026-12-14 | improvement loop | a paused loop stops in step 1 of the improve skill unless a drift alarm fires, so it would never read a new finding or an audit verdict, although rule 9 says a new finding lifts the pause; two reviewers of pull request #1 found it, no check covers it | plugins/factory/skills/improve/SKILL.md step 1 -> pull request #3
 - 2026-12-14 | audit | eval results are not tracked, so the audit cannot tell a measured skill from an unmeasured one and has nothing to judge a new skill by; three reviewers of pull request #1 found it | plugins/factory/skills/audit/SKILL.md step 4 -> pull request #3

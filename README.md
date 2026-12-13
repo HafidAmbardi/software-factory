@@ -128,7 +128,7 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 On 14 December 2026:
 
 - **Checked.** Unit tests for the hooks and scripts, the repository checks and Claude Code's plugin validator run on every pull request. ([workflow](.github/workflows/verify.yml))
-- **Measured.** The guard asks about 16 of 16 command shapes that push to the default branch or merge, up from none. A replay of 2,816 real commands raised no wrong question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
+- **Measured.** The guard asks about 16 of 16 command shapes that push to the default branch or merge, up from none. A replay of 1,890 real tool calls raised no wrong question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
 - **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
 
 ## Documentation

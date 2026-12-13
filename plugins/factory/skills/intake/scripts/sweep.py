@@ -177,6 +177,9 @@ MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
 BRIEF_HEADING = "## Agent Brief"
 # GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
 COPIED_POST = "originally posted by"
+BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)
+CLOSING_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 MENTION = re.compile(r"@[A-Za-z0-9_]")
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
@@ -199,7 +202,11 @@ ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
     %s
   } }
 }"""
-ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, WHO, "%s %s" % (SAID, EDITS), EDITS)
+ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, WHO, "%s %s" % (SAID, EDITS), """%s
+    closing: closedByPullRequestsReferences(first: 100) {
+      nodes { number state isCrossRepository repository { nameWithOwner } authorAssociation author %s }
+    }
+""" % (EDITS, WHO))
 PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, WHO, SAID, """
     isCrossRepository isDraft mergeStateStatus
     baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
@@ -262,6 +269,7 @@ class Entry:
     is_open: bool = True
     fork: bool = False
     draft: bool = False
+    blocked_by: int = 0
     vouched: bool = False
 
 
@@ -663,8 +671,11 @@ class GitHub(Tracker):
     def __init__(self, host: str, repo: str) -> None:
         super().__init__(host, repo)
         self.base = "repos/%s" % repo
+        self.listed: List[Entry] = []
         self.threads: Dict[int, List[Comment]] = {}
         self.pauses_left = MERGE_PAUSES
+        own = re.escape(repo)
+        self.reference = r"(?:(?<![\w/.-])(?:%s)?#|https://%s/%s/issues/)(\d+)\b" % (own, re.escape(host), own)
 
     def config_file(self) -> Any:
         return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
@@ -703,6 +714,7 @@ class GitHub(Tracker):
             return None
         labels = row.get("labels") if isinstance(row.get("labels"), list) else []
         names = [label if isinstance(label, str) else dig(label, "name") for label in labels]
+        blocked_by = dig(row, "issue_dependencies_summary", "blocked_by")
         return Entry(
             number=row["number"],
             kind="pull_request" if "pull_request" in row else "issue",
@@ -713,11 +725,13 @@ class GitHub(Tracker):
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             is_open=row.get("state") == "open",
+            blocked_by=blocked_by if is_count(blocked_by) else 0,
         )
 
     def entries(self) -> List[Entry]:
         rows = self.api.rows("%s/issues?state=open&per_page=100&sort=created&direction=asc" % self.base)
-        return [entry for entry in map(self.entry_of, rows) if entry is not None]
+        self.listed = [entry for entry in map(self.entry_of, rows) if entry is not None]
+        return self.listed
 
     def entry(self, number: int) -> Entry:
         path = "%s/issues/%d" % (self.base, number)
@@ -803,11 +817,38 @@ class GitHub(Tracker):
         decision.extras = {"body": entry.body, **(self.answers(question, replies) if question and replies else {})}
         return decision
 
+    def is_ours(self, row: Any) -> bool:
+        return text_of(dig(row, "repository", "nameWithOwner")).lower() == self.repo.lower()
+
+    def closing_pull(self, entry: Entry, item: Dict[str, Any]) -> Optional[int]:
+        linked = [
+            row["number"] for row in nodes(item, "closing")
+            if is_count(row.get("number")) and row.get("state") == "OPEN" and self.is_ours(row)
+            and (row.get("isCrossRepository") is False or self.is_trusted(self.writer(row)))
+        ]
+        # GitHub links a pull request to an issue only when the base is the default branch, so a stacked one is read here.
+        closed = re.compile(CLOSING_WORD + self.reference, re.I)
+        named = [
+            other.number for other in self.listed
+            if other.kind == "pull_request" and self.is_trusted(other.author)
+            and str(entry.number) in closed.findall(HTML_COMMENT.sub("", other.body))
+        ]
+        return min(linked + named, default=None)
+
+    def open_blockers(self, text: str) -> int:
+        named = {number for match in BLOCKED_BY.finditer(text) for number in re.findall(self.reference, match.group(0), re.I)}
+        return sum(1 for other in self.listed if str(other.number) in named)
+
     def ready_issue(self, entry: Entry) -> Decision:
         row = "issue-ready"
-        labelings = label_events(self.thread(entry), "ready-for-agent")
-        if not self.set_by_trusted(labelings):
+        if entry.blocked_by:
+            return Decision(row, "none", "blocked by %s" % counted(entry.blocked_by, "open issue"))
+        item = self.thread(entry)
+        if not self.set_by_trusted(label_events(item, "ready-for-agent")):
             return Decision(row, "report", "the label was applied by an account without write access")
+        pull = self.closing_pull(entry, item)
+        if pull is not None:
+            return Decision(row, "none", "pull request #%d closes it" % pull)
         briefs = [
             comment for comment in self.threads[entry.number]
             if not comment.marked and has_brief(comment.body) and self.is_vouched(comment)
@@ -817,6 +858,9 @@ class GitHub(Tracker):
             reason = "no agent brief from a person with write access"
             return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if by_trusted else reason)
         extras = {"brief": briefs[-1].body} if briefs else {"body": entry.body}
+        blockers = self.open_blockers(briefs[-1].body if briefs else entry.body)
+        if blockers:
+            return Decision(row, "none", "blocked by %s" % counted(blockers, "open issue"))
         build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
         question, replies = self.conversation(entry)
         if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):
@@ -864,8 +908,7 @@ class GitHub(Tracker):
         )
         stacked_on = [
             row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
-            if is_count(row.get("number")) and row["number"] != entry.number
-            and text_of(dig(row, "repository", "nameWithOwner")).lower() == self.repo.lower()
+            if is_count(row.get("number")) and row["number"] != entry.number and self.is_ours(row)
         ]
         pull.merges_after = min(stacked_on, default=None)
         return pull

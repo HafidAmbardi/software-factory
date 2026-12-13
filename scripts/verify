@@ -8,11 +8,19 @@ quick() {
   python3 -m unittest discover -s tests
 }
 
+runnable() {
+  case "$1" in
+    # dash accepts any path that exists here, a directory or a file that cannot be executed included.
+    */*) [ -x "$1" ] && [ ! -d "$1" ] ;;
+    *) command -v "$1" >/dev/null 2>&1 ;;
+  esac
+}
+
 claude_command() {
   if [ -n "${CLAUDE_BIN:-}" ]; then
     printf '%s\n' "$CLAUDE_BIN"
   # Claude Code sets CLAUDE_CODE_EXECPATH in the sessions it starts. The desktop app puts no claude command on PATH.
-  elif [ -n "${CLAUDE_CODE_EXECPATH:-}" ] && command -v "$CLAUDE_CODE_EXECPATH" >/dev/null 2>&1; then
+  elif [ -n "${CLAUDE_CODE_EXECPATH:-}" ] && runnable "$CLAUDE_CODE_EXECPATH"; then
     printf '%s\n' "$CLAUDE_CODE_EXECPATH"
   else
     printf 'claude\n'
@@ -21,8 +29,8 @@ claude_command() {
 
 validate_manifests() {
   claude_bin="$(claude_command)"
-  if ! command -v "$claude_bin" >/dev/null 2>&1; then
-    echo "scripts/verify: the plugin manifests were not validated, because \"$claude_bin\" is not a command. Set CLAUDE_BIN to the path of Claude Code." >&2
+  if ! runnable "$claude_bin"; then
+    echo "scripts/verify: the plugin manifests were not validated, because \"$claude_bin\" is not a command that can run. Set CLAUDE_BIN to the path of Claude Code." >&2
     return 1
   fi
   "$claude_bin" plugin validate . --strict

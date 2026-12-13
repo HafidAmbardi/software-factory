@@ -1,0 +1,560 @@
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import pty
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any, Dict, List
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_evals.py"
+LOCAL_PATH = "/Users/someone/private/notes.txt"
+WITHHELD = "withheld: it named a local path"
+FAKE_CLAUDE = r"""#!/bin/sh
+printf '%s\n' "$@" > "$0.args"
+pwd > "$0.cwd"
+for word; do
+  [ "$previous" = --json ] && result_file="$word"
+  previous="$word"
+done
+BEHAVIOUR
+[ -f "$0.result" ] && /bin/cat "$0.result" > "$result_file"
+ENDING
+"""
+
+
+def eval_case(name: str, score: float = 1.0, delta: float = 0.5) -> Dict[str, Any]:
+    return {"name": name, "aggregates": {"score": score, "delta": delta}}
+
+
+def eval_result(*cases: Dict[str, Any], **fields: Any) -> Dict[str, Any]:
+    result: Dict[str, Any] = {
+        "schemaVersion": 1,
+        "claudeVersion": "2.1.346",
+        "partial": False,
+        "partialReason": None,
+        "costUsd": 0.42,
+        "aggregates": {"overallScore": 0.9, "casesPassed": 2, "casesTotal": 3, "meanDelta": 0.25},
+        "cases": list(cases),
+    }
+    result.update(fields)
+    return result
+
+
+class RunEvalsTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.scratch = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        self.path_folder = self.scratch / "bin"
+        self.path_folder.mkdir()
+        self.claude = self.scratch / "claude-a"
+        self.repo = self.scratch / "repo"
+        self.script = self.repo / "scripts" / "run_evals.py"
+        self.script.parent.mkdir(parents=True)
+        shutil.copy(str(SCRIPT), str(self.script))
+
+    def write_fake(self, path: Path, result: Any = None, behaviour: str = ":", ending: str = "exit 0") -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if result is not None:
+            text = result if isinstance(result, str) else json.dumps(result)
+            Path(str(path) + ".result").write_text(text, encoding="utf-8")
+        path.write_text(FAKE_CLAUDE.replace("BEHAVIOUR", behaviour).replace("ENDING", ending), encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def environment(self, **extra: str) -> Dict[str, str]:
+        return {"PATH": str(self.path_folder), **extra}
+
+    def command(self, *args: str) -> List[str]:
+        return [sys.executable, str(self.script), *args]
+
+    def run_script(self, *args: str, **extra: str) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(
+            self.command(*args),
+            cwd=str(self.scratch),
+            env=self.environment(**extra),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=60,
+        )
+
+    def record_result(self, result: Any, *args: str, ending: str = "exit 0") -> "subprocess.CompletedProcess[str]":
+        self.write_fake(self.claude, result=result, ending=ending)
+        return self.run_script(*args, CLAUDE_BIN=str(self.claude))
+
+    def noted(self, fake: Path, what: str) -> str:
+        return Path("%s.%s" % (fake, what)).read_text(encoding="utf-8")
+
+    def was_run(self, fake: Path) -> bool:
+        return Path("%s.args" % fake).exists()
+
+    def record_path(self) -> Path:
+        records = list((self.repo / "docs" / "factory" / "evals").glob("*"))
+        self.assertEqual(len(records), 1, records)
+        return records[0]
+
+    def record(self) -> Dict[str, Any]:
+        return json.loads(self.record_path().read_text(encoding="utf-8"))
+
+    def contents(self) -> Dict[str, str]:
+        return {
+            path.relative_to(self.repo).as_posix(): path.read_text(encoding="utf-8") if path.is_file() else ""
+            for path in self.repo.rglob("*")
+        }
+
+    def assert_one_line_on_stderr(self, completed: "subprocess.CompletedProcess[str]", status: int, *words: str) -> None:
+        self.assertEqual(completed.returncode, status, completed.stderr)
+        self.assertEqual(completed.stdout, "")
+        self.assertEqual(len(completed.stderr.splitlines()), 1, completed.stderr)
+        for word in words:
+            self.assertIn(word, completed.stderr)
+
+
+class CommandTest(RunEvalsTestCase):
+    def test_passes_exactly_these_arguments_by_default(self) -> None:
+        completed = self.record_result(eval_result(eval_case("intake-bug")))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        arguments = self.noted(self.claude, "args").splitlines()
+        result_file = arguments[5]
+        self.assertEqual(
+            arguments,
+            ["plugin", "eval", "plugins/factory", "--no-publish", "--json", result_file, "--max-cost-usd", "5"],
+        )
+        self.assertTrue(result_file.endswith(".json"), result_file)
+        self.assertTrue(os.path.isabs(result_file))
+        self.assertNotIn(self.repo, Path(result_file).parents)
+        self.assertFalse(os.path.exists(os.path.dirname(result_file)))
+
+    def test_passes_the_optional_flags_when_given(self) -> None:
+        completed = self.record_result(
+            eval_result(eval_case("intake-bug")),
+            "--runs", "1", "--case", "intake-*", "--max-cost-usd", "0.50", "--plugin", "plugins/other",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        arguments = self.noted(self.claude, "args").splitlines()
+        self.assertEqual(
+            arguments,
+            ["plugin", "eval", "plugins/other", "--no-publish", "--json", arguments[5],
+             "--max-cost-usd", "0.50", "--case", "intake-*", "--runs", "1"],
+        )
+
+    def test_runs_in_the_repository_root_from_any_folder(self) -> None:
+        self.record_result(eval_result())
+        self.assertEqual(self.noted(self.claude, "cwd").strip(), str(self.repo))
+
+    def test_usage_errors_run_nothing(self) -> None:
+        self.write_fake(self.claude, result=eval_result())
+        before = self.contents()
+        for arguments in (
+            ["--trust-plugin"],
+            ["--plugin=--trust-plugin"],
+            ["--case=--trust-plugin"],
+            ["--runs", "0"],
+            ["--runs", "two"],
+            ["--max-cost-usd", "0"],
+            ["--max-cost-usd", "nan"],
+            ["--max-cost-usd=-1"],
+            ["stray"],
+        ):
+            with self.subTest(arguments=arguments):
+                completed = self.run_script(*arguments, CLAUDE_BIN=str(self.claude))
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertIn("usage:", completed.stderr)
+        self.assertFalse(self.was_run(self.claude))
+        self.assertEqual(self.contents(), before)
+
+    def test_the_person_sees_the_question_and_answers_it(self) -> None:
+        self.write_fake(
+            self.claude,
+            result=eval_result(eval_case("intake-bug")),
+            behaviour='[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo "Trust this?" && read answer && echo "$answer" > "$0.answer"',
+        )
+        person, terminal = pty.openpty()
+        self.addCleanup(os.close, terminal)
+        self.addCleanup(os.close, person)
+        os.write(person, b"only me\n")
+        completed = subprocess.run(
+            self.command(),
+            env=self.environment(CLAUDE_BIN=str(self.claude)),
+            stdin=terminal,
+            stdout=terminal,
+            stderr=terminal,
+            timeout=60,
+        )
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn(b"Trust this?", os.read(person, 65536))
+        self.assertEqual(self.noted(self.claude, "answer"), "only me\n")
+
+    def test_ctrl_c_is_left_to_the_command(self) -> None:
+        self.write_fake(
+            self.claude,
+            result=eval_result(eval_case("intake-bug"), partial=True),
+            behaviour="\n".join([
+                "trap '/bin/sleep 0.6; stopped=yes' INT",
+                ': > "$0.ready"',
+                "turns=0",
+                'while [ -z "$stopped" ] && [ "$turns" -lt 200 ]; do /bin/sleep 0.05; turns=$((turns + 1)); done',
+                '[ -n "$stopped" ] || exit 9',
+            ]),
+            ending="exit 2",
+        )
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        process = subprocess.Popen(
+            self.command(),
+            env=self.environment(CLAUDE_BIN=str(self.claude)),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + 30
+        while not Path("%s.ready" % self.claude).exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGINT)
+        _, errors = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 2, errors)
+        self.assertEqual(errors, "")
+        self.assertIs(self.record()["partial"], True)
+
+
+class FindingClaudeCodeTest(RunEvalsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        result = eval_result(eval_case("intake-bug"))
+        self.chosen = self.write_fake(self.scratch / "claude-chosen", result=result)
+        self.running = self.write_fake(self.scratch / "claude-running", result=result)
+        self.on_path = self.write_fake(self.path_folder / "claude", result=result)
+        self.not_executable = self.scratch / "claude-plain-file"
+        self.not_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    def assert_only_ran(self, expected: Path, **extra: str) -> None:
+        completed = self.run_script(**extra)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        for fake in (self.chosen, self.running, self.on_path):
+            self.assertEqual(self.was_run(fake), fake == expected, fake.name)
+
+    def assert_none_can_run(self, **extra: str) -> None:
+        before = self.contents()
+        completed = self.run_script(**extra)
+        self.assert_one_line_on_stderr(completed, 1, "CLAUDE_BIN")
+        self.assertNotIn(str(self.scratch), completed.stderr)
+        self.assertEqual(self.contents(), before)
+
+    def test_claude_bin_wins(self) -> None:
+        self.assert_only_ran(self.chosen, CLAUDE_BIN=str(self.chosen), CLAUDE_CODE_EXECPATH=str(self.running))
+
+    def test_the_running_claude_code_wins_over_the_path(self) -> None:
+        self.assert_only_ran(self.running, CLAUDE_CODE_EXECPATH=str(self.running))
+
+    def test_an_empty_claude_bin_counts_as_not_set(self) -> None:
+        self.assert_only_ran(self.running, CLAUDE_BIN="", CLAUDE_CODE_EXECPATH=str(self.running))
+
+    def test_falls_back_to_the_path(self) -> None:
+        self.assert_only_ran(self.on_path)
+
+    def test_an_execpath_that_cannot_run_falls_through_to_the_path(self) -> None:
+        for stale in (self.scratch / "gone", self.not_executable, self.scratch):
+            with self.subTest(stale=stale.name):
+                self.assert_only_ran(self.on_path, CLAUDE_CODE_EXECPATH=str(stale))
+                Path("%s.args" % self.on_path).unlink()
+
+    def test_claude_bin_may_be_a_command_name(self) -> None:
+        named = self.write_fake(self.path_folder / "claude-next", result=eval_result())
+        completed = self.run_script(CLAUDE_BIN="claude-next")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(self.was_run(named))
+        self.assertFalse(self.was_run(self.on_path))
+
+    def test_a_relative_claude_bin_is_taken_from_the_repository_root(self) -> None:
+        inside = self.write_fake(self.repo / "tools" / "claude", result=eval_result())
+        completed = self.run_script(CLAUDE_BIN="tools/claude")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(self.was_run(inside))
+
+    def test_nothing_else_is_tried_when_claude_bin_cannot_run(self) -> None:
+        unknown_format = self.scratch / "claude-unknown-format"
+        unknown_format.write_bytes(b"\x00\x01\x02\x03")
+        unknown_format.chmod(0o755)
+        for broken in (self.scratch / "typo", self.not_executable, self.scratch, unknown_format):
+            with self.subTest(broken=broken.name):
+                self.assert_none_can_run(CLAUDE_BIN=str(broken), CLAUDE_CODE_EXECPATH=str(self.running))
+        self.assertFalse(self.was_run(self.running))
+        self.assertFalse(self.was_run(self.on_path))
+
+    def test_fails_when_none_can_run(self) -> None:
+        self.on_path.chmod(0o644)
+        self.assert_none_can_run()
+        self.on_path.unlink()
+        self.assert_none_can_run()
+
+
+class RecordTest(RunEvalsTestCase):
+    def test_holds_only_the_fields_of_the_contract(self) -> None:
+        noisy = eval_case("intake-bug", score=0.75, delta=-0.25)
+        noisy["aggregates"]["explanation"] = "read %s" % LOCAL_PATH
+        noisy.update(explanation="the agent opened %s" % LOCAL_PATH, runs=[{"transcript": LOCAL_PATH}])
+        result = eval_result(noisy, partial=True, partialReason="credential in %s was rejected" % LOCAL_PATH)
+        result["aggregates"]["report"] = LOCAL_PATH
+        result.update(pluginDir=LOCAL_PATH, startedAt="2026-12-14T01:02:03Z")
+        completed = self.record_result(result)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        expected = {
+            "schemaVersion": 1,
+            "claudeVersion": "2.1.346",
+            "partial": True,
+            "partialReason": WITHHELD,
+            "costUsd": 0.42,
+            "aggregates": {"overallScore": 0.9, "casesPassed": 2, "casesTotal": 3, "meanDelta": 0.25},
+            "cases": [{"name": "intake-bug", "aggregates": {"score": 0.75, "delta": -0.25}}],
+        }
+        self.assertEqual(self.record_path().read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
+
+    def test_a_partial_reason_is_cut_to_200_characters(self) -> None:
+        self.record_result(eval_result(partial=True, partialReason="cost limit " * 30))
+        self.assertEqual(self.record()["partialReason"], ("cost limit " * 30)[:200])
+
+    def test_a_partial_reason_that_names_a_path_is_withheld(self) -> None:
+        for reason in (LOCAL_PATH, "C:\\Users\\someone", "x" * 300 + LOCAL_PATH):
+            with self.subTest(reason=reason):
+                self.record_result(eval_result(partial=True, partialReason=reason))
+                self.assertEqual(self.record()["partialReason"], WITHHELD)
+
+    def test_no_other_field_can_hold_a_path_or_free_text(self) -> None:
+        text = "see %s" % LOCAL_PATH
+        self.record_result(eval_result(
+            {"name": LOCAL_PATH, "aggregates": {"score": text, "delta": [text]}},
+            claudeVersion=text,
+            partial=text,
+            partialReason={"file": text},
+            costUsd=text,
+            aggregates={"overallScore": text, "casesPassed": {"file": text}, "casesTotal": True, "meanDelta": float("nan")},
+        ))
+        self.assertEqual(self.record(), {
+            "schemaVersion": 1,
+            "claudeVersion": None,
+            "partial": None,
+            "partialReason": None,
+            "costUsd": None,
+            "aggregates": {"overallScore": None, "casesPassed": None, "casesTotal": None, "meanDelta": None},
+            "cases": [{"name": WITHHELD, "aggregates": {"score": None, "delta": None}}],
+        })
+
+    def test_missing_fields_become_null(self) -> None:
+        self.record_result({"schemaVersion": 1})
+        self.assertEqual(self.record(), {
+            "schemaVersion": 1,
+            "claudeVersion": None,
+            "partial": None,
+            "partialReason": None,
+            "costUsd": None,
+            "aggregates": None,
+            "cases": None,
+        })
+        self.record_result({"schemaVersion": 1, "aggregates": {"casesTotal": 2}, "cases": [
+            {"name": "b", "aggregates": {"score": 1}}, {"name": "a"},
+        ]})
+        record = self.record()
+        self.assertEqual(
+            record["aggregates"], {"overallScore": None, "casesPassed": None, "casesTotal": 2, "meanDelta": None}
+        )
+        self.assertEqual(record["cases"], [
+            {"name": "a", "aggregates": None}, {"name": "b", "aggregates": {"score": 1, "delta": None}},
+        ])
+
+    def test_cases_are_sorted_by_name(self) -> None:
+        self.record_result(eval_result(eval_case("intake-full"), eval_case("improve"), eval_case("intake-bug")))
+        self.assertEqual([case["name"] for case in self.record()["cases"]], ["improve", "intake-bug", "intake-full"])
+
+    def test_is_named_after_the_local_date(self) -> None:
+        self.write_fake(self.claude, result=eval_result())
+        for zone, hours in (("EAST-14", 14), ("WEST+12", -12)):
+            with self.subTest(zone=zone):
+                clock = dt.timezone(dt.timedelta(hours=hours))
+                days = [dt.datetime.now(clock).date().isoformat()]
+                completed = self.run_script("--out-dir", zone, CLAUDE_BIN=str(self.claude), TZ=zone)
+                days.append(dt.datetime.now(clock).date().isoformat())
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertIn(completed.stdout.splitlines()[-1], ["%s/%s.json" % (zone, day) for day in days])
+
+    def test_the_last_line_names_the_record_from_the_repository_root(self) -> None:
+        completed = self.record_result(eval_result(eval_case("intake-bug")))
+        self.assertEqual(
+            completed.stdout.splitlines()[-1], self.record_path().relative_to(self.repo).as_posix()
+        )
+
+    def test_creates_a_missing_out_dir(self) -> None:
+        inside = self.repo / "records" / "evals"
+        outside = self.scratch / "elsewhere" / "evals"
+        for given, folder in (("records/evals", inside), (str(outside), outside)):
+            with self.subTest(given=given):
+                completed = self.record_result(eval_result(eval_case("intake-bug")), "--out-dir", given)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                printed = completed.stdout.splitlines()[-1]
+                self.assertFalse(os.path.isabs(printed))
+                self.assertEqual([os.path.normpath(str(self.repo / printed))], [str(path) for path in folder.iterdir()])
+        self.assertFalse((self.repo / "docs").exists())
+
+    def test_an_out_dir_that_cannot_be_created_is_one_line(self) -> None:
+        (self.repo / "taken").write_text("a file\n", encoding="utf-8")
+        completed = self.record_result(eval_result(), "--out-dir", "taken/evals")
+        self.assert_one_line_on_stderr(completed, 1, "taken/evals")
+
+
+class MergeTest(RunEvalsTestCase):
+    def test_a_second_run_replaces_adds_and_keeps_cases(self) -> None:
+        self.record_result(eval_result(
+            eval_case("intake-bug", score=0.1), eval_case("intake-fast", score=0.2), eval_case("setup", score=0.3),
+        ))
+        second = eval_result(
+            eval_case("intake-bug", score=0.9), eval_case("audit", score=0.8),
+            claudeVersion="2.1.350", partial=True, partialReason="cost limit reached", costUsd=5,
+        )
+        completed = self.record_result(second)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 1 added, 2 kept")
+        self.assertEqual(self.record(), {
+            "schemaVersion": 1,
+            "claudeVersion": "2.1.350",
+            "partial": True,
+            "partialReason": "cost limit reached",
+            "costUsd": 5,
+            "aggregates": None,
+            "cases": [
+                eval_case("audit", score=0.8), eval_case("intake-bug", score=0.9),
+                eval_case("intake-fast", score=0.2), eval_case("setup", score=0.3),
+            ],
+        })
+
+    def test_the_totals_stay_when_the_new_result_holds_every_case(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug", score=0.1)))
+        totals = {"overallScore": 0.6, "casesPassed": 1, "casesTotal": 2, "meanDelta": 0.1}
+        completed = self.record_result(
+            eval_result(eval_case("intake-bug", score=0.9), eval_case("setup"), aggregates=totals)
+        )
+        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 1 added, 0 kept")
+        self.assertEqual(self.record()["aggregates"], totals)
+        self.assertEqual(self.record()["cases"], [eval_case("intake-bug", score=0.9), eval_case("setup")])
+
+    def test_a_result_without_cases_keeps_the_recorded_ones(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug")))
+        completed = self.record_result({"schemaVersion": 1})
+        self.assertEqual(completed.stdout.splitlines()[0], "cases: 0 replaced, 0 added, 1 kept")
+        self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
+        self.record_path().unlink()
+        self.record_result({"schemaVersion": 1})
+        self.record_result(eval_result(eval_case("setup")))
+        self.assertEqual(self.record()["cases"], [eval_case("setup")])
+
+    def test_a_kept_case_is_held_to_the_contract_too(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug")))
+        edited = self.record()
+        edited["cases"][0]["note"] = LOCAL_PATH
+        self.record_path().write_text(json.dumps(edited), encoding="utf-8")
+        self.record_result(eval_result(eval_case("setup")))
+        self.assertEqual(self.record()["cases"], [eval_case("intake-bug"), eval_case("setup")])
+
+    def test_a_record_that_cannot_be_read_is_not_overwritten(self) -> None:
+        self.record_result(eval_result(eval_case("intake-bug")))
+        for damaged in ("<<<<<<< HEAD\n", "[]", json.dumps(eval_result(schemaVersion=2))):
+            with self.subTest(damaged=damaged):
+                self.record_path().write_text(damaged, encoding="utf-8")
+                completed = self.record_result(eval_result(eval_case("setup")))
+                self.assert_one_line_on_stderr(
+                    completed, 1, self.record_path().relative_to(self.repo).as_posix(), "--from-json"
+                )
+                self.assertEqual(self.record_path().read_text(encoding="utf-8"), damaged)
+
+
+class ExitStatusTest(RunEvalsTestCase):
+    def test_a_run_that_failed_or_stopped_early_is_still_recorded(self) -> None:
+        for ending, status in (("exit 1", 1), ("exit 2", 2), ("kill -TERM $$", 143)):
+            with self.subTest(ending=ending):
+                completed = self.record_result(
+                    eval_result(eval_case("intake-bug"), partial=True, partialReason=ending.split()[0]), ending=ending
+                )
+                self.assertEqual(completed.returncode, status, completed.stderr)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(self.record()["partialReason"], ending.split()[0])
+
+    def test_nothing_is_written_without_a_readable_result(self) -> None:
+        before = self.contents()
+        for result in (None, "", '{"schemaVersion": 1, "cases": [', "[]", "null"):
+            for ending, status in (("exit 0", 1), ("exit 1", 1), ("exit 2", 2), ("kill -TERM $$", 143)):
+                with self.subTest(result=result, ending=ending):
+                    completed = self.record_result(result, ending=ending)
+                    self.assert_one_line_on_stderr(completed, status, "nothing was recorded")
+        self.assertEqual(self.contents(), before)
+
+    def test_another_schema_version_is_refused(self) -> None:
+        before = self.contents()
+        for version, shown in ((2, "schemaVersion 2"), ("1", 'schemaVersion "1"'), (True, "schemaVersion true")):
+            for ending in ("exit 0", "exit 2"):
+                with self.subTest(version=version, ending=ending):
+                    completed = self.record_result(eval_result(schemaVersion=version), ending=ending)
+                    self.assert_one_line_on_stderr(completed, 1, shown)
+        unversioned = eval_result()
+        del unversioned["schemaVersion"]
+        self.assert_one_line_on_stderr(self.record_result(unversioned), 1, "schemaVersion null")
+        self.assertEqual(self.contents(), before)
+
+
+class FromJsonTest(RunEvalsTestCase):
+    def write_result(self, text: str) -> None:
+        folder = self.repo / "plugins" / "factory" / "evals" / "results"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "run.json").write_text(text, encoding="utf-8")
+
+    def test_records_an_existing_result_without_a_run(self) -> None:
+        self.write_fake(self.claude, result=eval_result(), ending="exit 1")
+        self.write_result(json.dumps(eval_result(eval_case("intake-bug"), partial=True)))
+        for extra in ({"CLAUDE_BIN": str(self.claude)}, {}):
+            with self.subTest(claude_code_found=bool(extra)):
+                completed = self.run_script("--from-json", "plugins/factory/evals/results/run.json", **extra)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
+                self.record_path().unlink()
+        self.assertFalse(self.was_run(self.claude))
+
+    def test_a_result_that_cannot_be_recorded_is_one_line(self) -> None:
+        self.write_result("{nope")
+        before = self.contents()
+        missing = str(self.scratch / "gone.json")
+        for given in ("plugins/factory/evals/results/run.json", missing, "plugins"):
+            with self.subTest(given=given):
+                completed = self.run_script("--from-json", given)
+                self.assert_one_line_on_stderr(completed, 1, "--from-json", "nothing was recorded")
+                self.assertNotIn(str(self.scratch), completed.stderr)
+        self.assertEqual(self.contents(), before)
+        self.write_result(json.dumps(eval_result(schemaVersion=3)))
+        completed = self.run_script("--from-json", "plugins/factory/evals/results/run.json")
+        self.assert_one_line_on_stderr(completed, 1, "schemaVersion 3")
+
+
+class ScriptFileTest(unittest.TestCase):
+    def test_runs_by_its_path(self) -> None:
+        completed = subprocess.run(
+            [str(SCRIPT), "--help"],
+            env={"PATH": os.environ.get("PATH", os.defpath)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=60,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        for option in ("--plugin", "--case", "--runs", "--max-cost-usd", "--out-dir", "--from-json"):
+            self.assertIn(option, completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

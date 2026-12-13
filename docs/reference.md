@@ -435,5 +435,5 @@ touches: plugins/factory/skills/intake/SKILL.md
 - Python 3.9-compatible, standard library only, `from __future__ import annotations` at the top, type hints on every function, `argparse` for command lines.
 - No comments, except the ones `CODING_STANDARDS.md` allows. A module docstring that states the command-line contract counts as public interface documentation. Internal helpers carry no docstring; their names say what they do.
 - Scripts never print an absolute path that contains a home directory, a token, or the content of an environment variable.
-- Every `subprocess` call has a timeout and passes arguments as a list, except the verify command, which is a shell string by design.
+- Every `subprocess` call has a timeout and passes arguments as a list. There are two exceptions. The verify command is a shell string by design, and the `claude plugin eval` call in `scripts/run_evals.py` has no time limit, because it waits for a person.
 - Tests use `unittest`, live in `tests/` at the repository root, build their fixtures in temporary directories, and never touch the network. `python3 -m unittest discover -s tests` runs them all.

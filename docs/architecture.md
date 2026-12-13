@@ -14,6 +14,7 @@ flowchart TB
     setup[setup: makes a repository ready]
     audit[audit: finds stale and redundant parts, scouts for better ones]
     improve[improve: one measured change per cycle]
+    launch[launch-check: looks at a product before a release]
   end
 
   subgraph tools [Maintained tools: the method]
@@ -33,6 +34,7 @@ flowchart TB
   intake --> backbone
   intake --> builtin
   intake --> verify
+  launch --> records
   setup --> instructions
   setup --> verify
   audit --> records

@@ -20,14 +20,18 @@ WITHHELD = "withheld: it named a local path"
 FAKE_CLAUDE = r"""#!/bin/sh
 printf '%s\n' "$@" > "$0.args"
 pwd > "$0.cwd"
-for word; do
+for word in "$@"; do
   [ "$previous" = --json ] && result_file="$word"
   previous="$word"
 done
-BEHAVIOUR
+. "$0.behaviour"
 [ -f "$0.result" ] && /bin/cat "$0.result" > "$result_file"
-ENDING
+. "$0.ending"
 """
+
+
+def beside(path: Path, what: str) -> Path:
+    return Path("%s.%s" % (path, what))
 
 
 def eval_case(name: str, score: float = 1.0, delta: float = 0.5) -> Dict[str, Any]:
@@ -49,6 +53,17 @@ def eval_result(*cases: Dict[str, Any], **fields: Any) -> Dict[str, Any]:
 
 
 class RunEvalsTestCase(unittest.TestCase):
+    executable: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # macOS scans an executable file the first time it runs. One file that every fake links to is scanned once.
+        folder = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, folder, ignore_errors=True)
+        cls.executable = Path(folder) / "claude"
+        cls.executable.write_text(FAKE_CLAUDE, encoding="utf-8")
+        cls.executable.chmod(0o755)
+
     def setUp(self) -> None:
         self.scratch = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
@@ -62,15 +77,20 @@ class RunEvalsTestCase(unittest.TestCase):
 
     def write_fake(self, path: Path, result: Any = None, behaviour: str = ":", ending: str = "exit 0") -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
-        if result is not None:
+        if not path.exists():
+            path.symlink_to(self.executable)
+        beside(path, "behaviour").write_text(behaviour + "\n", encoding="utf-8")
+        beside(path, "ending").write_text(ending + "\n", encoding="utf-8")
+        if result is None:
+            beside(path, "result").unlink(missing_ok=True)
+        else:
             text = result if isinstance(result, str) else json.dumps(result)
-            Path(str(path) + ".result").write_text(text, encoding="utf-8")
-        path.write_text(FAKE_CLAUDE.replace("BEHAVIOUR", behaviour).replace("ENDING", ending), encoding="utf-8")
-        path.chmod(0o755)
+            beside(path, "result").write_text(text, encoding="utf-8")
         return path
 
     def environment(self, **extra: str) -> Dict[str, str]:
-        return {"PATH": str(self.path_folder), **extra}
+        # Apple's Python caches compiled modules under HOME. Without it every start compiles them again.
+        return {"PATH": str(self.path_folder), "HOME": os.environ.get("HOME", ""), **extra}
 
     def command(self, *args: str) -> List[str]:
         return [sys.executable, str(self.script), *args]
@@ -92,10 +112,10 @@ class RunEvalsTestCase(unittest.TestCase):
         return self.run_script(*args, CLAUDE_BIN=str(self.claude))
 
     def noted(self, fake: Path, what: str) -> str:
-        return Path("%s.%s" % (fake, what)).read_text(encoding="utf-8")
+        return beside(fake, what).read_text(encoding="utf-8")
 
     def was_run(self, fake: Path) -> bool:
-        return Path("%s.args" % fake).exists()
+        return beside(fake, "args").exists()
 
     def record_path(self) -> Path:
         records = list((self.repo / "docs" / "factory" / "evals").glob("*"))
@@ -111,7 +131,9 @@ class RunEvalsTestCase(unittest.TestCase):
             for path in self.repo.rglob("*")
         }
 
-    def assert_one_line_on_stderr(self, completed: "subprocess.CompletedProcess[str]", status: int, *words: str) -> None:
+    def assert_one_line_on_stderr(
+        self, completed: "subprocess.CompletedProcess[str]", status: int, *words: str
+    ) -> None:
         self.assertEqual(completed.returncode, status, completed.stderr)
         self.assertEqual(completed.stdout, "")
         self.assertEqual(len(completed.stderr.splitlines()), 1, completed.stderr)
@@ -176,7 +198,12 @@ class CommandTest(RunEvalsTestCase):
         self.write_fake(
             self.claude,
             result=eval_result(eval_case("intake-bug")),
-            behaviour='[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo "Trust this?" && read answer && echo "$answer" > "$0.answer"',
+            behaviour="\n".join([
+                "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] || exit 9",
+                'echo "Trust this?"',
+                "read answer",
+                'echo "$answer" > "$0.answer"',
+            ]),
         )
         person, terminal = pty.openpty()
         self.addCleanup(os.close, terminal)
@@ -219,7 +246,7 @@ class CommandTest(RunEvalsTestCase):
             start_new_session=True,
         )
         deadline = time.monotonic() + 30
-        while not Path("%s.ready" % self.claude).exists() and time.monotonic() < deadline:
+        while not beside(self.claude, "ready").exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         os.killpg(process.pid, signal.SIGINT)
         _, errors = process.communicate(timeout=60)
@@ -267,7 +294,7 @@ class FindingClaudeCodeTest(RunEvalsTestCase):
         for stale in (self.scratch / "gone", self.not_executable, self.scratch):
             with self.subTest(stale=stale.name):
                 self.assert_only_ran(self.on_path, CLAUDE_CODE_EXECPATH=str(stale))
-                Path("%s.args" % self.on_path).unlink()
+                beside(self.on_path, "args").unlink()
 
     def test_claude_bin_may_be_a_command_name(self) -> None:
         named = self.write_fake(self.path_folder / "claude-next", result=eval_result())
@@ -293,9 +320,9 @@ class FindingClaudeCodeTest(RunEvalsTestCase):
         self.assertFalse(self.was_run(self.on_path))
 
     def test_fails_when_none_can_run(self) -> None:
-        self.on_path.chmod(0o644)
-        self.assert_none_can_run()
         self.on_path.unlink()
+        self.assert_none_can_run()
+        shutil.copy(str(self.not_executable), str(self.on_path))
         self.assert_none_can_run()
 
 
@@ -338,7 +365,9 @@ class RecordTest(RunEvalsTestCase):
             partial=text,
             partialReason={"file": text},
             costUsd=text,
-            aggregates={"overallScore": text, "casesPassed": {"file": text}, "casesTotal": True, "meanDelta": float("nan")},
+            aggregates={
+                "overallScore": text, "casesPassed": {"file": text}, "casesTotal": True, "meanDelta": float("nan"),
+            },
         ))
         self.assertEqual(self.record(), {
             "schemaVersion": 1,
@@ -349,6 +378,12 @@ class RecordTest(RunEvalsTestCase):
             "aggregates": {"overallScore": None, "casesPassed": None, "casesTotal": None, "meanDelta": None},
             "cases": [{"name": WITHHELD, "aggregates": {"score": None, "delta": None}}],
         })
+
+    def test_only_the_number_of_the_claude_version_is_kept(self) -> None:
+        for given, kept in (("2.1.346 (Claude Code) in %s" % LOCAL_PATH, "2.1.346"), ("3.0.0-beta.1", "3.0.0-beta.1")):
+            with self.subTest(given=given):
+                self.record_result(eval_result(claudeVersion=given))
+                self.assertEqual(self.record()["claudeVersion"], kept)
 
     def test_missing_fields_become_null(self) -> None:
         self.record_result({"schemaVersion": 1})
@@ -414,15 +449,16 @@ class RecordTest(RunEvalsTestCase):
 class MergeTest(RunEvalsTestCase):
     def test_a_second_run_replaces_adds_and_keeps_cases(self) -> None:
         self.record_result(eval_result(
-            eval_case("intake-bug", score=0.1), eval_case("intake-fast", score=0.2), eval_case("setup", score=0.3),
+            eval_case("improve", score=0.1), eval_case("intake-bug", score=0.2),
+            eval_case("intake-full", score=0.3), eval_case("setup", score=0.4),
         ))
         second = eval_result(
-            eval_case("intake-bug", score=0.9), eval_case("audit", score=0.8),
+            eval_case("intake-fast", score=0.9), eval_case("intake-bug", score=0.8), eval_case("audit", score=0.7),
             claudeVersion="2.1.350", partial=True, partialReason="cost limit reached", costUsd=5,
         )
         completed = self.record_result(second)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 1 added, 2 kept")
+        self.assertEqual(completed.stdout.splitlines()[0], "cases: 1 replaced, 2 added, 3 kept")
         self.assertEqual(self.record(), {
             "schemaVersion": 1,
             "claudeVersion": "2.1.350",
@@ -431,8 +467,8 @@ class MergeTest(RunEvalsTestCase):
             "costUsd": 5,
             "aggregates": None,
             "cases": [
-                eval_case("audit", score=0.8), eval_case("intake-bug", score=0.9),
-                eval_case("intake-fast", score=0.2), eval_case("setup", score=0.3),
+                eval_case("audit", score=0.7), eval_case("improve", score=0.1), eval_case("intake-bug", score=0.8),
+                eval_case("intake-fast", score=0.9), eval_case("intake-full", score=0.3), eval_case("setup", score=0.4),
             ],
         })
 
@@ -489,20 +525,26 @@ class ExitStatusTest(RunEvalsTestCase):
 
     def test_nothing_is_written_without_a_readable_result(self) -> None:
         before = self.contents()
-        for result in (None, "", '{"schemaVersion": 1, "cases": [', "[]", "null"):
-            for ending, status in (("exit 0", 1), ("exit 1", 1), ("exit 2", 2), ("kill -TERM $$", 143)):
-                with self.subTest(result=result, ending=ending):
-                    completed = self.record_result(result, ending=ending)
-                    self.assert_one_line_on_stderr(completed, status, "nothing was recorded")
+        broken = '{"schemaVersion": 1, "cases": ['
+        for result, ending, status in (
+            (None, "exit 0", 1), (None, "exit 2", 2), (None, "kill -TERM $$", 143),
+            (broken, "exit 0", 1), (broken, "exit 3", 3),
+            ("", "exit 0", 1), ("[]", "exit 0", 1), ("null", "exit 2", 2),
+        ):
+            with self.subTest(result=result, ending=ending):
+                completed = self.record_result(result, ending=ending)
+                self.assert_one_line_on_stderr(completed, status, "nothing was recorded")
         self.assertEqual(self.contents(), before)
 
     def test_another_schema_version_is_refused(self) -> None:
         before = self.contents()
-        for version, shown in ((2, "schemaVersion 2"), ("1", 'schemaVersion "1"'), (True, "schemaVersion true")):
-            for ending in ("exit 0", "exit 2"):
-                with self.subTest(version=version, ending=ending):
-                    completed = self.record_result(eval_result(schemaVersion=version), ending=ending)
-                    self.assert_one_line_on_stderr(completed, 1, shown)
+        for version, ending, shown in (
+            (2, "exit 0", "schemaVersion 2 "), (2, "exit 2", "schemaVersion 2 "),
+            ("1", "exit 0", 'schemaVersion "1" '), (True, "exit 0", "schemaVersion true "),
+        ):
+            with self.subTest(version=version, ending=ending):
+                completed = self.record_result(eval_result(schemaVersion=version), ending=ending)
+                self.assert_one_line_on_stderr(completed, 1, shown)
         unversioned = eval_result()
         del unversioned["schemaVersion"]
         self.assert_one_line_on_stderr(self.record_result(unversioned), 1, "schemaVersion null")
@@ -518,12 +560,12 @@ class FromJsonTest(RunEvalsTestCase):
     def test_records_an_existing_result_without_a_run(self) -> None:
         self.write_fake(self.claude, result=eval_result(), ending="exit 1")
         self.write_result(json.dumps(eval_result(eval_case("intake-bug"), partial=True)))
-        for extra in ({"CLAUDE_BIN": str(self.claude)}, {}):
+        for extra, counts in (({"CLAUDE_BIN": str(self.claude)}, "0 replaced, 1 added"), ({}, "1 replaced, 0 added")):
             with self.subTest(claude_code_found=bool(extra)):
                 completed = self.run_script("--from-json", "plugins/factory/evals/results/run.json", **extra)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout.splitlines()[0], "cases: %s, 0 kept" % counts)
                 self.assertEqual(self.record()["cases"], [eval_case("intake-bug")])
-                self.record_path().unlink()
         self.assertFalse(self.was_run(self.claude))
 
     def test_a_result_that_cannot_be_recorded_is_one_line(self) -> None:

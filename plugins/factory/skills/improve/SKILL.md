@@ -14,7 +14,7 @@ Read the limits from `.factory/config.json` under `improve` and `alarms`.
 Read the records in `docs/factory/experiments/`.
 
 - A record with status `running` exists: continue that one from its step. Start nothing new.
-- The last `improve.pause_after_no_change_cycles` records all have status `no-change`: the loop is paused. Go on only when something is newer than the last of them: an alarm in step 2, a line under `## Open` in `docs/factory/findings.md` dated after it, or a `remove`, `replace` or `bump` in an audit dated after it. Otherwise say the loop is paused and what would lift the pause, and stop. A pause that is lifted still needs the evidence of step 3.
+- The last `improve.pause_after_no_change_cycles` records all have status `no-change`: the loop is paused. Go on only when something is newer than the last of them: an alarm in step 2, or a line under `## Open` in `docs/factory/findings.md` dated after it. Otherwise say the loop is paused and what would lift the pause, and stop. A pause that is lifted still needs the evidence of step 3.
 
 ## 2. Take a snapshot
 

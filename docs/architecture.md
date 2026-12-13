@@ -87,7 +87,7 @@ flowchart TD
 
   evidence -- no --> nochange[Record: no change]
   nochange --> paused{Three such cycles in a row?}
-  paused -- yes --> sleep[Loop pauses until new evidence arrives]
+  paused -- yes --> sleep[Loop pauses until an alarm or a new finding]
   paused -- no --> work
 
   evidence -- yes --> plan[Write the record first: hypothesis, metric, decision rule]

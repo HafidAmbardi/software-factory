@@ -22,7 +22,7 @@ The `factory:improve` skill follows these rules. They exist so that the loop sto
 6. **A change must beat the noise.** The same eval cases run with and without the change on the same pinned model. An unclear result counts as a rejection.
 7. **Read the diff, not only the score.** A change that names a test case, or that makes sense only for the eval, is rejected whatever its score.
 8. **Cool-down.** A file changed by one cycle is left alone for two weeks, unless the next change is a revert.
-9. **The loop pauses itself.** After three cycles in a row with no change, nothing runs until a drift alarm, a new finding or a new audit verdict of remove, replace or bump arrives.
+9. **The loop pauses itself.** After three cycles in a row with no change, nothing runs until a drift alarm or a new finding arrives.
 10. **A cost ceiling.** The eval runs of one cycle stop at the amount set in `improve.max_cost_usd`.
 
 The numbers behind rules 2, 8, 9 and 10 are in `.factory/config.json` under `improve`. [Decision 0010](../../adr/0010-measured-improvement-with-stop-rules.md) has the reasons.

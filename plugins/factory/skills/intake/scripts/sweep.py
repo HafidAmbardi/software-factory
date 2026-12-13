@@ -625,6 +625,9 @@ class Tracker:
     def entries(self) -> List[Entry]:
         raise NotImplementedError
 
+    def newest_label(self, entry: Entry, labels: List[str]) -> str:
+        return ""
+
     def ready_issue(self, entry: Entry, author_class: str) -> Decision:
         raise NotImplementedError
 
@@ -731,6 +734,12 @@ class GitHub(Tracker):
         ]
         return item
 
+    def newest_label(self, entry: Entry, labels: List[str]) -> str:
+        events = [event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels]
+        if not events or self.classify(self.account(events[-1].get("actor"), lookup=True)) != "trusted":
+            return ""
+        return label_name(events[-1])
+
     def own_comment(self, comments: List[Comment]) -> Optional[Comment]:
         own = [comment for comment in comments if comment.marked and self.is_viewer(comment.author)]
         return own[-1] if own else None
@@ -836,14 +845,12 @@ class GitHub(Tracker):
 
     def set_label(self, entry: Entry, label: str) -> List[str]:
         path = "%s/issues/%d/labels" % (self.base, entry.number)
-        removed: List[str] = []
-        if label in STATE_LABELS:
-            for name in entry.labels:
-                if name.lower() in STATE_LABELS and name.lower() != label:
-                    self.api.send("DELETE", "%s/%s" % (path, quote(name, safe="")))
-                    removed.append(name)
         if not has_label(entry, label):
             self.api.send("POST", path, {"labels": [label]})
+        others = [name for name in entry.labels if name.lower() in STATE_LABELS and name.lower() != label]
+        removed = others if label in STATE_LABELS else []
+        for name in removed:
+            self.api.send("DELETE", "%s/%s" % (path, quote(name, safe="")))
         return removed
 
     def record_look(self, entry: Entry, body: Optional[str]) -> Optional[int]:
@@ -957,6 +964,7 @@ class GitLab(Tracker):
             paths.extend(text_of(row.get(key)) for key in ("new_path", "old_path") if row.get(key))
         return paths
 
+
 def label_name(event: Dict[str, Any]) -> str:
     return text_of(dig(event, "label", "name")).lower()
 
@@ -1052,7 +1060,9 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) 
     labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
     label = labels[0] if labels else ""
     if len(labels) > 1:
-        return Decision(row_of(entry, "conflict"), "report", "more than one state label: %s" % ", ".join(labels))
+        row, reason = row_of(entry, "conflict"), "more than one state label: %s" % ", ".join(labels)
+        newest = "" if "wontfix" in labels else tracker.newest_label(entry, labels)
+        return Decision(row, SET_LABEL + newest, reason + "; the newest stands") if newest else Decision(row, "report", reason)
     if label == "wontfix":
         return Decision(row_of(entry, "parked"), "none", "labelled wontfix, which the sweep never changes")
     if label in OWNER_LABELS:

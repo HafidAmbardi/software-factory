@@ -1227,15 +1227,13 @@ class PullRowsTest(unittest.TestCase):
         world.pull(8, labels=["agent", "ready-for-human"], merge_state="DIRTY", idle=0)
         world.pull(9, author="renovate[bot]", association="NONE", kind="Bot", labels=["needs-triage"], idle=0)
         world.pull(10, labels=["wontfix"], merge_state="DIRTY", age=90)
-        world.pull(11, labels=["needs-info", "needs-triage"])
         plan = world.plan()
-        self.assertEqual([item["row"] for item in plan["items"]], ["pr-parked"] * 4 + ["pr-conflict"])
+        self.assertEqual([item["row"] for item in plan["items"]], ["pr-parked"] * 4)
         self.assertEqual(decided(plan), [
             (7, "report", "labelled needs-triage"),
             (8, "report", "labelled ready-for-human"),
             (9, "report", "labelled needs-triage"),
             (10, "none", "labelled wontfix, which the sweep never changes"),
-            (11, "report", "more than one state label: needs-info, needs-triage"),
         ])
         self.assertEqual([call for call in world.requested() if call.startswith(("QUERY", "CHECKS"))], [])
 

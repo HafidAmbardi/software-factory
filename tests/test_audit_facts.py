@@ -18,7 +18,7 @@ from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "audit" / "scripts" / "audit_facts.py"
 PINNED_LOCAL = "1" * 40
-PINNED_OFFICIAL = "2" * 40
+PINNED_MATCHING = "2" * 40
 PINNED_SCANNER = "4" * 40
 HEAD = "3" * 40
 
@@ -58,10 +58,10 @@ def build_fixture(root: Path) -> None:
                 "jobs": ["clarify"],
             },
             {
-                "name": "official-one",
-                "repo": "owner/official",
-                "tracking": "official-marketplace",
-                "pinned_sha": PINNED_OFFICIAL,
+                "name": "matching-pinned",
+                "repo": "owner/matching",
+                "tracking": "pinned",
+                "pinned_sha": PINNED_MATCHING,
                 "paths": ["skills"],
                 "license": "MIT",
                 "jobs": ["spec"],
@@ -89,6 +89,7 @@ def build_fixture(root: Path) -> None:
                 "name": "local-pinned",
                 "source": {"source": "git-subdir", "url": "https://github.com/owner/local.git", "path": "skills/a", "sha": "9" * 40},
             },
+            {"name": "matching-pinned", "source": {"source": "github", "repo": "owner/matching", "sha": PINNED_MATCHING}},
         ],
     }
     write(root / ".claude-plugin" / "marketplace.json", json.dumps(marketplace))
@@ -118,9 +119,7 @@ def build_fixture(root: Path) -> None:
 
 def fake_gh(args: List[str]) -> Any:
     target = args[-1]
-    if "claude-plugins-official" in target:
-        return {"plugins": [{"name": "official-one", "source": {"source": "github", "repo": "owner/official", "sha": PINNED_OFFICIAL}}]}
-    if target in ("repos/owner/local", "repos/owner/official", "repos/owner/scanner"):
+    if target in ("repos/owner/local", "repos/owner/matching", "repos/owner/scanner"):
         return {"default_branch": "main"}
     if target.endswith("/commits/main"):
         return {"sha": HEAD}
@@ -299,7 +298,8 @@ class AuditFactsTest(unittest.TestCase):
         self.assertIsNone(local["behind"])
         self.assertEqual(local["marketplace_pin"], "9" * 40)
         self.assertTrue(local["pin_mismatch"])
-        self.assertIsNone(upstreams["official-one"]["marketplace_pin"])
+        self.assertEqual(upstreams["matching-pinned"]["marketplace_pin"], PINNED_MATCHING)
+        self.assertIs(upstreams["matching-pinned"]["pin_mismatch"], False)
 
     def test_offline_command_line(self) -> None:
         buffer = io.StringIO()
@@ -324,11 +324,11 @@ class AuditFactsTest(unittest.TestCase):
         self.assertEqual(local["marketplace_pin"], "9" * 40)
         self.assertTrue(local["pin_mismatch"])
         self.assertIsNone(local["error"])
-        official = upstreams["official-one"]
-        self.assertEqual(official["marketplace_pin"], PINNED_OFFICIAL)
-        self.assertFalse(official["pin_mismatch"])
-        self.assertEqual(official["changed_paths"], ["skills/a/SKILL.md", "skills/ab/x.md"])
-        self.assertFalse(official["license_changed"])
+        matching = upstreams["matching-pinned"]
+        self.assertEqual(matching["marketplace_pin"], PINNED_MATCHING)
+        self.assertFalse(matching["pin_mismatch"])
+        self.assertEqual(matching["changed_paths"], ["skills/a/SKILL.md", "skills/ab/x.md"])
+        self.assertFalse(matching["license_changed"])
 
     def test_a_tool_that_a_playbook_names_has_no_marketplace_pin(self) -> None:
         for offline, gh, behind, changed in ((True, forbidden_gh, None, None), (False, fake_gh, 7, ["README.md"])):

@@ -110,7 +110,7 @@ Every tool the factory relies on, the jobs it does, where it comes from and the 
 
 `upstream` lists tools maintained by someone else: plugins, and the command-line tools that a setup playbook installs in a product repo. Linters such as Ruff, ESLint and their plugins get no entry, because the lockfile of the product pins them. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
 
-`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit), `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
+`tracking` is `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
 
 ## 4. Hooks (`plugins/factory/hooks/`)
 
@@ -321,8 +321,8 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
-  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read. A `playbook` entry has none.
-  - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json`. A `playbook` entry has none.
+  - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha` or is missing, and null for a `playbook` entry.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - GitHub's comparison names at most 300 changed files. When it reaches that number, `error` says so, because `changed_paths` can then miss some.
   - Several problems in one entry are joined with `; ` in `error`.

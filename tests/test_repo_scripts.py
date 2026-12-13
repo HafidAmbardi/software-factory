@@ -45,11 +45,11 @@ def toolbox_data() -> Dict[str, Any]:
             {
                 "name": "optional-one",
                 "repo": "owner/optional",
-                "tracking": "official-marketplace",
+                "tracking": "pinned",
                 "pinned_sha": SHA_B,
                 "license": "Apache-2.0",
                 "required": False,
-                "install": "claude plugin install optional-one@claude-plugins-official",
+                "install": "claude plugin install optional-one@m",
                 "jobs": ["audit-deep"],
                 "last_reviewed": "2026-12-01",
             },
@@ -84,6 +84,7 @@ def build_fixture(root: Path) -> None:
         "plugins": [
             {"name": "factory", "source": "./plugins/factory"},
             {"name": "pinned-one", "source": {"source": "github", "repo": "owner/pinned", "sha": SHA_A}},
+            {"name": "optional-one", "source": {"source": "github", "repo": "owner/optional", "sha": SHA_B}},
         ],
     }, indent=2))
     plugin = root / "plugins" / "factory"
@@ -146,7 +147,7 @@ class GenDocsTest(FixtureTestCase):
         self.assertIn("| `code-review` | built-in | Built-in review. | review-bugs |", toolbox)
         self.assertIn("| `factory:intake` | local | Routes requests. | route |", toolbox)
         self.assertIn("| pinned-one | owner/pinned | pinned | `aaaaaaa` | MIT | yes | 2026-12-13 |", toolbox)
-        self.assertIn("| optional-one | owner/optional | official-marketplace | `bbbbbbb` | Apache-2.0 | no | 2026-12-01 |", toolbox)
+        self.assertIn("| optional-one | owner/optional | pinned | `bbbbbbb` | Apache-2.0 | no | 2026-12-01 |", toolbox)
         plugins = self.read("plugins/factory/skills/setup/upstream-plugins.md")
         self.assertIn("| pinned-one | required | `claude plugin install pinned-one@m` | clarify, spec |", plugins)
         self.assertIn("| optional-one | optional |", plugins)

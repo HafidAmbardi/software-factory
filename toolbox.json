@@ -87,6 +87,12 @@
       "what": "Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions.",
       "jobs": ["skill-authoring"],
       "install": "claude plugin install skill-creator@claude-plugins-official"
+    },
+    {
+      "name": "frontend-design",
+      "what": "Anthropic's plugin for the look of a user interface and its words, maintained against the models' current defaults. For a repository with a user interface.",
+      "jobs": ["visual-direction", "interface-copy"],
+      "install": "claude plugin install frontend-design@claude-plugins-official"
     }
   ],
   "local": [
@@ -94,6 +100,7 @@
     { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
+    { "name": "factory:design", "what": "Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots.", "jobs": ["design-flow", "design-record-check", "design-critique"] },
     { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
   ]
 }

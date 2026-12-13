@@ -22,6 +22,8 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
 
 ## Full
 
+Design flow. When the change adds a screen or reshapes one, the design flow may run. Follow it when the user asked for it or `docs/design/` holds a record for this work. When the user said to skip it, do not mention it. Otherwise ask once, before step 1 and before any design work, in one sentence: "This adds a screen: shall I run the design flow first, which asks you three sets of questions and writes a design record before any code, or build it directly?" A "no" goes straight to step 1. To follow the flow, read `../design/SKILL.md`, beside this skill's folder. It sets the order of its stages and the steps below.
+
 1. Clarify. Use `mattpocock-skills:grilling` and `mattpocock-skills:domain-modeling` together. Ask the user for decisions; look facts up yourself. Done when no open question would change the design.
 2. Check the design. If the change adds a module, moves a boundary, changes a data model or adds a dependency, use `mattpocock-skills:codebase-design` to shape it and record the decision in `docs/adr/`. If a question needs running code to settle, use `mattpocock-skills:prototype`. Done when the user has agreed to the shape in one or two sentences.
 3. Size the work.
@@ -29,7 +31,7 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
    - It needs more than one session: stop here. The next three upstream skills publish to the issue tracker, and their author allows only the user to start them. Tell the user to type them in order: `/mattpocock-skills:to-spec`, `/mattpocock-skills:to-tickets`, `/mattpocock-skills:implement-spec`. Each ticket's build still ends with steps 5 to 8 below.
    - It is too unclear to size: tell the user to type `/mattpocock-skills:wayfinder`.
 4. Build with `mattpocock-skills:tdd`, one behaviour at a time, at the seams agreed in step 1.
-5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved.
+5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved. With the design flow on, its stage 7 runs here, before the review.
 6. Review. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
    - bugs: the built-in `code-review` skill at effort `high`;
    - spec and standards: `mattpocock-skills:code-review`, with the merge base of the default branch as its fixed point;

@@ -72,6 +72,24 @@ _Avoid_: autonomy level
 Pull requests whose branches are each cut from the one before, so they merge in order from the bottom up.
 _Avoid_: stack, chain, train
 
+### Designing a screen
+
+**Design flow**:
+The seven checked stages that take user interface work from the problem to built screens. The `design` skill runs it inside the full **Lane**, and only when the owner wants it.
+_Avoid_: design track, design lane, design pipeline, UX process
+
+**Design record**:
+The folder `docs/design/<slug>/` in a **Product repo**, with one file per stage of the **Design flow**. Every item in it has an id and cites the earlier items it rests on.
+_Avoid_: design doc, design spec, design log
+
+**Visual direction**:
+The look the owner picked for a product: its layout idea, its typefaces and what each colour means. It is kept in `docs/design/DESIGN.md` and `docs/design/design.tokens.json`.
+_Avoid_: theme, style guide, look and feel, aesthetic
+
+**Critic**:
+A subagent in a fresh context that sees only rendered screenshots and the product's point of view, and returns at most seven findings.
+_Avoid_: design reviewer, judge, evaluator
+
 ### Keeping the factory honest
 
 **Finding**:

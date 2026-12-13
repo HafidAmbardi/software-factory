@@ -12,6 +12,7 @@ The table is generated from `toolbox.json` in the factory repository. Do not edi
 | security-audit | optional | `claude plugin install security-audit@software-factory` | deep-security-audit |
 | language-server plugins | recommended | `claude plugin install pyright-lsp@claude-plugins-official (Python) or typescript-lsp@claude-plugins-official (TypeScript)` | code-navigation |
 | skill-creator | recommended | `claude plugin install skill-creator@claude-plugins-official` | skill-authoring |
+| frontend-design | recommended | `claude plugin install frontend-design@claude-plugins-official` | visual-direction, interface-copy |
 <!-- generated:upstream-plugins:end -->
 
 `pstack` and `security-audit` install from the `software-factory` marketplace, which holds each at a reviewed commit. If `claude plugin marketplace list` does not show that marketplace, add it first with `claude plugin marketplace add` and the location of the factory repository: a local path, or its owner and name on GitHub.

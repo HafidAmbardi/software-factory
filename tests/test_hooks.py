@@ -506,6 +506,96 @@ class GuardBashTest(HookTestCase):
             ],
         )
 
+    def test_finds_a_push_or_merge_wherever_a_command_can_start(self) -> None:
+        self.start_on_branch("my-branch")
+        self.assert_decisions(
+            "ask",
+            [
+                "(cd app && git push origin main)",
+                "if git push origin main; then echo ok; fi",
+                "if ! git push origin main; then exit 1; fi",
+                "timeout 60 git push origin main",
+                "git push \\\n  origin main",
+                'GIT_SSH_COMMAND="ssh -i key" git push origin main',
+                "echo done # don't stop\ngit push origin main",
+                "git push origin 'refs/heads/*'",
+                "gh -R o/r pr merge 3",
+                "gh pr -R o/r merge 3 --squash",
+                "gh api \\\n  --method PUT \\\n  /repos/o/r/pulls/3/merge",
+                "gh api -X PUT repos/o/r/pulls/$PR/merge",
+                "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+                "gh pr list --json number -q '.[].number' | xargs -n1 gh pr merge --squash",
+            ],
+        )
+
+    def test_follows_a_branch_change_earlier_in_the_command(self) -> None:
+        self.start_on_branch("main")
+        self.git("branch", "my-branch")
+        self.git("worktree", "add", "-q", os.path.join(self.project_dir, "ignored", "side"), "my-branch")
+        self.assert_decisions(
+            None,
+            [
+                "git switch -c fix && git commit -am x && git push -u origin HEAD",
+                "git checkout -b fix; git push",
+                "git checkout my-branch && git push",
+                "cd ignored/side && git push",
+                "git -C ignored/side push -u origin HEAD",
+            ],
+        )
+        self.git("checkout", "-q", "-b", "other")
+        self.assert_decisions(
+            "ask",
+            ["git checkout main && git merge --no-ff my-branch && git push", "git switch main; git push origin HEAD"],
+        )
+
+    def test_reads_only_refspecs_as_refspecs(self) -> None:
+        self.start_on_branch("main")
+        self.assert_decisions(
+            "ask",
+            [
+                "git push origin > push.log 2>&1",
+                "git push -o ci.skip origin",
+                'git push -u origin "$(git branch --show-current)"',
+                "git push -u origin $(git rev-parse --abbrev-ref HEAD)",
+            ],
+        )
+        self.assert_decisions(None, ["git push origin my-branch > main", "gh api repos/o/r/pulls/3/merge"])
+
+    def test_passes_every_shape_when_it_is_only_mentioned(self) -> None:
+        shapes = [
+            "git push origin main",
+            "git push -u origin main",
+            "git push origin HEAD:main",
+            "git push origin my-branch:main",
+            "git push origin refs/heads/my-branch:refs/heads/main",
+            "git push origin +main",
+            "git push origin --delete main",
+            "git push --all origin",
+            "git -C some/dir push origin main",
+            "git push",
+            "git push origin",
+            "git push -u origin HEAD",
+            "npm test && git push origin main",
+            "gh pr merge 3 --merge",
+            "gh pr merge --auto --squash",
+            "gh api -X PUT repos/o/r/pulls/3/merge",
+        ]
+        self.start_on_branch("main")
+        for mention in (
+            'echo "{}"',
+            "git commit -m 'Run the tests, then {}'",
+            'git commit -m "Say why:\n{}\nasks"',
+            "cat > notes.md <<'EOF'\nIt isn't run:\n{}\nEOF",
+        ):
+            self.assert_decisions(None, [mention.format(shape) for shape in shapes])
+
+    def test_a_very_long_command_is_quick(self) -> None:
+        self.start_on_branch("my-branch")
+        for command in ("git push origin " + "a" * 400000, "git push <<A\n" * 30000, "git push 'x" * 40000):
+            started = time.monotonic()
+            self.decision_for(command)
+            self.assertLess(time.monotonic() - started, 5)
+
     def test_the_default_branch_can_have_another_name(self) -> None:
         self.start_on_branch("trunk")
         self.assertIsNone(self.decision_for("git push"))

@@ -1228,8 +1228,9 @@ def render_report(plan: Dict[str, Any]) -> str:
 
 
 def require_open_gate(tracker: GitHub, action: str) -> None:
-    gate = Gate(tracker.settings.writes, tracker.can_write(), tracker.switch()[0], tracker.writes_supported)
-    blocker = gate.blocker(action)
+    enabled, unreadable = tracker.switch()
+    gate = Gate(tracker.settings.writes, tracker.can_write(), enabled, tracker.writes_supported)
+    blocker = unreadable or gate.blocker(action)
     if blocker:
         raise GateClosed(blocker)
 

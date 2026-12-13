@@ -199,6 +199,11 @@ class CheckRepoTest(FixtureTestCase):
         write(self.root / "docs" / "data.json", "{nope")
         self.assert_problem("docs/data.json")
 
+    def test_invalid_json_in_an_agent_worktree_is_ignored(self) -> None:
+        write(self.root / ".claude" / "worktrees" / "agent-1" / "broken.json", "{nope")
+        status, lines = run(CHECK_REPO, "--repo", str(self.root))
+        self.assertEqual(status, 0, lines)
+
     def test_marketplace_bad_sha_and_source(self) -> None:
         data = json.loads(self.read(".claude-plugin/marketplace.json"))
         data["plugins"][1]["source"]["sha"] = "short"

@@ -193,6 +193,13 @@ class AuditFactsTest(unittest.TestCase):
         files = {d["file"] for d in dead}
         self.assertEqual(files, {"docs/guide.md"})
 
+    def test_dead_references_ignore_agent_worktrees_but_not_the_rest_of_the_claude_folder(self) -> None:
+        link = "[x](missing.md)\n"
+        write(self.root / ".claude" / "worktrees" / "agent-1" / "docs" / "other.md", link)
+        write(self.root / ".claude" / "rules" / "ui.md", link)
+        files = {d["file"] for d in self.report()["dead_references"]}
+        self.assertEqual(files, {"docs/guide.md", ".claude/rules/ui.md"})
+
     def test_no_audit_is_overdue(self) -> None:
         report = self.report()
         self.assertIsNone(report["last_audit"])

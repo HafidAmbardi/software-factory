@@ -1307,19 +1307,43 @@ class PullRowsTest(unittest.TestCase):
         call = next(call for call in world.calls() if call["method"] == "CHECKS")
         self.assertEqual((call["program"], call["hostname"], call["header"]), ("gh", "github.com/octo/widgets", "bucket"))
 
-    def test_conflict_that_github_still_works_out_is_read_once_more(self) -> None:
+    def test_what_github_says_about_the_merge_is_the_last_step(self) -> None:
+        blocked = "GitHub does not let it merge yet: a required check or review is missing"
+        cases: Tuple[Tuple[str, Tuple[str, ...], Optional[str]], ...] = (
+            ("CLEAN", ("pass",), self.ready),
+            ("UNSTABLE", ("pass", "skipping"), self.ready),
+            ("CLEAN", (), None),
+            ("BLOCKED", ("pass",), blocked),
+            ("BLOCKED", (), blocked),
+            ("BLOCKED", ("pass", "pending"), None),
+            ("BLOCKED", ("pass", "fail"), "1 check failed"),
+            ("BEHIND", ("pass",), "GitHub does not let it merge yet: its branch is behind the base branch"),
+        )
         world = GitHubWorld(self)
-        for number in (9, 10):
+        for number, (merge_state, buckets, _) in enumerate(cases, start=1):
+            world.checks(world.pull(number, merge_state=merge_state), *buckets)
+        world.green_pull(9, merge_state="BLOCKED", draft=True)
+        self.assertEqual([item.get("reason") for item in world.plan()["items"]], [reason for _, _, reason in cases] + [None])
+
+    def test_merge_state_still_unknown_is_asked_for_again_within_one_limit_for_the_run(self) -> None:
+        world = GitHubWorld(self)
+        for number in range(1, 7):
             world.green_pull(number, merge_state="UNKNOWN")
-        waited: List[float] = []
+        pauses: List[float] = []
 
         def answer_in_the_meantime(seconds: float) -> None:
-            waited.append(seconds)
-            world.facts(9, mergeStateStatus="DIRTY")
+            pauses.append(seconds)
+            if len(pauses) == 2:
+                world.facts(1, mergeStateStatus="DIRTY")
 
         with mock.patch.object(sweep.time, "sleep", answer_in_the_meantime):
-            self.assertEqual(decided(world.plan()), [(9, "report", "merge conflict"), (10, "none", None)])
-        self.assertEqual(len(waited), 2)
+            plan = world.plan()
+        self.assertEqual(decided(plan), [(1, "report", "merge conflict")] + [
+            (number, "report", "GitHub has not worked out yet whether it can merge") for number in range(2, 7)
+        ])
+        self.assertEqual([world.requested().count("QUERY %d" % number) for number in range(1, 7)], [3, 4, 4, 3, 1, 1])
+        self.assertEqual(len(pauses), 10)
+        self.assertLessEqual(sum(pauses), 20)
 
     def test_stacked_pull_request_names_the_one_that_merges_first(self) -> None:
         world = GitHubWorld(self)

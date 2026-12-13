@@ -61,8 +61,8 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
-| `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. |
-| `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before a waiting item is reported. |
+| `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block and `risk_paths` from the default branch, so a branch cannot change its own rules. |
+| `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
 | `sweep.trusted_logins` | Accounts whose text a sweep may read although they have no write access. Leave it empty unless you know why. |
 | `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
@@ -242,17 +242,55 @@ Copies the template tree into the target. `--templates` defaults to the `templat
 `sweep.py label --repo-dir PATH --all`
 `sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback [--body-file PATH]`
 
-Plans and carries out one sweep of the open issues and pull requests (decision 0018). It decides from fields alone, so that a model reads its output and never the tracker. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists every key, row and rule; this section holds what other parts rely on.
+Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
 
-- `plan` never writes. With `--format report` it prints what a sweep reads first: the counts, then the setting in force or every reason why no write is allowed, then the items under "Needs you", "Will do", "Ready for the queue" and "Deferred". Items without a title that are alike share a line.
-- Without `--format` it prints one object with `enabled`, `writes`, `can_write`, `counts`, `notes` and `items`, one item on each line. Each item has a `row` (which rule matched), an `action`, whether that action is `allowed`, and a `reason`. What is empty is left out, and a `body` is there only where a step reads one. `--action NAME` keeps the items that have this action and are allowed.
-- Actions: `none`, `report`, `queue`, `set-label:<label>` and `judge-readiness`.
-- Trust comes from the host, not from text. An account is trusted when it has write or admin permission or is listed in `sweep.trusted_logins`. A failed lookup means untrusted. An item by an untrusted account or a bot carries `text_chars` in place of its title and body, and a comment is named by its id.
-- `queue` is given only to an issue that carries `ready-for-agent` from a trusted account. `build_from`, and the issue's line in the report, name the text to build from: its body, or one comment by id.
-- `label` and `judge` rebuild the entry of one open item from live data and refuse unless it carries exactly that action and allows it. `sweep.writes`, the switch `AGENTS_ENABLED` and the viewer's permission decide what is allowed. Nothing merges, approves, closes or pushes.
-- `label --all` does the same for each allowed `set-label` action of a fresh plan, at most 50 in one run. It prints `added` (a count for each label), `refused` (each item with the reason) and `left`. A refused item does not change the exit status.
-- `judge` keeps one comment for each issue, edits it in place, and hands the issue to a person after two looks.
-- GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports and refuses every write. That part has never run against a live GitLab server: it was written from GitLab's documentation and tested with made-up answers.
+What it trusts:
+
+- An account is trusted when it has write or admin permission, or is listed in `sweep.trusted_logins`. A bot never is. A lookup that fails is not kept, and the item it was needed for is only reported.
+- A text is trusted when its author is, and everybody else who edited it by GitHub's own history. An issue that holds GitHub's line "Originally posted by" is not, because it was made from another post. Only a trusted title, body or comment is printed. The rest of the output is numbers, logins of trusted accounts, the factory's own labels and the script's own words.
+- `sweep.*` and `risk_paths` come from the file on the default branch, never from the checkout. A missing file or a value that is not valid means the default, with a note. In a glob, `**` spans any number of folders and `*` stays inside one.
+
+Each open item gets one step: `none`, `report`, `queue`, `judge-readiness` or `set-label:<label>`. For an issue it follows from the state label. These are the default names of the upstream triage skills, and neither the sweep nor the Queue lane knows others.
+
+| Label | Step |
+|---|---|
+| none | `judge-readiness` when the issue's text is trusted, else `set-label:needs-triage`. |
+| `needs-info` | `none` until the reporter writes something new. Then `judge-readiness`, or `set-label:ready-for-human` when the sweep has looked twice. `report` when the issue's text or the reply is not trusted. |
+| `ready-for-agent` | `queue` when a trusted account set the label, no open issue blocks it, no open pull request closes it and there is a trusted text to build from. `none` while it waits for an issue or a pull request. Else `report`. |
+| `needs-triage`, `ready-for-human` | `report` |
+| `wontfix` | `none`. The sweep never changes such an item. |
+| more than one | `set-label` with the newest when a trusted account set it, else `report`. Always `report` when one of them is `wontfix`. |
+
+- At most `sweep.max_items` issues are judged in one sweep, the oldest first. The others are deferred.
+- The text to build from is the newest trusted agent brief, which is a comment with the heading "Agent Brief" or with a line that begins with "Agent brief:". Without one it is the body. `build_from` and the report name it. If the sweep asked a trusted author something after that and got an answer, `question` and `replies` come with it.
+- An issue is blocked while GitHub counts an open issue that blocks it, or while the text to build from names an open one in a line or list that begins with "Blocked by".
+- An open pull request closes an issue when GitHub links the two and it comes from a branch of this repository or from a trusted account. GitHub does not link one that is stacked on another, so a closing word with the number in a trusted account's description counts too.
+
+On a pull request `needs-triage`, `ready-for-human`, `wontfix` and a double label mean the same as on an issue. Without them, one from a fork or from an account without write access gets `set-label:needs-triage`, or `report` while it carries `needs-info`. Any other, also one by a bot, gets the first of these as a `report`, or `none`:
+
+1. It has a merge conflict.
+2. Checks failed or were cancelled.
+3. Trusted accounts commented since the last push, in the conversation, in a review or on a line. The sweep's own comment does not count, nor does what the author answered inside a review thread.
+4. A trusted reviewer's request for changes stands.
+5. It changes a path in `risk_paths` and lacks the label: `set-label:risk:high`. The reason also says when 6 or 7 holds.
+6. Its checks are done. The reason says that only the owner's merge is missing, or what GitHub still asks for, and which pull request merges first when this one is stacked. A draft counts only with the label `agent`.
+7. It had no update for more than `sweep.stale_days` days.
+
+The output:
+
+- `plan` never writes. It looks at the 300 oldest open items. With `--format report` it prints what a sweep reads first: the counts, then the setting in force or every reason why no write is allowed, then the items under "Needs you", "Will do", "Ready for the queue" and "Deferred". An item with a title has its own line, and the others share one when they are alike. A section has at most 20 lines and a line at most 20 numbers.
+- Without `--format` it prints one object, with one item on each line. `--action NAME` keeps the items that have this step and are allowed, with the texts that the step reads.
+- When a call about one item fails, or an issue has more than 100 comments, that item becomes a `report`. When GitHub answers that there were too many requests, the run ends.
+
+The writes:
+
+- `sweep.writes`, the viewer's permission and the repository variable `AGENTS_ENABLED` decide what is allowed. The values `false`, `0`, `off` and `no` stop every write, and so does a variable that cannot be read. Without the variable nothing is stopped.
+- `label` and `judge` build the entry of one open item again from live data, and refuse unless it has exactly that step. Nothing merges, approves, closes or pushes.
+- `label` adds a state label before it removes the others. If it stops in between, the next sweep settles the two.
+- `label --all` does this for each allowed `set-label` step of a fresh plan, at most 50 in one run. It prints `added` (a count for each label), `refused` (each item with the reason) and `left`. A refused item does not change the exit status.
+- `judge` keeps at most one comment on an issue, edits it in place and then sets the label. The comment ends with `<!-- factory-sweep v1 {"looks":N,"last_comment":ID} -->`, which counts only in a trusted comment.
+
+GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports, and refuses every write. It does not read comments, reviews, edits, the label history or the switch there, so it prints no title and no text, queues nothing and never says that only the merge is missing. That part has never run against a live GitLab server: it was written from GitLab's documentation and tested with made-up answers.
 
 ### `skills/audit/scripts/audit_facts.py`
 

@@ -1103,6 +1103,22 @@ class IssueRowsTest(unittest.TestCase):
         self.assertEqual(item["brief"], "Some context.\r\n## Agent Brief: second plan\r\nDo this.")
         self.assertEqual(item["author_class"], "untrusted")
 
+    def test_brief_may_be_a_heading_or_a_line(self) -> None:
+        forms = {
+            "## Agent Brief\n\nDo this.": True,
+            "Sorted.\r\n\r\n### Agent brief (second plan)\r\nDo this.": True,
+            "Agent brief: in `docs/a.md`, do this.": True,
+            "> *Written by an agent.*\n\n**Agent brief:** do this.": True,
+            "The agent brief: it is still missing.": False,
+            "Agent brief needed, please.": False,
+        }
+        world = GitHubWorld(self)
+        for number, body in enumerate(forms, start=1):
+            world.ready_issue(number, author="carol", association="NONE")
+            world.comments(number, comment(number * 10, "owner", body, "OWNER"))
+        self.assertEqual([item.get("brief") for item in world.plan()["items"]],
+                         [body if counts else None for body, counts in forms.items()])
+
     def test_ready_issue_without_a_trusted_brief_is_reported(self) -> None:
         world = GitHubWorld(self)
         world.permission("bob", "read")

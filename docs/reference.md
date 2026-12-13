@@ -246,7 +246,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - Several problems in one entry are joined with `; ` in `error`.
 - `jobs`: `duplicates`, a list of `{ "job", "tools" }` for each job claimed by more than one tool across `upstream`, `builtin` and `local`.
-- `skills`: for each `SKILL.md` under `plugins/*/skills/` and `.claude/skills/`, outside any `templates/` folder: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`), `hash` (a sha256 over the names and the bytes of the files in the skill's folder; caches and files whose own name starts with a dot are left out).
+- `skills`: for each `SKILL.md` under `plugins/*/skills/`, outside any `templates/` folder, and for each `.claude/skills/<folder>/SKILL.md`: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`; without a `description` the first line of the body counts, as it does in Claude Code), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`), `hash` (a sha256 over the names and the bytes of the files in the skill's folder; caches and files whose own name starts with a dot are left out).
 - `description_budget`: `limit_per_skill` (1536), `over_limit` (names of skills whose `description_chars` exceeds it).
 - `instructions`: one entry per file, `AGENTS.md` and `CLAUDE.md` at the root, that exists: `path`, `lines`, `over_budget` (more than 150 lines).
 - `dead_references`: a list of `{ "file", "line", "target" }`.
@@ -255,14 +255,18 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
   - Scans `*.md` outside `reports/` and `research_notes/` at the root, `.claude/worktrees/`, any `templates/` directory, `.git`, `node_modules`, virtual environments and caches.
 - `config`: `present`, `errors` (unknown keys and wrong types, at the top level and one level down, such as `hooks.max_stop_blocks`; or one line when the file is not a JSON object).
 - `overdue`: `audit`, `improve` (booleans, by the cadence settings; true when there is no record, as in section 4).
-- `prompt_budget`: the text this repository and its plugins put in front of the agent whether or not it is needed, in characters.
-  - `instruction_characters`: `AGENTS.md` and `CLAUDE.md`, each with its `characters`. A line that only imports another file counts as 0.
-  - `listed`: for each plugin with a manifest, how many skills the model may start and the `characters` of their names, `description` and `when_to_use`. Skills that only the user may start are left out, as Claude Code leaves them out.
+- `prompt_budget`: the text this repository and its plugins put in front of the agent whether or not it is needed, in characters. It follows Claude Code's documentation on [instruction files](https://code.claude.com/docs/en/memory.md) and [skills](https://code.claude.com/docs/en/skills.md), for a session that starts in the root of the repository. Each file counts once, by its real path.
+  - `instruction_characters`: the files that load at session start, each with its `path` and `characters`.
+    - `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, or `AGENTS.md` and `.claude/AGENTS.md` when there is none of those three.
+    - The rules in `.claude/rules/` that have no `paths`.
+    - What any of these import with `@path`, up to four hops away.
+    - The front matter of a rule and an HTML comment on lines of its own do not count, because Claude Code removes them.
+  - `listed`: for each plugin with a manifest, how many skills the model may start and the `characters` of their names, `description` and `when_to_use`, of which at most 1536 count for one skill. The project's own skills and commands, in `.claude/skills/` and `.claude/commands/`, are one entry with a null `plugin`. Skills that only the user may start are left out, as Claude Code leaves them out. A skill with `paths` counts, because the documentation does not say whether it is listed before a file matches.
   - `hook_notes`: for each plugin with a `ROUTING_NOTE`, its length under `per_prompt_characters` or `session_start_characters`, by `routing.reminder`. Both are 0 without a config file, because the hooks then print nothing.
   - `session_start_characters` and `per_prompt_characters`: the sums.
   - `similar_descriptions`: pairs of model-started skills whose descriptions share at least half of their words, with the `overlap`.
   - `limits`: the `budget` settings in force. `over`: one sentence for each limit that is passed, and one when anything is added to every prompt.
-  - Not counted: upstream plugins, other people's settings and Claude Code's own text. `/context` and `/skill-doctor` show those in a live session.
+  - Not counted: installed plugins, which in a product repository include the factory; files outside the repository; linked folders of rules and commands; the descriptions of subagents; MCP servers; settings that hide a file or a skill; and Claude Code's own text. A listing that is too long for Claude Code loses descriptions, and here it counts in full. `/context` and `/skill-doctor` show what a live session holds.
 - `evals`: what was measured.
   - `cases` (a count) and `by_skill`. A case covers a skill when its folder has the skill's name or starts with it and a hyphen, or when the skill is in the case's `tags`.
   - `results`: for each case, the newest `docs/factory/evals/YYYY-MM-DD.json` that holds it: `file`, and `delta`, which is null when the record has no number there. A run of one case on a new day leaves the results of the others as they were.

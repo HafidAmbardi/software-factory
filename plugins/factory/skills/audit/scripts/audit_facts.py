@@ -31,7 +31,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
 DESCRIPTION_LIMIT = 1536
@@ -50,6 +50,12 @@ FRONT_KEY = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 REFERENCE_LINK = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")
 INLINE_CODE = re.compile(r"`+[^`]*`+")
+INSTRUCTION_FILES = (("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"), ("AGENTS.md", ".claude/AGENTS.md"))
+IMPORT = re.compile(r"(?:^|\s)@((?:\\ |\S)+)")
+IMPORT_HOPS = 4
+COMMENT_BLOCK = re.compile(
+    r"(^[ \t]*(```|~~~).*?^[ \t]*\2)|^[ \t]*<!--.*?-->[ \t]*(?:\n|\Z)", re.DOTALL | re.MULTILINE
+)
 FACTORY_MENTION = re.compile(r"(?<![\w/])/factory:([a-z0-9][a-z0-9_-]*)")
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache"}
@@ -220,7 +226,7 @@ def parse_sha_map(value: str) -> Dict[str, str]:
 
 
 def is_truthy(value: Optional[str]) -> bool:
-    return value is not None and value.strip().lower() in ("true", "yes", "on")
+    return value is not None and value.strip().lower() in ("true", "yes", "on", "1")
 
 
 def claude_version(claude_bin: Optional[str]) -> Optional[str]:
@@ -494,6 +500,16 @@ def duplicate_jobs(toolbox: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{"job": job, "tools": tools} for job, tools in sorted(owners.items()) if len(tools) > 1]
 
 
+def distinct_files(paths: Iterable[Path], known: Iterable[Path] = ()) -> List[Path]:
+    seen = {path.resolve() for path in known}
+    distinct: List[Path] = []
+    for path in sorted(paths):
+        if path.is_file() and path.resolve() not in seen:
+            seen.add(path.resolve())
+            distinct.append(path)
+    return distinct
+
+
 def skill_files(repo: Path) -> List[Tuple[Path, Optional[Path]]]:
     found: List[Tuple[Path, Optional[Path]]] = []
     plugins = repo / "plugins"
@@ -504,12 +520,8 @@ def skill_files(repo: Path) -> List[Tuple[Path, Optional[Path]]]:
                 for skill in sorted(skills_dir.rglob("SKILL.md")):
                     if "templates" not in skill.relative_to(skills_dir).parts:
                         found.append((skill, plugin))
-    local = repo / ".claude" / "skills"
-    if local.is_dir():
-        for skill in sorted(local.rglob("SKILL.md")):
-            if "templates" not in skill.relative_to(local).parts:
-                found.append((skill, None))
-    return found
+    own = distinct_files((repo / ".claude" / "skills").glob("*/SKILL.md"), [path for path, _ in found])
+    return found + [(path, None) for path in own]
 
 
 def has_evals(plugin: Optional[Path], skill_name: str) -> bool:
@@ -534,21 +546,33 @@ def folder_hash(folder: Path) -> str:
     return combined.hexdigest()
 
 
+def skill_record(path: Path, plugin: Optional[Path]) -> Dict[str, Any]:
+    fields, body, _ = split_front_matter(read_text(path) or "")
+    return {
+        "name": fields.get("name") or path.parent.name,
+        "file": path,
+        "plugin": plugin,
+        "description": fields.get("description") or next((line.strip() for line in body if line.strip()), ""),
+        "when_to_use": fields.get("when_to_use", ""),
+        "body_lines": len(body),
+        "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
+    }
+
+
 def skill_records(repo: Path) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
-    for path, plugin in skill_files(repo):
-        fields, body, _ = split_front_matter(read_text(path) or "")
-        records.append({
-            "name": fields.get("name") or path.parent.name,
-            "file": path,
-            "plugin": plugin,
-            "description": fields.get("description", ""),
-            "when_to_use": fields.get("when_to_use", ""),
-            "body_lines": len(body),
-            "model_invocable": not is_truthy(fields.get("disable-model-invocation")),
-            "hash": folder_hash(path.parent),
-        })
-    return records
+    return [dict(skill_record(path, plugin), hash=folder_hash(path.parent)) for path, plugin in skill_files(repo)]
+
+
+def command_records(repo: Path) -> List[Dict[str, Any]]:
+    folder = repo / ".claude" / "commands"
+    return [
+        dict(skill_record(path, None), name=":".join(path.relative_to(folder).with_suffix("").parts))
+        for path in distinct_files(folder.rglob("*.md"))
+    ]
+
+
+def description_length(record: Dict[str, Any]) -> int:
+    return len(record["description"]) + len(record["when_to_use"])
 
 
 def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -556,7 +580,7 @@ def skill_facts(repo: Path, records: List[Dict[str, Any]]) -> List[Dict[str, Any
         {
             "name": record["name"],
             "path": record["file"].relative_to(repo).as_posix(),
-            "description_chars": len(record["description"]) + len(record["when_to_use"]),
+            "description_chars": description_length(record),
             "body_lines": record["body_lines"],
             "model_invocable": record["model_invocable"],
             "has_evals": has_evals(record["plugin"], record["name"]),
@@ -581,16 +605,45 @@ def manifest_plugins(repo: Path) -> List[Tuple[Path, str]]:
     return found
 
 
+def lines_without_code(text: str) -> Iterator[Tuple[str, str]]:
+    fence = ""
+    for line in text.splitlines():
+        marker = line.lstrip()[:3]
+        if marker in ("```", "~~~") and fence in ("", marker):
+            fence = "" if fence else marker
+            yield line, ""
+        else:
+            yield line, "" if fence else INLINE_CODE.sub("", line)
+
+
+def imported_files(text: str, folder: Path) -> List[Path]:
+    names = [name.replace("\\ ", " ") for _, visible in lines_without_code(text) for name in IMPORT.findall(visible)]
+    return [folder / name for name in names if os.path.isfile(folder / name)]
+
+
+def session_start_files(repo: Path) -> Iterator[Tuple[Path, str]]:
+    groups = [[repo / name for name in names if (repo / name).is_file()] for names in INSTRUCTION_FILES]
+    for path in groups[0] or groups[1]:
+        yield path, read_text(path) or ""
+    for path in distinct_files((repo / ".claude" / "rules").rglob("*.md")):
+        fields, body, _ = split_front_matter(read_text(path) or "")
+        if not fields.get("paths"):
+            yield path, "".join(line + "\n" for line in body)
+
+
 def instruction_characters(repo: Path) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
-    for name in ("AGENTS.md", "CLAUDE.md"):
-        path = repo / name
-        if not path.is_file():
+    seen: Set[Path] = set()
+    waiting = [(path, text, 0) for path, text in session_start_files(repo)]
+    for path, text, hops in waiting:
+        real = path.resolve()
+        if real in seen or repo.resolve() not in real.parents:
             continue
-        lines = (read_text(path) or "").splitlines(keepends=True)
-        if name == "CLAUDE.md":
-            lines = [line for line in lines if line.strip() != "@AGENTS.md"]
-        results.append({"path": name, "characters": len("".join(lines))})
+        seen.add(real)
+        text = COMMENT_BLOCK.sub(r"\1", text)
+        results.append({"path": real.relative_to(repo.resolve()).as_posix(), "characters": len(text)})
+        if hops < IMPORT_HOPS:
+            waiting.extend((file, read_text(file) or "", hops + 1) for file in imported_files(text, real.parent))
     return results
 
 
@@ -659,26 +712,26 @@ def similar_descriptions(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"skills": [first, second], "overlap": round(overlap, 2)} for overlap, first, second in pairs]
 
 
-def records_of(records: List[Dict[str, Any]], plugin: Path) -> List[Dict[str, Any]]:
+def records_of(records: List[Dict[str, Any]], plugin: Optional[Path]) -> List[Dict[str, Any]]:
     return [record for record in records if record["plugin"] == plugin]
 
 
+def listing(plugin: Optional[str], skills: List[Dict[str, Any]]) -> Dict[str, Any]:
+    characters = sum(len(skill["name"]) + min(description_length(skill), DESCRIPTION_LIMIT) for skill in skills)
+    return {"plugin": plugin, "skills": len(skills), "characters": characters}
+
+
 def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    plugins = manifest_plugins(repo)
     reminder = routing_reminder(repo, config)
     limits = budget_limits(config)
     instructions = instruction_characters(repo)
     listed: List[Dict[str, Any]] = []
     hook_notes: List[Dict[str, Any]] = []
     invocable_all: List[Dict[str, Any]] = []
-    for folder, name in plugins:
+    for folder, name in manifest_plugins(repo):
         invocable = [r for r in records_of(records, folder) if r["model_invocable"]]
         invocable_all.extend(invocable)
-        listed.append({
-            "plugin": name,
-            "skills": len(invocable),
-            "characters": sum(len(r["name"]) + len(r["description"]) + len(r["when_to_use"]) for r in invocable),
-        })
+        listed.append(listing(name, invocable))
         note = routing_note_length(folder)
         if note is not None:
             hook_notes.append({
@@ -686,6 +739,13 @@ def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, An
                 "per_prompt_characters": note if reminder == "prompt" else 0,
                 "session_start_characters": note if reminder == "session" else 0,
             })
+    own = records_of(records, None)
+    skill_names = {record["name"] for record in own}
+    own += [record for record in command_records(repo) if record["name"] not in skill_names]
+    invocable = [record for record in own if record["model_invocable"]]
+    if invocable:
+        invocable_all.extend(invocable)
+        listed.append(listing(None, invocable))
     session_start = (
         sum(entry["characters"] for entry in instructions)
         + sum(entry["characters"] for entry in listed)
@@ -697,12 +757,12 @@ def prompt_budget(repo: Path, config: Dict[str, Any], records: List[Dict[str, An
         over.append("Session-start text is %d characters, over the limit of %d."
                     % (session_start, limits["session_start_characters"]))
     for record in invocable_all:
-        length = len(record["description"]) + len(record["when_to_use"])
+        length = description_length(record)
         if length > limits["description_characters"]:
             over.append("The description of skill %s is %d characters, over the limit of %d."
                         % (record["name"], length, limits["description_characters"]))
     for entry in listed:
-        if entry["skills"] > limits["listed_skills"]:
+        if entry["plugin"] and entry["skills"] > limits["listed_skills"]:
             over.append("Plugin %s lists %d model-invocable skills, over the limit of %d."
                         % (entry["plugin"], entry["skills"], limits["listed_skills"]))
     if per_prompt > 0:
@@ -948,23 +1008,10 @@ def dead_references(repo: Path) -> List[Dict[str, Any]]:
         if text is None:
             continue
         relative = path.relative_to(repo).as_posix()
-        in_fence = False
-        fence_marker = ""
-        for number, line in enumerate(text.splitlines(), start=1):
+        for number, (line, visible) in enumerate(lines_without_code(text), start=1):
             for match in FACTORY_MENTION.finditer(line):
                 if match.group(1) not in skills:
                     results.append({"file": relative, "line": number, "target": "/factory:" + match.group(1)})
-            stripped = line.lstrip()
-            if stripped.startswith("```") or stripped.startswith("~~~"):
-                marker = stripped[:3]
-                if not in_fence:
-                    in_fence, fence_marker = True, marker
-                elif marker == fence_marker:
-                    in_fence = False
-                continue
-            if in_fence:
-                continue
-            visible = INLINE_CODE.sub("", line)
             targets = [m.group(1) for m in INLINE_LINK.finditer(visible)]
             reference = REFERENCE_LINK.match(visible)
             if reference:

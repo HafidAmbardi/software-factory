@@ -160,8 +160,8 @@ def verdict(author: str, state: str, association: str = "NONE") -> Dict[str, Any
     return {"state": state, "author": actor(author), "authorAssociation": association}
 
 
-def labeled(label: str, login: Optional[str]) -> Dict[str, Any]:
-    return {"label": {"name": label}, "actor": actor(login)}
+def labeled(label: str, login: Optional[str], age: float = 6.0) -> Dict[str, Any]:
+    return {"createdAt": days_ago(age), "label": {"name": label}, "actor": actor(login)}
 
 
 def decided(plan: Dict[str, Any]) -> List[Tuple[int, str, Optional[str]]]:
@@ -1014,7 +1014,32 @@ class IssueRowsTest(unittest.TestCase):
         world.events(2, labeled("ready-for-agent", "owner"))
         item = world.item(2)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-ready", "queue", True))
-        self.assertEqual(item["build_from"], "body")
+        self.assertEqual((item["build_from"], item["body"]), ("the issue body", "A body"))
+
+    def test_answers_to_the_sweep_go_into_the_queue_with_the_body(self) -> None:
+        world = GitHubWorld(self)
+        asked = comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=5)
+        first = comment(30, "owner", "It is version 2.", "OWNER", age=4)
+        second = comment(31, "owner", "On Linux.", "OWNER", age=2)
+        early, late = (comment(number, "owner", "## Agent Brief\nDo this.", "OWNER", age=age) for number, age in ((10, 6), (40, 1)))
+        for number, thread in enumerate((
+            [first], [asked], [asked, first], [asked, first, second], [early, asked, first], [asked, first, late],
+        ), start=1):
+            world.issue(number, labels=["ready-for-agent"])
+            world.events(number, labeled("ready-for-agent", "owner", age=0.5))
+            world.comments(number, *thread)
+        items = world.plan()["items"]
+        self.assertEqual([item["action"] for item in items], ["queue"] * 6)
+        self.assertEqual([item["build_from"] for item in items], [
+            "the issue body", "the issue body", "the issue body and comment 30", "the issue body and comments 30, 31",
+            "the agent brief in comment 10 and comment 30", "the agent brief in comment 40",
+        ])
+        self.assertEqual([(item.get("question"), item.get("replies")) for item in items], [
+            (None, None), (None, None), ("Which version?", ["It is version 2."]),
+            ("Which version?", ["It is version 2.", "On Linux."]), ("Which version?", ["It is version 2."]), (None, None),
+        ])
+        self.assertEqual([item.get("body") for item in items], ["A body"] * 4 + [None] * 2)
+        self.assertEqual([item.get("brief") for item in items], [None] * 4 + ["## Agent Brief\nDo this."] * 2)
 
     def test_ready_issue_by_an_untrusted_author_is_queued_from_the_newest_trusted_brief(self) -> None:
         world = GitHubWorld(self)
@@ -1031,7 +1056,8 @@ class IssueRowsTest(unittest.TestCase):
         )
         item = world.item(2)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-ready", "queue", True))
-        self.assertEqual(item["build_from"], {"comment_id": 12})
+        self.assertEqual(item["build_from"], "the agent brief in comment 12")
+        self.assertEqual(item["brief"], "Some context.\r\n## Agent Brief: second plan\r\nDo this.")
         self.assertEqual(item["author_class"], "untrusted")
 
     def test_ready_issue_without_a_trusted_brief_is_reported(self) -> None:
@@ -1099,26 +1125,54 @@ class IssueRowsTest(unittest.TestCase):
             (4, "none", "labelled wontfix, which the sweep never changes"),
         ])
 
-    def test_reply_from_a_trusted_author_is_judged(self) -> None:
+    def test_reply_is_found_whoever_wrote_after_it_and_reaches_the_judge(self) -> None:
         world = GitHubWorld(self)
         world.permission("alice", "write")
-        world.issue(4, author="alice", association="COLLABORATOR", labels=["needs-info"])
-        world.comments(4, comment(30, "alice", "It is version 2.", "COLLABORATOR"))
-        item = world.item(4)
-        self.assertEqual((item["row"], item["action"], item["looks"]), ("issue-needs-info", "judge-readiness", 0))
-
-    def test_reply_after_one_look_is_judged_again(self) -> None:
-        world = GitHubWorld(self)
-        world.permission("alice", "write")
-        world.issue(4, author="alice", association="COLLABORATOR", labels=["needs-info"])
+        world.issue(4, author="alice", association="COLLABORATOR", labels=["needs-info"], title="Crash", body="It crashes.")
+        world.events(4, labeled("needs-info", "owner", age=4))
         world.comments(
             4,
             comment(10, "alice", "Also on mobile.", "COLLABORATOR", age=5),
             comment(20, "owner", "Which version?\n\n" + marker(1, 10), "OWNER", age=4),
-            comment(30, "alice", "It is version 2.", "COLLABORATOR", age=1),
+            comment(30, "alice", "It is version 2.", "COLLABORATOR", age=3),
+            comment(31, "carol", "zq-chatter", "NONE", age=2.5),
+            comment(32, "alice", "On Linux.", "COLLABORATOR", age=2),
+            comment(33, "carol", "zq-chatter", "NONE", age=1.5),
+            comment(34, "owner", "Thanks, I will look.", "OWNER", age=1),
         )
         item = world.item(4)
         self.assertEqual((item["row"], item["action"], item["looks"]), ("issue-needs-info", "judge-readiness", 1))
+        self.assertEqual((item["title"], item["body"]), ("Crash", "It crashes."))
+        self.assertEqual((item["question"], item["replies"]), ("Which version?", ["It is version 2.", "On Linux."]))
+        self.assertNotIn("zq-", json.dumps(item))
+
+    def test_question_by_another_maintainer_is_the_one_that_counts(self) -> None:
+        world = GitHubWorld(self)
+        world.permission("bob", "write")
+        world.issue(4, labels=["needs-info"])
+        world.comments(
+            4,
+            comment(20, "bob", "Which version?\n\n" + marker(2, 10), "COLLABORATOR", age=4),
+            comment(21, "mallory", "Which wallet?\n\n" + marker(0), "NONE", age=3),
+            comment(30, "owner", "It is version 2.", "OWNER", age=1),
+        )
+        item = world.item(4)
+        self.assertEqual((item["action"], item["looks"]), ("set-label:ready-for-human", 2))
+
+    def test_label_set_by_hand_waits_for_what_the_reporter_writes_after_it(self) -> None:
+        world = GitHubWorld(self)
+        before = comment(20, "owner", "It is version 1.", "OWNER", age=5)
+        after = comment(30, "owner", "It is version 2.", "OWNER", age=1)
+        asked = comment(19, "owner", "Which version?\n\n" + marker(1), "OWNER", age=5.5)
+        for number, thread in ((4, [before]), (5, [before, after]), (6, [asked, before]), (7, [asked, before, after])):
+            world.issue(number, labels=["needs-info"])
+            world.events(number, labeled("needs-info", "owner", age=6), labeled("needs-info", "owner", age=4))
+            world.comments(number, *thread)
+        items = world.plan()["items"]
+        self.assertEqual([item["action"] for item in items], ["none", "judge-readiness"] * 2)
+        self.assertEqual([item.get("question") for item in items], [None, None, None, "Which version?"])
+        self.assertEqual([item.get("replies") for item in items],
+                         [None, ["It is version 2."], None, ["It is version 1.", "It is version 2."]])
 
     def test_reply_after_two_looks_goes_to_the_owner(self) -> None:
         world = GitHubWorld(self)
@@ -1133,6 +1187,7 @@ class IssueRowsTest(unittest.TestCase):
         for item in world.plan()["items"]:
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"]), ("issue-needs-info", "set-label:ready-for-human"))
+                self.assertNotIn("replies", item)
         self.assertEqual([item["looks"] for item in world.plan()["items"]], [2, 3])
 
     def test_reply_from_an_untrusted_author_is_reported(self) -> None:
@@ -1145,6 +1200,7 @@ class IssueRowsTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["row"], item["action"], item["reason"]),
                                  ("issue-needs-info", "report", "the reporter replied"))
+                self.assertNotIn("replies", item)
 
     def test_needs_info_without_a_new_reply_waits(self) -> None:
         world = GitHubWorld(self)
@@ -1157,11 +1213,7 @@ class IssueRowsTest(unittest.TestCase):
             comment(20, "owner", "Which version?\n\n" + marker(1, 10), "OWNER", age=4),
         )
         world.issue(5, author="alice", association="COLLABORATOR", labels=["needs-info"])
-        world.comments(
-            5,
-            comment(40, "alice", "It is version 2.", "COLLABORATOR", age=5),
-            comment(41, "bob", "Same here.", "COLLABORATOR", age=1),
-        )
+        world.comments(5, comment(41, "bob", "Same here.", "COLLABORATOR", age=1))
         world.issue(6, author="alice", association="COLLABORATOR", labels=["needs-info"])
         world.comments(6)
         world.issue(7, author="alice", association="COLLABORATOR", labels=["needs-info"])
@@ -1586,17 +1638,23 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual([call for call in world.requested() if "/files" in call or call.startswith("CHECKS")], [])
         self.assertNotIn("QUERY 4", world.requested())
 
-    def test_trusted_brief_is_named_by_id_and_never_printed(self) -> None:
+    def test_of_a_strangers_issue_only_the_trusted_brief_is_printed(self) -> None:
         world = GitHubWorld(self)
         world.issue(2, author="carol", association="NONE", labels=["ready-for-agent"], title="zq-title", body="zq-body")
         world.events(2, labeled("ready-for-agent", "owner"))
-        world.comments(2, comment(11, "owner", "## Agent Brief\nzq-brief quoting the reporter.", "OWNER"))
-        for form in ("json", "report"):
-            with self.subTest(form=form):
-                status, out, _ = world.run("plan", "--format", form)
-                self.assertEqual(status, 0)
-                self.assertNotIn(self.token, out)
-                self.assertIn("11", out)
+        world.comments(
+            2,
+            comment(10, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4),
+            comment(11, "owner", "## Agent Brief\nDo this.", "OWNER", age=3),
+            comment(12, "owner", "And which browser?\n\n" + marker(1), "OWNER", age=2),
+            comment(13, "carol", "zq-reply", "NONE", age=1),
+        )
+        status, out, _ = world.run("plan", "--action", "queue")
+        self.assertEqual(status, 0)
+        self.assertNotIn(self.token, out)
+        item = item_of(json.loads(out), 2)
+        self.assertEqual((item["brief"], item["build_from"]), ("## Agent Brief\nDo this.", "the agent brief in comment 11"))
+        self.assertNotIn("question", item)
 
 
 class StageTest(unittest.TestCase):
@@ -1978,12 +2036,14 @@ class PlanOutputTest(unittest.TestCase):
         for number in (2, 3):
             world.issue(number, author="carol", association="NONE", labels=["ready-for-agent"])
             world.events(number, labeled("ready-for-agent", "owner"))
-            world.comments(number, comment(number * 10, "owner", "## Agent Brief\nDo this.", "OWNER"))
-        world.issue(4, labels=["ready-for-agent"], title="Fix the footer")
+            world.comments(number, comment(number * 10, "owner", "## Agent Brief\nzq-brief", "OWNER"))
+        world.issue(4, labels=["ready-for-agent"], title="Fix the footer", body="zq-body")
         world.events(4, labeled("ready-for-agent", "owner"))
-        self.assertEqual(report_sections(world.report())["Ready for the queue"], [
-            "- 1 issue, untrusted: build from comment 20: #2",
-            "- 1 issue, untrusted: build from comment 30: #3",
+        report = world.report()
+        self.assertNotIn("zq-", report)
+        self.assertEqual(report_sections(report)["Ready for the queue"], [
+            "- 1 issue, untrusted: build from the agent brief in comment 20: #2",
+            "- 1 issue, untrusted: build from the agent brief in comment 30: #3",
             '- #4 issue, trusted, 1 day old: build from the issue body ("Fix the footer")',
         ])
 
@@ -2357,7 +2417,7 @@ class JudgeCommandTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out), {"item": 3, "verdict": "handback", "label": "ready-for-human", "comment_id": 9003})
         self.assertEqual(world.written(), [self.comments_path % 3, self.labels_path % 3])
-        self.assertEqual(world.sent(self.comments_path % 3), {"body": "This needs a decision on pricing.\n\n" + marker(1, 10)})
+        self.assertEqual(world.sent(self.comments_path % 3), {"body": "This needs a decision on pricing.\n\n" + marker(1)})
         self.assertEqual(world.sent(self.labels_path % 3), {"labels": ["ready-for-human"]})
 
     def test_looks_are_counted_on_the_existing_comment(self) -> None:
@@ -2378,7 +2438,33 @@ class JudgeCommandTest(unittest.TestCase):
         self.assertEqual(json.loads(out), {"item": 5, "verdict": "ready", "label": "ready-for-agent", "comment_id": 20})
         patch = "PATCH repos/octo/widgets/issues/comments/20"
         self.assertEqual(world.written(), [patch, self.labels_path % 5, "DELETE repos/octo/widgets/issues/5/labels/needs-info"])
-        self.assertEqual(world.sent(patch), {"body": "Which version?\n\n" + marker(2, 30)})
+        self.assertEqual(world.sent(patch), {"body": "Which version?\n\n" + marker(2, 10)})
+
+    def test_answer_is_not_lost_when_the_label_cannot_be_added(self) -> None:
+        world = self.world()
+        self.replied_after_one_look(world)
+        world.label_status = {5: 502}
+        status, out, _ = self.judge(world, 5, "ready")
+        self.assertEqual((status, out), (2, ""))
+        world.comments(
+            5,
+            comment(20, "owner", world.sent("PATCH repos/octo/widgets/issues/comments/20")["body"], "OWNER", age=4),
+            comment(30, "alice", "It is version 2.", "COLLABORATOR", age=1),
+        )
+        self.assertEqual(world.item(5)["action"], "set-label:ready-for-human")
+
+    def test_the_comment_of_another_maintainer_is_edited_instead_of_a_second_one(self) -> None:
+        world = self.world()
+        world.permission("bob", "write")
+        world.issue(5, author="alice", association="COLLABORATOR", labels=["needs-info"])
+        world.comments(
+            5,
+            comment(20, "bob", "Which version?\n\n" + marker(1), "COLLABORATOR", age=4),
+            comment(30, "alice", "It is version 2.", "COLLABORATOR", age=1),
+        )
+        status, out, _ = self.judge(world, 5, "needs-info", "And which browser?")
+        self.assertEqual((status, json.loads(out)["comment_id"]), (0, 20))
+        self.assertEqual(world.written(), ["PATCH repos/octo/widgets/issues/comments/20"])
 
     def test_body_at_the_length_limit_is_accepted(self) -> None:
         world = self.world()

@@ -176,6 +176,12 @@ def labeled(label: str, login: Optional[str], age: float = 6.0) -> Dict[str, Any
     return {"createdAt": days_ago(age), "label": {"name": label}, "actor": actor(login)}
 
 
+def closing(number: int, author: str = "owner", association: str = "OWNER", state: str = "OPEN", fork: bool = False,
+            repo: str = "octo/widgets") -> Dict[str, Any]:
+    return {"number": number, "state": state, "isCrossRepository": fork, "repository": {"nameWithOwner": repo},
+            "author": actor(author), "authorAssociation": association}
+
+
 def decided(plan: Dict[str, Any]) -> List[Tuple[int, str, Optional[str]]]:
     return [(item["number"], item["action"], item.get("reason")) for item in plan["items"]]
 
@@ -390,7 +396,13 @@ class GitHubWorld(World):
 
     def issue(self, number: int, **fields: Any) -> Dict[str, Any]:
         entry = self.listed(number, **fields)
-        self.facts(number, **edited())
+        entry["issue_dependencies_summary"] = {"blocked_by": 0, "total_blocked_by": 0, "blocking": 0, "total_blocking": 0}
+        self.facts(number, **edited(), closing={"nodes": []})
+        return entry
+
+    def ready_issue(self, number: int, **fields: Any) -> Dict[str, Any]:
+        entry = self.issue(number, labels=["ready-for-agent"], **fields)
+        self.events(number, labeled("ready-for-agent", "owner"))
         return entry
 
     def facts(self, number: int, **facts: Any) -> None:
@@ -698,6 +710,7 @@ class PaginationTest(unittest.TestCase):
         world.reviews(2, review("owner", "OWNER", answers=1))
         world.verdicts(2, verdict("owner", "APPROVED", "OWNER"))
         world.stacked_on(2, 1)
+        world.facts(1, closing={"nodes": [closing(9, state="MERGED")]})
         world.plan()
         for number in (1, 2):
             asked = world.sent("QUERY %d" % number)
@@ -1094,6 +1107,72 @@ class IssueRowsTest(unittest.TestCase):
         self.assertEqual((item["row"], item["action"]), ("issue-ready", "report"))
         self.assertEqual(item["reason"], "no agent brief from a person with write access")
         self.assertNotIn("build_from", item)
+
+    def test_ready_issue_waits_for_the_issues_that_block_it(self) -> None:
+        world = GitHubWorld(self)
+        native = world.ready_issue(1)
+        native["issue_dependencies_summary"].update(blocked_by=2, total_blocked_by=3)
+        world.ready_issue(2)["issue_dependencies_summary"].update(total_blocked_by=3)
+        for number, body in enumerate((
+            "Blocked by: #20, #21, #99\n\nBuild it.",
+            "Build it.\r\n\r\n## Blocked by\r\n\r\n- #20\r\n- octo/widgets#99\r\n\r\n## Notes\r\n- #21",
+            "**Blocked by:** https://github.com/octo/widgets/issues/21 and the open pull request #22",
+            "Blocked by: #99, gears/other#20\n\nSee #20.",
+            "## Blocked by\n\n- None (can start immediately)\n\nUnlike #20 and #21.",
+        ), start=3):
+            world.ready_issue(number, body=body)
+        world.ready_issue(8, body="Blocked by: #20")
+        world.comments(8, comment(80, "owner", "## Agent Brief\nBlocked by: #99", "OWNER"))
+        for number in (20, 21):
+            world.issue(number, labels=["wontfix"])
+        world.pull(22, labels=["wontfix"])
+        ready = "labelled ready by a person with write access"
+        self.assertEqual(decided(world.plan())[:8], [
+            (1, "none", "blocked by 2 open issues"),
+            (2, "queue", ready),
+            (3, "none", "blocked by 2 open issues"),
+            (4, "none", "blocked by 1 open issue"),
+            (5, "none", "blocked by 2 open issues"),
+            (6, "queue", ready),
+            (7, "queue", ready),
+            (8, "queue", ready),
+        ])
+        self.assertNotIn("QUERY 1", world.requested())
+
+    def test_ready_issue_that_an_open_pull_request_closes_is_not_queued_again(self) -> None:
+        world = GitHubWorld(self)
+        world.permission("alice", "write")
+        stranger = {"author": "carol", "association": "NONE"}
+        colleague = {"author": "alice", "association": "COLLABORATOR"}
+        closed = [
+            [closing(30)],
+            [closing(31, "alice", "COLLABORATOR", fork=True)],
+            [closing(32, "claude[bot]", "NONE")],
+            [closing(33, state="MERGED"), closing(34, repo="gears/other"), closing(35, "carol", "NONE", fork=True),
+             closing(36, "claude[bot]", "NONE", fork=True)],
+        ]
+        for number, linked in enumerate(closed, start=1):
+            world.ready_issue(number)
+            world.facts(number, closing={"nodes": linked})
+        for number in range(5, 13):
+            world.ready_issue(number)
+        for number, body, author in (
+            (40, "Builds on #39.\n\nCloses #5", {}),
+            (41, "fixed: octo/widgets#6, RESOLVES https://github.com/octo/widgets/issues/7", colleague),
+            (42, "See #8. <!-- Closes #8 --> Closes #88. Fixes gears/other#8. Encloses #8", {}),
+            (43, "Closes #9", stranger),
+            (44, "Closes #10", {"author": "renovate[bot]", "association": "NONE", "kind": "Bot"}),
+            (45, None, {}),
+        ):
+            world.pull(number, labels=["wontfix"], body=body, **author)
+        world.pull(46, labels=["ready-for-human"], body="Closes #11", age=3)
+        world.pull(47, labels=["wontfix"], body="Closes #11", age=4)
+        ready = "labelled ready by a person with write access"
+        waits = {1: 30, 2: 31, 3: 32, 5: 40, 6: 41, 7: 41, 11: 46}
+        self.assertEqual(decided(world.plan())[:12], [
+            (number, "none", "pull request #%d closes it" % waits[number]) if number in waits else (number, "queue", ready)
+            for number in range(1, 13)
+        ])
 
     def test_newest_labelled_event_for_the_label_decides(self) -> None:
         world = GitHubWorld(self)

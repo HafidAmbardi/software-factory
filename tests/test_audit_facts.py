@@ -734,6 +734,13 @@ class EvalRecordsTest(unittest.TestCase):
         script.unlink()
         self.assertNotIn("beta", self.reasons())
 
+    def test_a_case_goes_by_the_name_that_its_prompt_gives(self) -> None:
+        prompt = self.root / "plugins" / "one" / "evals" / "beta-a" / "prompt.md"
+        write(prompt, "---\nname: First of beta\n---\nprompt\n")
+        self.record("2026-02-01", dict(self.case("beta-a"), name="First of beta"))
+        self.assertEqual(self.evals()["by_skill"]["beta"], ["First of beta"])
+        self.assertNotIn("beta", self.reasons())
+
     def test_each_case_counts_by_the_newest_record_that_holds_it(self) -> None:
         self.record("2026-02-01", self.case("alpha-a", 0.4), self.case("beta-a", 0.3))
         self.record("2026-02-03", self.case("beta-a", -0.2))

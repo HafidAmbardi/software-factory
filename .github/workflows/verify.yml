@@ -20,27 +20,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # npm ci checks each package against the hash in the lock file and runs no install script.
-      # The one script that puts the platform's binary in place is then run by name.
-      - name: Install Claude Code
-        run: |
-          mkdir "$RUNNER_TEMP/claude-code"
-          cp .github/claude-code/package.json .github/claude-code/package-lock.json "$RUNNER_TEMP/claude-code/"
-          cd "$RUNNER_TEMP/claude-code"
-          npm ci --ignore-scripts --no-audit --no-fund
-          node node_modules/@anthropic-ai/claude-code/install.cjs
-      - name: Verify
-        env:
-          CLAUDE_BIN: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
-        run: scripts/verify
-
-  scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
           fetch-depth: 0
       # The versions are those of plugins/factory/skills/setup/playbooks/git-github.md. The hashes are
       # kept here because a release on GitHub can be changed later, its checksum file included.
@@ -67,3 +46,16 @@ jobs:
         run: zizmor --offline --collect=workflows .
       - name: Dependencies with a known vulnerability
         run: osv-scanner scan -r .
+      # npm ci checks each package against the hash in the lock file and runs no install script.
+      # The one script that puts the platform's binary in place is then run by name.
+      - name: Install Claude Code
+        run: |
+          mkdir "$RUNNER_TEMP/claude-code"
+          cp .github/claude-code/package.json .github/claude-code/package-lock.json "$RUNNER_TEMP/claude-code/"
+          cd "$RUNNER_TEMP/claude-code"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/@anthropic-ai/claude-code/install.cjs
+      - name: Verify
+        env:
+          CLAUDE_BIN: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
+        run: scripts/verify

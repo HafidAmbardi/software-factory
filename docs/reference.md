@@ -316,10 +316,10 @@ The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EX
 
 `scripts/run_evals.py [--plugin DIR] [--case GLOB] [--runs N] [--max-cost-usd N] [--out-dir DIR] [--from-json FILE]`
 
-Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Only a person runs it: the first run asks whether the plugin folder is trusted, the script passes no flag that answers for them, and a run spends their plan usage.
+Runs the built-in `claude plugin eval` on the plugin (default `plugins/factory`, at most 5 dollars at list price) and writes `docs/factory/evals/<YYYY-MM-DD>.json` (section 6). Every run spends the user's plan usage, so an agent runs it only when the user or an improvement cycle asks for it. Claude Code asks once for each folder whether it is trusted, and that answer is the user's. The script passes no flag that gives it. Until the folder is trusted, a run without a terminal is refused.
 
 - Claude Code is looked up as `scripts/verify` does it.
-- The command keeps the terminal, so that the person can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
+- The command keeps the terminal, so that the user can read and answer its questions. That is why this script, unlike the others, prints lines instead of JSON and sets no time limit on that call.
 - The full result, with excerpts and local paths, stays in `<plugin>/evals/results/<timestamp>/`, which git ignores. The script prints the path of its `report.html`.
 - Each recorded case names the skills it covers and the `hash` each one had. Both come from `audit_facts.py --offline`, so each fact has one implementation. The script asks it before the run, so a skill that is edited during the run does not count as measured. If it fails, no case is run.
 - `--from-json` turns an existing result into a record and runs nothing. The hashes are then those of that moment, so record a result before its skills change.

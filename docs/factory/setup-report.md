@@ -9,7 +9,7 @@ Setup was run on this repository on 2026-12-14, by hand from the steps in `plugi
 | Created | `.github/pull_request_template.md` | It was missing, and the GitHub playbook expects every pull request to carry it. |
 | Changed | `.claude/settings.json` | The owner asked for Claude's attribution lines to be turned off. The settings template got the same block, so the two are identical again. |
 | Identical to the template | `CLAUDE.md` | |
-| Left alone | `.factory/config.json`, `.github/workflows/verify.yml`, `AGENTS.md`, `CODING_STANDARDS.md`, `docs/architecture.md`, `docs/factory/findings.md`, `scripts/verify` | Each is this repository's own, filled-in version of the template. The pull request that carries this report changed three of them for other reasons, which its description lists. |
+| Left alone | `.factory/config.json`, `.github/workflows/verify.yml`, `AGENTS.md`, `CODING_STANDARDS.md`, `docs/architecture.md`, `docs/factory/findings.md`, `scripts/verify` | Each is this repository's own, filled-in version of the template. The pull request that carries this report changed all of them except `docs/architecture.md`. Its description gives the reason for each, and none of those changes came from copying a template. |
 
 ## Baseline
 

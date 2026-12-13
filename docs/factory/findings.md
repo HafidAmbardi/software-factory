@@ -14,6 +14,9 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | review | the first draft of the owner-request rule contradicted `CODING_STANDARDS.md`, used a word on the glossary's avoid list and clashed with decision 0008; reviewers found all three, no check compares a new rule with the standing ones | pull request #1
 - 2026-12-14 | review | the second review round of the owner-request rule found five more places where standing text disagreed with it (who merges, a step described as existing, the pause, decision 0001, the endings of a handled finding); the round limit was reached, so the fixes went in without a third round | pull request #1
 - 2026-12-14 | guard | nothing stops a session from pushing to the default branch or merging its own pull request: the bash guard denies only force pushes, and the server has no ruleset; a reviewer of pull request #2 found it | plugins/factory/hooks/guard_bash.py
+- 2026-12-14 | audit | decision 0015 relies on the audit to count defect fixes and read what they changed, and the audit has no such step yet; a reviewer of pull request #2 found it | plugins/factory/skills/audit/SKILL.md
+- 2026-12-14 | risk paths | the reference, the rules of the loop and the decision records are not risk paths, so above trust level 0 a change to them could merge without the owner; a reviewer of pull request #2 noted it | .factory/config.json
+- 2026-12-14 | review | the second review round of pull request #2 found five more gaps (a bare command name that cannot run, two sentences that still stated the old rule, a promise nothing tracked, a wrong count in the setup report, tests missing from the risk paths); the round limit was reached, so the fixes went in without a third round | pull request #2
 
 ## Handled
 

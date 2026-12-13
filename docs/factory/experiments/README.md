@@ -37,7 +37,7 @@ A defect fix is not a cycle either. A defect is a part of the setup that breaks 
 
 | Level | The question it answers | How | When |
 |---|---|---|---|
-| Skill | Does this skill or hook behave as intended, and better than without it? | `claude plugin eval` on the cases in `plugins/factory/evals/`, with and without the plugin | every change to a skill or hook |
+| Skill | Does this skill or hook behave as intended, and better than without it? | `claude plugin eval` on the cases in `plugins/factory/evals/`, with and without the plugin | every change to a skill or hook that has a case. A defect fix in a part with no case rests on its failing test or its reproduced failure |
 | Replay | Does the whole setup solve real past tasks better than before? | a benchmark built from this repository's own merged pull requests that have tests | once about 30 such pull requests exist; not built yet |
 | Delivery | Is day-to-day delivery getting worse? | the metrics snapshot and its drift alarms | every cycle |
 

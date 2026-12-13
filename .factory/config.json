@@ -16,7 +16,8 @@
     "plugins/**/hooks/**",
     "plugins/**/skills/**",
     "plugins/**/evals/**",
-    "scripts/**"
+    "scripts/**",
+    "tests/**"
   ],
   "protected_paths": [],
   "review": { "max_rounds": 2 },

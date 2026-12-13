@@ -1,0 +1,1390 @@
+from __future__ import annotations
+
+import copy
+import importlib.util
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Dict, List, Optional, Tuple
+from unittest import mock
+
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "plugins" / "design-track" / "skills" / "design" / "scripts" / "design_check.py"
+)
+
+STAGE_NAMES: Dict[int, str] = {
+    1: "1-frame.md",
+    2: "2-evidence.md",
+    3: "3-define.md",
+    4: "4-structure.md",
+    5: "5-skeleton.md",
+    6: "6-surface.md",
+    7: "7-qa.md",
+}
+
+ALLOWED_STAGES: Dict[str, set] = {
+    "BRIEF": {1},
+    "FACT": {2},
+    "ASSUME": {2},
+    "REQ": {3},
+    "STEP": {4},
+    "STATE": {5},
+    "SPEC": {6},
+    "DECISION": {3, 4, 5, 6},
+    "ISSUE": {5, 6, 7},
+}
+
+RECORD: Dict[str, str] = {
+    "1-frame.md": """---
+size: large
+---
+# Frame
+
+| Id | Statement | Kind |
+|---|---|---|
+| BRIEF-1 | Fewer people abandon checkout | goal |
+| BRIEF-2 | No new payment provider | constraint |
+""",
+    "2-evidence.md": """# Evidence
+
+| Id | Fact | Class | Source |
+|---|---|---|---|
+| FACT-1 | 38% of sessions end at the address form | data | analytics export, November 2026 |
+| FACT-2 | Long forms lose more people | desk | Form study, https://example.com/research/forms |
+| FACT-3 | The form posts every field in one request | repo | `src/checkout/form.py:1` posts the whole form |
+| FACT-4 | A generated persona asked for a guest path | synthetic | persona run 3 |
+
+| Id | Assumption | Test | Status |
+|---|---|---|---|
+| ASSUME-1 | Guests finish more often than members | compare completion in a two-week trial | open |
+""",
+    "3-define.md": """# Define
+
+| Id | Requirement | Priority | Cites |
+|---|---|---|---|
+| REQ-1 | A person can pay without an account | must | BRIEF-1, FACT-1 |
+| REQ-2 | The total is visible before payment | should | FACT-2 FACT-4 |
+| REQ-3 | The basket survives a closed tab | could | ASSUME-1, FACT-3 |
+
+| Id | Decision | Options | Cites |
+|---|---|---|---|
+| DECISION-1 | Guest path comes first | guest first \\| account first | REQ-1, FACT-1 |
+""",
+    "4-structure.md": """# Structure
+
+| Id | Step | Cites |
+|---|---|---|
+| STEP-1 | Enter the delivery address | REQ-1 |
+| STEP-2 | Review the order and its total | REQ-2, REQ-1 |
+""",
+    "5-skeleton.md": """# Skeleton
+
+| Id | State | Cites |
+|---|---|---|
+| STATE-1 | Address form, empty | STEP-1 |
+| STATE-2 | Address form, field error | STEP-1 |
+| STATE-3 | Review, loaded | STEP-2 |
+
+| Id | Finding | Severity | Status | Cites |
+|---|---|---|---|---|
+| ISSUE-1 | The error text sits far from its field | 2 | open | STATE-2 |
+""",
+    "6-surface.md": """# Surface
+
+| Id | Spec | Cites |
+|---|---|---|
+| SPEC-1 | Address form | STATE-1, STATE-2 |
+| SPEC-2 | Review panel | STATE-3 |
+
+| Pair | Text | Background | Use |
+|---|---|---|---|
+| Body text | color.text.primary | color.bg.surface | text |
+| Hint text | `color.text.muted` | `color.bg.surface` | |
+""",
+}
+
+QA = """# QA
+
+| Id | Finding | Severity | Status | Cites |
+|---|---|---|---|---|
+| ISSUE-2 | The total is clipped at 320 px | 1 | fixed | SPEC-2 |
+"""
+
+TOKENS: Dict[str, Any] = {
+    "color": {
+        "$type": "color",
+        "base": {
+            "black": {"$value": "#000000"},
+            "white": {"$value": "#ffffff"},
+            "grey": {"$value": "#767676"},
+        },
+        "text": {
+            "primary": {"$value": "{color.base.black}"},
+            "muted": {"$value": "{color.base.grey}"},
+        },
+        "bg": {"surface": {"$value": "{color.base.white}"}},
+    }
+}
+
+SUMMARY_KEYS = {
+    "stage",
+    "size",
+    "items",
+    "open_assumptions",
+    "unvalidated_requirements",
+    "open_issues",
+    "unchecked",
+}
+
+REQ_1 = "| REQ-1 | A person can pay without an account | must | BRIEF-1, FACT-1 |"
+REQ_2 = "| REQ-2 | The total is visible before payment | should | FACT-2 FACT-4 |"
+REQ_3 = "| REQ-3 | The basket survives a closed tab | could | ASSUME-1, FACT-3 |"
+DECISION_1 = "| DECISION-1 | Guest path comes first | guest first \\| account first | REQ-1, FACT-1 |"
+STEP_1 = "| STEP-1 | Enter the delivery address | REQ-1 |"
+STEP_2 = "| STEP-2 | Review the order and its total | REQ-2, REQ-1 |"
+STATE_2 = "| STATE-2 | Address form, field error | STEP-1 |"
+STATE_3 = "| STATE-3 | Review, loaded | STEP-2 |"
+ISSUE_1 = "| ISSUE-1 | The error text sits far from its field | 2 | open | STATE-2 |"
+SPEC_2 = "| SPEC-2 | Review panel | STATE-3 |"
+FACT_1 = "| FACT-1 | 38% of sessions end at the address form | data | analytics export, November 2026 |"
+FACT_2 = "| FACT-2 | Long forms lose more people | desk | Form study, https://example.com/research/forms |"
+FACT_3 = "| FACT-3 | The form posts every field in one request | repo | `src/checkout/form.py:1` posts the whole form |"
+ASSUME_1 = "| ASSUME-1 | Guests finish more often than members | compare completion in a two-week trial | open |"
+HINT_PAIR = "| Hint text | `color.text.muted` | `color.bg.surface` | |"
+PAIR_TABLE_HEADER = "| Pair | Text | Background | Use |"
+
+
+def load_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("design_check", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["design_check"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+design_check = load_module()
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def run_main(*args: str) -> Tuple[int, str]:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        try:
+            status = design_check.main(list(args))
+        except SystemExit as exc:
+            status = exc.code
+    return status, stdout.getvalue()
+
+
+def run_script(*args: str, cwd: Optional[Path] = None) -> Tuple[int, str, str]:
+    completed = subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=str(cwd) if cwd else None,
+    )
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def has_git_parent(path: Path) -> bool:
+    return any((candidate / ".git").exists() for candidate in (path, *path.parents))
+
+
+def snapshot(root: Path) -> Dict[str, Optional[bytes]]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(root.rglob("*"))
+    }
+
+
+def table(header: str, *rows: str) -> str:
+    cells = header.count("|") - 1
+    return "\n%s\n|%s\n%s\n" % (header, "---|" * cells, "\n".join(rows))
+
+
+class RecordTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name).resolve()
+        self.repo = self.base / "product"
+        self.record = self.repo / "docs" / "design" / "checkout"
+        self.files: Dict[str, str] = dict(RECORD)
+        self.tokens: Any = copy.deepcopy(TOKENS)
+        self.token_text: Optional[str] = None
+        write(self.repo / "src" / "checkout" / "form.py", "pass\n")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def reset(self) -> None:
+        self.files = dict(RECORD)
+        self.tokens = copy.deepcopy(TOKENS)
+        self.token_text = None
+
+    def keep_stages(self, last: int) -> None:
+        self.files = {name: text for name, text in self.files.items() if int(name[0]) <= last}
+
+    def edit(self, name: str, old: str, new: str) -> None:
+        self.assertEqual(self.files[name].count(old), 1, "%r must occur once in %s" % (old, name))
+        self.files[name] = self.files[name].replace(old, new)
+
+    def add_row(self, name: str, after: str, row: str) -> None:
+        self.edit(name, after + "\n", "%s\n%s\n" % (after, row))
+
+    def line(self, name: str, needle: str) -> int:
+        for number, line in enumerate(self.files[name].splitlines(), start=1):
+            if needle in line:
+                return number
+        raise AssertionError("%r is not in %s" % (needle, name))
+
+    def muted(self, value: Any) -> None:
+        self.tokens["color"]["text"]["muted"] = {"$value": value}
+
+    def hint_line(self) -> int:
+        return self.line("6-surface.md", "| Hint text |")
+
+    def build(self) -> None:
+        if self.record.exists():
+            shutil.rmtree(self.record)
+        self.record.mkdir(parents=True)
+        for name, text in self.files.items():
+            write(self.record / name, text)
+        if self.token_text is not None:
+            write(self.record / "design.tokens.json", self.token_text)
+        elif self.tokens is not None:
+            write(self.record / "design.tokens.json", json.dumps(self.tokens, indent=2))
+
+    def check(self, *args: str) -> Tuple[int, Dict[str, Any]]:
+        self.build()
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", *args)
+        return status, json.loads(output)
+
+    def assert_passes(self, *args: str) -> Dict[str, Any]:
+        status, data = self.check(*args)
+        self.assertEqual(data["problems"], [])
+        self.assertEqual(status, 0)
+        return data
+
+    def assert_problems(self, expected: List[Tuple[str, int, str]], *args: str) -> Dict[str, Any]:
+        status, data = self.check(*args)
+        found = [(problem["file"], problem["line"]) for problem in data["problems"]]
+        self.assertEqual(found, [(name, line) for name, line, _ in expected], data["problems"])
+        for problem, (_, _, fragment) in zip(data["problems"], expected):
+            self.assertIn(fragment, problem["message"])
+        self.assertEqual(status, 1)
+        return data
+
+
+class ValidRecordTest(RecordTestCase):
+    def test_complete_record_passes_at_stage_6(self) -> None:
+        data = self.assert_passes()
+        self.assertEqual((data["stage"], data["size"]), (6, "large"))
+        self.assertEqual(
+            data["summary"],
+            {
+                "stage": 6,
+                "size": "large",
+                "items": {
+                    "BRIEF": 2,
+                    "FACT": 4,
+                    "ASSUME": 1,
+                    "REQ": 3,
+                    "STEP": 2,
+                    "STATE": 3,
+                    "SPEC": 2,
+                    "DECISION": 1,
+                    "ISSUE": 1,
+                },
+                "open_assumptions": ["ASSUME-1"],
+                "unvalidated_requirements": [],
+                "open_issues": [{"id": "ISSUE-1", "severity": 2}],
+                "unchecked": [],
+            },
+        )
+
+    def test_stage_defaults_to_the_highest_stage_file_present(self) -> None:
+        for last in (1, 2, 3, 4, 5):
+            with self.subTest(last=last):
+                self.reset()
+                self.keep_stages(last)
+                self.assertEqual(self.assert_passes()["stage"], last)
+
+    def test_record_with_a_qa_file_is_checked_at_stage_7(self) -> None:
+        self.files["7-qa.md"] = QA
+        data = self.assert_passes()
+        self.assertEqual(data["stage"], 7)
+        self.assertEqual(data["summary"]["items"]["ISSUE"], 2)
+        self.assertEqual(data["summary"]["open_issues"], [{"id": "ISSUE-1", "severity": 2}])
+
+    def test_stage_option_overrides_the_default(self) -> None:
+        data = self.assert_passes("--stage", "3")
+        self.assertEqual((data["stage"], data["summary"]["stage"]), (3, 3))
+
+    def test_file_above_the_stage_is_still_parsed_and_checked(self) -> None:
+        self.edit("4-structure.md", STEP_1, "| STEP-1 | Enter the delivery address | |")
+        data = self.assert_problems(
+            [("4-structure.md", self.line("4-structure.md", "| STEP-1 |"), "STEP-1 cites nothing")],
+            "--stage", "3",
+        )
+        self.assertEqual(data["summary"]["items"]["STEP"], 2)
+
+    def test_requirement_resting_only_on_assumptions_is_listed_not_failed(self) -> None:
+        self.edit("3-define.md", REQ_3, "| REQ-3 | The basket survives a closed tab | could | ASSUME-1 |")
+        self.assertEqual(self.assert_passes()["summary"]["unvalidated_requirements"], ["REQ-3"])
+
+
+class StageFileTest(RecordTestCase):
+    def test_missing_stage_file(self) -> None:
+        self.keep_stages(3)
+        self.assert_problems([("4-structure.md", 0, "file is missing")], "--stage", "4")
+
+    def test_every_file_up_to_the_stage_is_required(self) -> None:
+        self.keep_stages(1)
+        self.assert_problems(
+            [(STAGE_NAMES[stage], 0, "file is missing") for stage in (2, 3, 4)],
+            "--stage", "4",
+        )
+
+    def test_gap_below_the_highest_file_is_reported(self) -> None:
+        del self.files["4-structure.md"]
+        status, data = self.check()
+        self.assertEqual((status, data["stage"]), (1, 6))
+        self.assertIn(("4-structure.md", 0), [(p["file"], p["line"]) for p in data["problems"]])
+
+    def test_empty_folder_is_checked_at_stage_1(self) -> None:
+        self.files, self.tokens = {}, None
+        data = self.assert_problems([("1-frame.md", 0, "file is missing")])
+        self.assertEqual((data["stage"], data["size"]), (1, None))
+
+    def test_missing_size(self) -> None:
+        self.edit("1-frame.md", "size: large\n", "owner: Dana\n")
+        data = self.assert_problems([("1-frame.md", 0, "size")])
+        self.assertIsNone(data["size"])
+
+    def test_missing_front_matter(self) -> None:
+        self.edit("1-frame.md", "---\nsize: large\n---\n", "")
+        self.assert_problems([("1-frame.md", 0, "size")])
+
+    def test_invalid_size(self) -> None:
+        self.edit("1-frame.md", "size: large", "size: huge")
+        data = self.assert_problems([("1-frame.md", 2, '"huge"')])
+        self.assertIsNone(data["size"])
+
+    def test_front_matter_that_is_never_closed(self) -> None:
+        self.edit("1-frame.md", "size: large\n---\n", "size: large\n")
+        data = self.assert_problems([("1-frame.md", 0, "closed by a --- line")])
+        self.assertEqual(data["summary"]["items"]["BRIEF"], 2)
+
+    def test_front_matter_never_hides_a_table(self) -> None:
+        self.edit("1-frame.md", "size: large\n---\n", "size: large\n")
+        self.files["1-frame.md"] += "\n---\n\nNotes follow the rule above.\n"
+        data = self.assert_passes()
+        self.assertEqual((data["size"], data["summary"]["items"]["BRIEF"]), ("large", 2))
+
+    def test_byte_order_mark_and_windows_line_ends(self) -> None:
+        self.files = {name: "\ufeff" + text.replace("\n", "\r\n") for name, text in self.files.items()}
+        self.assert_passes()
+        self.files["1-frame.md"] = self.files["1-frame.md"].replace("size: large", "size: huge")
+        self.files["3-define.md"] = self.files["3-define.md"].replace("ASSUME-1, FACT-3", "")
+        self.assert_problems(
+            [("1-frame.md", 2, '"huge"'), ("3-define.md", self.line("3-define.md", "| REQ-3 |"), "REQ-3 cites nothing")]
+        )
+
+    def test_bytes_that_are_not_utf8_do_not_stop_the_check(self) -> None:
+        self.build()
+        with (self.record / "3-define.md").open("ab") as handle:
+            handle.write(b"\nA note with a stray byte \xff\xfe.\n")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertEqual((status, json.loads(output)["problems"]), (0, []))
+
+    def test_each_size_is_accepted(self) -> None:
+        for size in ("medium", "large", "xlarge"):
+            with self.subTest(size=size):
+                self.reset()
+                self.edit("1-frame.md", "size: large", "size: %s" % size)
+                self.assertEqual(self.assert_passes()["size"], size)
+
+
+class ItemTableTest(RecordTestCase):
+    def test_unknown_prefix_in_a_table_with_cites(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| GOAL-1 | Sell more | must | BRIEF-1 |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "GOAL-1"), "unknown prefix")])
+
+    def test_lower_case_prefix_is_unknown(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| req-4 | Pay by wallet | could | BRIEF-1 |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "req-4"), "unknown prefix")])
+
+    def test_unknown_prefix_without_a_cites_column_is_not_an_item(self) -> None:
+        self.files["2-evidence.md"] += table("| Ticket | Note |", "| SHOP-812 | Tracks the form rewrite |")
+        self.assert_passes()
+
+    def test_malformed_id_in_a_table_with_cites(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| REQ-4a | Pay by wallet | could | BRIEF-1 |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "REQ-4a"), "is not an id")])
+
+    def test_item_in_a_file_that_does_not_allow_its_prefix(self) -> None:
+        self.files["2-evidence.md"] += table("| Id | Statement |", "| BRIEF-3 | A late goal |")
+        self.assert_problems(
+            [("2-evidence.md", self.line("2-evidence.md", "BRIEF-3"), "a BRIEF belongs in 1-frame.md")]
+        )
+
+    def test_each_prefix_is_allowed_only_in_its_files(self) -> None:
+        for prefix, allowed in ALLOWED_STAGES.items():
+            for stage, name in STAGE_NAMES.items():
+                with self.subTest(prefix=prefix, file=name):
+                    self.reset()
+                    self.files["7-qa.md"] = QA
+                    self.files[name] += table("| Id | Note |", "| %s-90 | Probe |" % prefix)
+                    _, data = self.check()
+                    misplaced = [
+                        (problem["file"], problem["line"])
+                        for problem in data["problems"]
+                        if "belongs in" in problem["message"]
+                    ]
+                    expected = [] if stage in allowed else [(name, self.line(name, "%s-90" % prefix))]
+                    self.assertEqual(misplaced, expected, data["problems"])
+
+    def test_id_defined_twice_in_one_file(self) -> None:
+        self.add_row("1-frame.md", "| BRIEF-1 | Fewer people abandon checkout | goal |", "| BRIEF-1 | Again | goal |")
+        first = self.line("1-frame.md", "| BRIEF-1 |")
+        data = self.assert_problems([("1-frame.md", first + 1, "already defined at 1-frame.md:%d" % first)])
+        self.assertEqual(data["summary"]["items"]["BRIEF"], 2)
+
+    def test_id_defined_twice_across_files(self) -> None:
+        self.files["4-structure.md"] += table("| Id | Decision | Cites |", "| DECISION-1 | Steps in one page | STEP-1 |")
+        self.assert_problems(
+            [(
+                "4-structure.md",
+                self.line("4-structure.md", "DECISION-1"),
+                "already defined at 3-define.md:%d" % self.line("3-define.md", "| DECISION-1 |"),
+            )]
+        )
+
+    def test_rows_inside_fenced_code_are_ignored(self) -> None:
+        example = "| Id | Requirement | Priority | Cites |\n|---|---|---|---|\n| REQ-9 | An example row | must | |\n"
+        blocks = {
+            "backticks": "\n```markdown\n%s```\n" % example,
+            "tildes": "\n~~~\n%s~~~\n" % example,
+            "indented": "\n1. Example:\n\n   ```\n%s   ```\n" % example,
+            "longer fence": "\n````markdown\n```\n%s````\n" % example,
+        }
+        for label, block in blocks.items():
+            with self.subTest(fence=label):
+                self.reset()
+                self.files["3-define.md"] += block
+                self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 3)
+
+    def test_rows_after_a_closed_fence_are_checked(self) -> None:
+        self.files["3-define.md"] += "\n```\nexample\n```\n" + table(
+            "| Id | Requirement | Priority | Cites |", "| REQ-9 | A late requirement | could | |"
+        )
+        self.assert_problems([("3-define.md", self.line("3-define.md", "REQ-9"), "REQ-9 cites nothing")])
+
+    def test_unclosed_fence_is_a_problem(self) -> None:
+        self.files["3-define.md"] += "\n```\nexample\n"
+        self.assert_problems([("3-define.md", self.line("3-define.md", "```"), "never closed")])
+
+    def test_rows_inside_a_comment_block_are_ignored(self) -> None:
+        self.files["3-define.md"] += (
+            "\n<!--\n| Id | Requirement | Priority | Cites |\n|---|---|---|---|\n"
+            "| REQ-9 | An example row | must | |\n-->\n"
+        )
+        self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 3)
+
+    def test_unclosed_comment_block_is_a_problem(self) -> None:
+        self.files["3-define.md"] += "\n<!-- example\n| REQ-9 | An example row | must | |\n"
+        self.assert_problems([("3-define.md", self.line("3-define.md", "<!--"), "never closed")])
+
+    def test_rows_inside_a_block_quote_are_ignored(self) -> None:
+        self.files["3-define.md"] += (
+            "\n> | Id | Requirement | Priority | Cites |\n> |---|---|---|---|\n"
+            "> | REQ-9 | A quoted row | must | |\n"
+        )
+        self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 3)
+
+    def test_unescaped_pipe_in_a_cell_is_reported(self) -> None:
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("\\|", "|"))
+        _, data = self.check()
+        line = self.line("3-define.md", "| DECISION-1 |")
+        self.assertEqual({(problem["file"], problem["line"]) for problem in data["problems"]}, {("3-define.md", line)})
+        first = data["problems"][0]["message"]
+        self.assertIn("DECISION-1 has 5 cells but its table has 4 columns", first)
+        self.assertIn("\\|", first)
+
+    def test_row_with_fewer_cells_than_columns(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| REQ-4 | Pay by wallet | could |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-4 |"), "REQ-4 cites nothing")])
+
+    def test_empty_cell_after_the_last_column_is_ignored(self) -> None:
+        self.edit("3-define.md", REQ_3, REQ_3 + " |")
+        self.assert_passes()
+
+    def test_escaped_pipe_does_not_split_a_cell(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| REQ-4 | Pay by card \\| wallet | could | BRIEF-2 |")
+        self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 4)
+
+    def test_column_names_ignore_case(self) -> None:
+        self.edit("3-define.md", "| Id | Requirement | Priority | Cites |", "| ID | Requirement | PRIORITY | cites |")
+        self.edit("2-evidence.md", "| Id | Fact | Class | Source |", "| Id | Fact | CLASS | source |")
+        self.assert_passes()
+
+    def test_emphasis_and_code_marks_around_ids_and_values_are_ignored(self) -> None:
+        self.edit("3-define.md", REQ_1, "| **REQ-1** | A person can pay without an account | `Must` | `BRIEF-1`, **FACT-1** |")
+        self.edit("2-evidence.md", "| desk |", "| Desk |")
+        self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 3)
+
+    def test_table_without_outer_pipes(self) -> None:
+        self.files["4-structure.md"] = (
+            "# Structure\n\nId | Step | Cites\n---|---|---\n"
+            "STEP-1 | Enter the delivery address | REQ-1\n"
+            "STEP-2 | Review the order and its total | REQ-2, REQ-1\n"
+        )
+        self.assertEqual(self.assert_passes()["summary"]["items"]["STEP"], 2)
+
+    def test_two_tables_without_a_blank_line_between_them(self) -> None:
+        self.edit("5-skeleton.md", STATE_3 + "\n\n", STATE_3 + "\n")
+        self.assertEqual(self.assert_passes()["summary"]["items"]["ISSUE"], 1)
+
+
+class RequiredCellTest(RecordTestCase):
+    def assert_cell_defect(self, name: str, row: str, old: str, new: str, fragment: str) -> None:
+        self.reset()
+        self.assertIn(old, row)
+        self.edit(name, row, row.replace(old, new))
+        self.assert_problems([(name, self.line(name, row.split("|")[1].strip() + " |"), fragment)])
+
+    def test_fact_cells(self) -> None:
+        cases = [
+            (FACT_1, "| data |", "| |", "FACT-1 has no Class"),
+            (FACT_1, "| data |", "| web |", 'FACT-1 has Class "web"'),
+            (FACT_1, "| analytics export, November 2026 |", "| |", "FACT-1 has no Source"),
+            (FACT_1, "| analytics export, November 2026 |", "| \u2014 |", "FACT-1 has no Source"),
+        ]
+        for row, old, new, fragment in cases:
+            with self.subTest(new=new, fragment=fragment):
+                self.assert_cell_defect("2-evidence.md", row, old, new, fragment)
+
+    def test_fact_table_without_a_source_column(self) -> None:
+        self.files["2-evidence.md"] += table("| Id | Fact | Class |", "| FACT-5 | Support hears this weekly | owner |")
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "FACT-5"), "no Source column")])
+
+    def test_each_fact_class_is_accepted(self) -> None:
+        for fact_class in ("users", "data", "owner", "synthetic"):
+            with self.subTest(fact_class=fact_class):
+                self.reset()
+                self.edit("2-evidence.md", "| data |", "| %s |" % fact_class)
+                self.assert_passes()
+
+    def test_assumption_cells(self) -> None:
+        cases = [
+            ("| compare completion in a two-week trial |", "| |", "ASSUME-1 has no Test"),
+            ("| open |", "| maybe |", 'ASSUME-1 has Status "maybe"'),
+        ]
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.assert_cell_defect("2-evidence.md", ASSUME_1, old, new, fragment)
+
+    def test_assumption_status_is_optional(self) -> None:
+        cases = {"| open |": ["ASSUME-1"], "| |": ["ASSUME-1"], "| confirmed |": [], "| refuted |": [], "| Confirmed |": []}
+        for cell, still_open in cases.items():
+            with self.subTest(cell=cell):
+                self.reset()
+                self.edit("2-evidence.md", ASSUME_1, ASSUME_1.replace("| open |", cell))
+                self.assertEqual(self.assert_passes()["summary"]["open_assumptions"], still_open)
+
+    def test_assumption_table_without_a_status_column(self) -> None:
+        self.edit(
+            "2-evidence.md",
+            "| Id | Assumption | Test | Status |\n|---|---|---|---|",
+            "| Id | Assumption | Test |\n|---|---|---|",
+        )
+        self.edit("2-evidence.md", ASSUME_1, ASSUME_1.replace(" open |", ""))
+        self.assertEqual(self.assert_passes()["summary"]["open_assumptions"], ["ASSUME-1"])
+
+    def test_requirement_cells(self) -> None:
+        cases = [
+            ("| could |", "| |", "REQ-3 has no Priority"),
+            ("| could |", "| high |", 'REQ-3 has Priority "high"'),
+        ]
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.assert_cell_defect("3-define.md", REQ_3, old, new, fragment)
+
+    def test_issue_cells(self) -> None:
+        cases = [
+            ("| 2 | open |", "| | open |", "ISSUE-1 has no Severity"),
+            ("| 2 | open |", "| 5 | open |", 'ISSUE-1 has Severity "5"'),
+            ("| 2 | open |", "| high | open |", 'ISSUE-1 has Severity "high"'),
+            ("| 2 | open |", "| 2 | |", "ISSUE-1 has no Status"),
+            ("| 2 | open |", "| 2 | closed |", 'ISSUE-1 has Status "closed"'),
+        ]
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.assert_cell_defect("5-skeleton.md", ISSUE_1, old, new, fragment)
+
+    def test_issue_without_a_status_is_not_listed_as_open(self) -> None:
+        self.edit("5-skeleton.md", ISSUE_1, ISSUE_1.replace("| 2 | open |", "| 2 | |"))
+        _, data = self.check()
+        self.assertEqual(data["summary"]["open_issues"], [])
+
+
+class CitationTest(RecordTestCase):
+    def test_cited_id_that_is_not_defined(self) -> None:
+        self.edit("3-define.md", REQ_1, REQ_1.replace("BRIEF-1, FACT-1", "BRIEF-1, FACT-9"))
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), "REQ-1 cites FACT-9, which is not defined")])
+
+    def test_orphan_requirement(self) -> None:
+        self.edit("3-define.md", REQ_3, REQ_3.replace("ASSUME-1, FACT-3", ""))
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-3 |"), "REQ-3 cites nothing")])
+
+    def test_requirement_table_without_a_cites_column(self) -> None:
+        self.files["3-define.md"] += table("| Id | Requirement | Priority |", "| REQ-4 | Pay by wallet | could |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "REQ-4"), "no Cites column")])
+
+    def test_item_that_cites_none_of_the_kinds_it_must_cite(self) -> None:
+        cases = [
+            ("4-structure.md", STEP_1, "| REQ-1 |", "| FACT-1 |", "a STEP must cite at least one REQ"),
+            ("5-skeleton.md", STATE_2, "| STEP-1 |", "| REQ-1 |", "a STATE must cite at least one STEP"),
+            ("5-skeleton.md", ISSUE_1, "| STATE-2 |", "| REQ-1 |", "an ISSUE must cite at least one STATE, STEP or SPEC"),
+        ]
+        for name, row, old, new, fragment in cases:
+            with self.subTest(row=row):
+                self.reset()
+                self.edit(name, row, row.replace(old, new))
+                self.assert_problems([(name, self.line(name, row.split("|")[1].strip() + " |"), fragment)])
+
+    def test_item_that_cites_nothing(self) -> None:
+        cases = [
+            ("4-structure.md", "| STEP-3 | Pay | |", STEP_2, "STEP-3 cites nothing", "4"),
+            ("5-skeleton.md", "| STATE-4 | Review, empty basket | |", STATE_3, "STATE-4 cites nothing", "5"),
+            ("6-surface.md", "| SPEC-3 | Footer | |", SPEC_2, "SPEC-3 cites nothing", "6"),
+            ("5-skeleton.md", "| ISSUE-2 | Low hit area | 1 | open | |", ISSUE_1, "ISSUE-2 cites nothing", "6"),
+            ("3-define.md", "| DECISION-2 | One page | one \\| many | |", DECISION_1, "DECISION-2 cites nothing", "6"),
+        ]
+        for name, row, after, fragment, stage in cases:
+            with self.subTest(row=row):
+                self.reset()
+                self.add_row(name, after, row)
+                self.assert_problems([(name, self.line(name, row), fragment)], "--stage", stage)
+
+    def test_decision_that_cites_only_itself(self) -> None:
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("REQ-1, FACT-1", "DECISION-1"))
+        self.assert_problems(
+            [("3-define.md", self.line("3-define.md", "| DECISION-1 |"), "a DECISION must cite at least one other item")]
+        )
+
+    def test_forward_citation(self) -> None:
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| REQ-1, STATE-1 |"))
+        message = "STATE-1, which is defined in a later stage file (5-skeleton.md)"
+        self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-1 |"), message)])
+
+    def test_decision_may_not_cite_a_later_file(self) -> None:
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("REQ-1, FACT-1", "REQ-1, STEP-1"))
+        message = "STEP-1, which is defined in a later stage file (4-structure.md)"
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| DECISION-1 |"), message)])
+
+    def test_only_decisions_and_issues_cite_their_own_file(self) -> None:
+        self.edit("4-structure.md", STEP_2, STEP_2.replace("REQ-2, REQ-1", "REQ-2, REQ-1, STEP-1"))
+        self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-2 |"), "STEP-1 from its own file")])
+
+    def test_assumption_may_not_cite_a_fact_in_its_own_file(self) -> None:
+        self.edit(
+            "2-evidence.md",
+            "| Id | Assumption | Test | Status |\n|---|---|---|---|",
+            "| Id | Assumption | Test | Status | Cites |\n|---|---|---|---|---|",
+        )
+        self.edit("2-evidence.md", ASSUME_1, ASSUME_1 + " FACT-1 |")
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "| ASSUME-1 |"), "FACT-1 from its own file")])
+
+    def test_decision_and_issue_may_cite_their_own_file(self) -> None:
+        self.files["4-structure.md"] += table("| Id | Decision | Cites |", "| DECISION-2 | Steps on one page | STEP-1, DECISION-1 |")
+        self.files["6-surface.md"] += table(
+            "| Id | Finding | Severity | Status | Cites |", "| ISSUE-2 | Thin focus ring | 1 | open | SPEC-1 |"
+        )
+        data = self.assert_passes()
+        self.assertEqual((data["summary"]["items"]["DECISION"], data["summary"]["items"]["ISSUE"]), (2, 2))
+
+    def test_item_may_cite_an_earlier_file_it_need_not_cite(self) -> None:
+        self.edit(
+            "2-evidence.md",
+            "| Id | Fact | Class | Source |\n|---|---|---|---|",
+            "| Id | Fact | Class | Source | Cites |\n|---|---|---|---|---|",
+        )
+        self.edit("2-evidence.md", FACT_1, FACT_1 + " BRIEF-1 |")
+        self.assert_passes()
+
+    def test_cites_cell_that_holds_something_other_than_ids(self) -> None:
+        self.edit("3-define.md", REQ_1, REQ_1.replace("BRIEF-1, FACT-1", "BRIEF-1, see FACT-1"))
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), '"see" in Cites, which is not an id')])
+
+    def test_cites_cell_separators_and_placeholders(self) -> None:
+        self.edit("1-frame.md", "| Id | Statement | Kind |\n|---|---|---|", "| Id | Statement | Kind | Cites |\n|---|---|---|---|")
+        self.edit("1-frame.md", "| goal |", "| goal | \u2014 |")
+        self.edit("1-frame.md", "| constraint |", "| constraint | - |")
+        self.edit("3-define.md", REQ_1, REQ_1.replace("BRIEF-1, FACT-1", "BRIEF-1<br>FACT-1,BRIEF-2"))
+        self.assert_passes()
+
+
+class FactSourceTest(RecordTestCase):
+    def source(self, row: str, value: str) -> None:
+        cells = row.split("|")
+        cells[4] = " %s " % value
+        self.edit("2-evidence.md", row, "|".join(cells))
+
+    def test_desk_fact_needs_a_url(self) -> None:
+        self.source(FACT_2, "Form study, example.com")
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "| FACT-2 |"), "http:// or https:// URL")])
+
+    def test_desk_fact_with_a_url(self) -> None:
+        for value in ("http://example.com/a", "[study](https://example.com/a)", "<https://example.com>"):
+            with self.subTest(value=value):
+                self.reset()
+                self.source(FACT_2, value)
+                self.assert_passes()
+
+    def test_repo_fact_whose_path_exists(self) -> None:
+        values = [
+            "src/checkout/form.py",
+            "`src/checkout/form.py`",
+            "src/checkout/form.py:12",
+            "`src/checkout/form.py`:12",
+            "`src/checkout/form.py:12` builds the request",
+            "src/checkout/form.py:3-9",
+            "./src/checkout/form.py",
+            "src/checkout",
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                self.reset()
+                self.source(FACT_3, value)
+                self.assert_passes()
+
+    def test_repo_fact_whose_path_does_not_exist(self) -> None:
+        self.source(FACT_3, "`src/checkout/missing.py:4` builds the request")
+        data = self.assert_problems(
+            [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"), '"src/checkout/missing.py" does not exist')]
+        )
+        self.assertNotIn(":4", data["problems"][0]["message"])
+
+    def test_repo_fact_whose_path_leaves_the_repository(self) -> None:
+        write(self.base / "outside.txt", "x\n")
+        for value in ("../outside.txt", str(self.base / "outside.txt")):
+            with self.subTest(value=value):
+                self.reset()
+                self.source(FACT_3, value)
+                data = self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"), "FACT-3 has class repo")])
+                self.assertNotIn(str(self.base), data["problems"][0]["message"])
+
+    def test_default_repo_is_the_nearest_parent_with_git(self) -> None:
+        for kind in ("folder", "file"):
+            with self.subTest(git=kind):
+                marker = self.repo / ".git"
+                if marker.is_dir():
+                    marker.rmdir()
+                if kind == "folder":
+                    marker.mkdir()
+                else:
+                    marker.write_text("gitdir: elsewhere\n", encoding="utf-8")
+                self.build()
+                status, output, _ = run_script("--dir", str(self.record), "--json", cwd=self.base)
+                self.assertEqual(json.loads(output)["problems"], [])
+                self.assertEqual(status, 0)
+
+    def test_outer_git_folder_is_used_when_it_is_the_nearest(self) -> None:
+        (self.base / ".git").mkdir()
+        self.build()
+        status, output, _ = run_script("--dir", str(self.record), "--json", cwd=self.repo)
+        problems = json.loads(output)["problems"]
+        self.assertEqual([(p["file"], p["line"]) for p in problems], [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"))])
+        self.assertEqual(status, 1)
+
+    def test_default_repo_falls_back_to_the_current_directory(self) -> None:
+        if has_git_parent(self.record):
+            self.skipTest("the temporary folder is inside a git repository")
+        self.build()
+        status, output, _ = run_script("--dir", str(self.record), "--json", cwd=self.repo)
+        self.assertEqual((status, json.loads(output)["problems"]), (0, []))
+        status, output, _ = run_script("--dir", str(self.record), "--json", cwd=self.record)
+        problems = json.loads(output)["problems"]
+        self.assertEqual([(p["file"], p["line"]) for p in problems], [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"))])
+        self.assertEqual(status, 1)
+
+    def test_relative_dir_argument(self) -> None:
+        (self.repo / ".git").mkdir()
+        self.build()
+        status, output, _ = run_script("--dir", "docs/design/checkout", "--json", cwd=self.repo)
+        self.assertEqual((status, json.loads(output)["problems"]), (0, []))
+
+
+class SyntheticEvidenceTest(RecordTestCase):
+    def test_requirement_resting_only_on_synthetic_facts(self) -> None:
+        self.edit("3-define.md", REQ_2, REQ_2.replace("FACT-2 FACT-4", "FACT-4"))
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 rests only on synthetic facts")])
+
+    def test_two_synthetic_facts_are_still_only_synthetic(self) -> None:
+        self.edit("2-evidence.md", "| desk | Form study, https://example.com/research/forms |", "| synthetic | persona run 2 |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 rests only on synthetic facts")])
+
+    def test_synthetic_fact_beside_other_evidence_is_accepted(self) -> None:
+        for other in ("BRIEF-1", "ASSUME-1", "FACT-1"):
+            with self.subTest(other=other):
+                self.reset()
+                self.edit("3-define.md", REQ_2, REQ_2.replace("FACT-2 FACT-4", "FACT-4, %s" % other))
+                self.assert_passes()
+
+
+class CoverageTest(RecordTestCase):
+    def test_requirement_without_a_step(self) -> None:
+        self.edit("4-structure.md", STEP_2, STEP_2.replace("REQ-2, REQ-1", "REQ-1"))
+        expected = [("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 (should) is not cited by any STEP")]
+        self.assert_problems(expected)
+        self.assert_problems(expected, "--stage", "4")
+        self.assert_passes("--stage", "3")
+
+    def test_must_requirement_without_a_step(self) -> None:
+        self.add_row("3-define.md", REQ_3, "| REQ-4 | Pay by wallet | must | BRIEF-2 |")
+        self.assert_problems(
+            [("3-define.md", self.line("3-define.md", "| REQ-4 |"), "REQ-4 (must) is not cited by any STEP")],
+            "--stage", "4",
+        )
+
+    def test_could_and_out_requirements_need_no_step(self) -> None:
+        for priority in ("could", "out"):
+            with self.subTest(priority=priority):
+                self.reset()
+                self.add_row("3-define.md", REQ_3, "| REQ-4 | Pay by wallet | %s | BRIEF-2 |" % priority)
+                self.assert_passes()
+
+    def test_step_without_a_state(self) -> None:
+        self.add_row("4-structure.md", STEP_2, "| STEP-3 | Pay | REQ-1 |")
+        expected = [("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), "STEP-3 is not cited by any STATE")]
+        self.assert_problems(expected)
+        self.assert_problems(expected, "--stage", "5")
+        self.assert_passes("--stage", "4")
+
+    def test_state_without_a_spec(self) -> None:
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, empty basket | STEP-2 |")
+        expected = [("5-skeleton.md", self.line("5-skeleton.md", "| STATE-4 |"), "STATE-4 is not cited by any SPEC")]
+        self.assert_problems(expected)
+        self.assert_problems(expected, "--stage", "6")
+        self.assert_passes("--stage", "5")
+
+
+class DecisionTest(RecordTestCase):
+    def drop_decisions(self) -> None:
+        self.files["3-define.md"] = self.files["3-define.md"].split("| Id | Decision |")[0]
+
+    def test_large_record_needs_a_decision_from_stage_5(self) -> None:
+        for size in ("large", "xlarge"):
+            with self.subTest(size=size):
+                self.reset()
+                self.edit("1-frame.md", "size: large", "size: %s" % size)
+                self.drop_decisions()
+                expected = [("5-skeleton.md", 0, "no DECISION")]
+                self.assert_problems(expected)
+                self.assert_problems(expected, "--stage", "5")
+                self.assert_passes("--stage", "4")
+
+    def test_medium_record_needs_no_decision(self) -> None:
+        self.edit("1-frame.md", "size: large", "size: medium")
+        self.drop_decisions()
+        self.assertEqual(self.assert_passes()["summary"]["items"]["DECISION"], 0)
+
+    def test_decision_in_any_stage_file_counts(self) -> None:
+        self.drop_decisions()
+        self.files["6-surface.md"] += table("| Id | Decision | Cites |", "| DECISION-1 | One accent colour | SPEC-1 |")
+        self.assert_passes("--stage", "5")
+
+
+class FindingGateTest(RecordTestCase):
+    def issue(self, severity: str, status: str) -> None:
+        self.edit("5-skeleton.md", ISSUE_1, ISSUE_1.replace("| 2 | open |", "| %s | %s |" % (severity, status)))
+
+    def test_open_issue_of_severity_3_or_4_blocks_the_stage(self) -> None:
+        for severity in ("3", "4"):
+            with self.subTest(severity=severity):
+                self.reset()
+                self.issue(severity, "open")
+                expected = [("5-skeleton.md", self.line("5-skeleton.md", "| ISSUE-1 |"), "ISSUE-1 is open with severity %s" % severity)]
+                data = self.assert_problems(expected)
+                self.assertEqual(data["summary"]["open_issues"], [{"id": "ISSUE-1", "severity": int(severity)}])
+                self.assert_problems(expected, "--stage", "5")
+
+    def test_issue_in_a_file_above_the_stage_does_not_block(self) -> None:
+        self.issue("4", "open")
+        data = self.assert_passes("--stage", "4")
+        self.assertEqual(data["summary"]["open_issues"], [{"id": "ISSUE-1", "severity": 4}])
+
+    def test_issue_in_the_qa_file_blocks_only_at_stage_7(self) -> None:
+        self.files["7-qa.md"] = QA.replace("| 1 | fixed |", "| 3 | open |")
+        self.assert_problems([("7-qa.md", self.line("7-qa.md", "| ISSUE-2 |"), "ISSUE-2 is open with severity 3")])
+        self.assert_passes("--stage", "6")
+
+    def test_issues_that_do_not_block(self) -> None:
+        for severity, status in (("0", "open"), ("2", "open"), ("3", "fixed"), ("4", "accepted"), ("4", "Fixed")):
+            with self.subTest(severity=severity, status=status):
+                self.reset()
+                self.issue(severity, status)
+                self.assert_passes()
+
+
+class ContrastTableTest(RecordTestCase):
+    def test_low_contrast_pair(self) -> None:
+        self.muted("#777777")
+        data = self.assert_problems([("6-surface.md", self.hint_line(), "4.47:1")])
+        message = data["problems"][0]["message"]
+        self.assertIn("color.text.muted on color.bg.surface", message)
+        self.assertIn("text needs at least 4.5:1", message)
+
+    def test_contrast_is_not_checked_below_stage_6(self) -> None:
+        self.muted("#777777")
+        self.tokens["color"]["bg"]["surface"] = {"$value": {"colorSpace": "display-p3", "components": [1, 1, 1]}}
+        self.assertEqual(self.assert_passes("--stage", "5")["summary"]["unchecked"], [])
+
+    def test_no_contrast_table(self) -> None:
+        self.files["6-surface.md"] = self.files["6-surface.md"].split(PAIR_TABLE_HEADER)[0]
+        self.assert_problems([("6-surface.md", 0, "no contrast table")])
+
+    def test_contrast_table_without_pairs(self) -> None:
+        self.files["6-surface.md"] = self.files["6-surface.md"].split("| Body text |")[0]
+        self.assert_problems([("6-surface.md", self.line("6-surface.md", PAIR_TABLE_HEADER), "names no pair")])
+
+    def test_contrast_columns_ignore_case_and_may_sit_in_the_spec_table(self) -> None:
+        self.files["6-surface.md"] = "# Surface\n" + table(
+            "| Id | Spec | Cites | TEXT | background | USE |",
+            "| SPEC-1 | Address form | STATE-1, STATE-2 | color.text.muted | color.bg.surface | Text |",
+            "| SPEC-2 | Review panel | STATE-3 | | | |",
+        )
+        self.assert_passes()
+        self.muted("#777777")
+        self.assert_problems([("6-surface.md", self.line("6-surface.md", "| SPEC-1 |"), "4.47:1")])
+
+    def test_missing_token_file(self) -> None:
+        self.tokens = None
+        self.assert_problems([("design.tokens.json", 0, "token file is missing")])
+        self.assert_passes("--stage", "5")
+
+    def test_token_file_that_is_not_valid_json(self) -> None:
+        self.token_text = '{\n  "color": {\n    oops\n  }\n}\n'
+        self.assert_problems([("design.tokens.json", 3, "not valid JSON")])
+
+    def test_token_file_that_is_not_an_object(self) -> None:
+        self.token_text = "[]\n"
+        self.assert_problems([("design.tokens.json", 0, "JSON object")])
+
+    def test_tokens_key_names_a_file_under_the_repository_root(self) -> None:
+        self.files["6-surface.md"] = "---\ntokens: tokens/brand.json\n---\n" + self.files["6-surface.md"]
+        write(self.repo / "tokens" / "brand.json", json.dumps(self.tokens))
+        self.tokens = None
+        self.assert_passes()
+        brand = copy.deepcopy(TOKENS)
+        brand["color"]["base"]["grey"] = {"$value": "#777777"}
+        write(self.repo / "tokens" / "brand.json", json.dumps(brand))
+        self.assert_problems([("6-surface.md", self.hint_line(), "4.47:1")])
+
+    def test_empty_tokens_key_means_the_default_file(self) -> None:
+        self.files["6-surface.md"] = "---\ntokens:\n---\n" + self.files["6-surface.md"]
+        self.assert_passes()
+        self.muted("#777777")
+        self.assert_problems([("6-surface.md", self.hint_line(), "4.47:1")])
+
+    def test_tokens_key_that_names_a_missing_file(self) -> None:
+        self.files["6-surface.md"] = "---\ntokens: tokens/brand.json\n---\n" + self.files["6-surface.md"]
+        self.assert_problems([("6-surface.md", 2, '"tokens/brand.json"')])
+
+    def test_tokens_key_that_leaves_the_repository(self) -> None:
+        write(self.base / "outside.json", json.dumps(self.tokens))
+        for value in ("../outside.json", str(self.base / "outside.json")):
+            with self.subTest(value=value):
+                self.reset()
+                self.files["6-surface.md"] = "---\ntokens: %s\n---\n%s" % (value, self.files["6-surface.md"])
+                data = self.assert_problems([("6-surface.md", 2, "under the repository root")])
+                self.assertNotIn(str(self.base), data["problems"][0]["message"])
+
+    def test_invalid_json_in_a_named_token_file_is_reported_relative_to_the_record(self) -> None:
+        self.files["6-surface.md"] = "---\ntokens: tokens/brand.json\n---\n" + self.files["6-surface.md"]
+        write(self.repo / "tokens" / "brand.json", "{")
+        self.tokens = None
+        self.assert_problems([("../../../tokens/brand.json", 1, "not valid JSON")])
+
+    def test_thresholds_by_use(self) -> None:
+        cases = [
+            ("text", "#949494", "3.03:1"),
+            ("", "#949494", "3.03:1"),
+            ("large-text", "#949494", None),
+            ("ui", "#949494", None),
+            ("UI", "#949494", None),
+            ("large-text", "#959595", "2.99:1"),
+            ("ui", "#959595", "2.99:1"),
+        ]
+        for use, value, ratio in cases:
+            with self.subTest(use=use, value=value):
+                self.reset()
+                self.edit("6-surface.md", HINT_PAIR, HINT_PAIR.replace("| |", "| %s |" % use))
+                self.muted(value)
+                if ratio is None:
+                    self.assert_passes()
+                else:
+                    data = self.assert_problems([("6-surface.md", self.hint_line(), ratio)])
+                    self.assertIn("%s needs at least" % (use or "text"), data["problems"][0]["message"])
+
+    def test_unknown_use(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, HINT_PAIR.replace("| |", "| heading |"))
+        self.assert_problems([("6-surface.md", self.hint_line(), '"heading"')])
+
+    def test_row_that_names_one_token_only(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text.muted | | |")
+        self.assert_problems([("6-surface.md", self.hint_line(), "no Background token")])
+
+    def test_token_path_in_braces(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | {color.text.muted} | `{color.bg.surface}` | |")
+        self.muted("#777777")
+        self.assert_problems([("6-surface.md", self.hint_line(), "4.47:1")])
+
+
+class TokenTest(RecordTestCase):
+    def test_alias_chain(self) -> None:
+        self.tokens["color"]["base"]["grey"] = {"$value": "{color.palette.slate.500}"}
+        self.tokens["color"]["palette"] = {"slate": {"500": {"$value": "#777777"}}}
+        self.assert_problems([("6-surface.md", self.hint_line(), "4.47:1")])
+        self.tokens["color"]["palette"]["slate"]["500"] = {"$value": "#767676"}
+        self.assert_passes()
+
+    def test_alias_cycle(self) -> None:
+        self.tokens["color"]["base"]["grey"] = {"$value": "{color.text.muted}"}
+        data = self.assert_problems([("6-surface.md", self.hint_line(), "alias cycle")])
+        self.assertIn("color.text.muted -> color.base.grey -> color.text.muted", data["problems"][0]["message"])
+
+    def test_missing_token(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text.faint | color.bg.surface | |")
+        self.assert_problems([("6-surface.md", self.hint_line(), "Text token color.text.faint is not in the token file")])
+
+    def test_both_tokens_missing(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text.faint | color.bg.raised | |")
+        line = self.hint_line()
+        self.assert_problems(
+            [("6-surface.md", line, "Text token color.text.faint"), ("6-surface.md", line, "Background token color.bg.raised")]
+        )
+
+    def test_alias_to_a_missing_token(self) -> None:
+        self.muted("{color.base.slate}")
+        self.assert_problems([("6-surface.md", self.hint_line(), "{color.base.slate}, which is not in the token file")])
+
+    def test_path_that_names_a_group(self) -> None:
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text | color.bg.surface | |")
+        self.assert_problems([("6-surface.md", self.hint_line(), "is a group")])
+
+    def test_value_that_is_not_a_colour(self) -> None:
+        values: List[Any] = [
+            "16px",
+            12,
+            "#12345",
+            "#gggggg",
+            "rgb(1 2)",
+            "oklch(58 0.18 260)",
+            "oklch(0.5 1e200 0)",
+            "oklch(0.5 0.1 1e999)",
+            "rgb(1e999 0 0)",
+            "bold",
+            {"colorSpace": "srgb", "components": [0.5, 0.5]},
+            {"colorSpace": "oklch", "components": [0.5, 0.1, "x"]},
+            {"colorSpace": "oklab", "components": [0.5, 1e200, 0]},
+            {"colorSpace": "display-p3", "components": [0, 0, 0], "hex": "777777"},
+            {"components": [0, 0, 0]},
+            {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": "half"},
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                self.reset()
+                self.muted(value)
+                self.assert_problems([("6-surface.md", self.hint_line(), "not a colour")])
+
+
+class ColourValueTest(RecordTestCase):
+    def test_values_below_the_text_threshold(self) -> None:
+        cases: List[Tuple[Any, str]] = [
+            ("#777777", "4.47"),
+            ("#777", "4.47"),
+            ("#777777ff", "4.47"),
+            ("#7E7666", "4.49"),
+            ("#a06866", "4.49"),
+            ("#00000080", "4.00"),
+            ("rgb(119 119 119)", "4.47"),
+            ("rgb(119, 119, 119)", "4.47"),
+            ("rgb(46.67% 46.67% 46.67%)", "4.47"),
+            ("rgb(0 0 0 / 0.5)", "3.97"),
+            ("rgb(0 0 0 / 50%)", "3.97"),
+            ("rgba(0, 0, 0, 0.5)", "3.97"),
+            ("rgb(0 0 0 / 0.53)", "4.42"),
+            ("oklch(0.58 0.18 260)", "4.38"),
+            ("oklch(58% 0.18 260)", "4.38"),
+            ("oklch(0.58 0.18 260deg)", "4.38"),
+            ("oklch(0.56 0.15 150)", "4.35"),
+            ("oklch(0.6279553606 0.2576833077 29.2338852)", "3.99"),
+            ("oklch(0 0 0 / 0.5)", "3.97"),
+            ({"colorSpace": "srgb", "components": [0.4667, 0.4667, 0.4667]}, "4.47"),
+            ({"colorSpace": "srgb", "components": [0.4655644524033861, 0.4655644524033861, 0.4655644524033861]}, "4.49"),
+            ({"colorSpace": "srgb", "components": [0.4667, 0.4667, 0.4667], "hex": "#000000"}, "4.47"),
+            ({"colorSpace": "srgb", "components": [0, 0, 0], "alpha": 0.5}, "3.97"),
+            ({"colorSpace": "srgb", "components": ["none", "none", "none"], "alpha": 0.5}, "3.97"),
+            ({"colorSpace": "oklch", "components": [0.58, 0.18, 260]}, "4.38"),
+            ({"colorSpace": "oklch", "components": [0.58, "none", "none"]}, "4.28"),
+            ({"colorSpace": "oklab", "components": [0.59, -0.03, -0.17]}, "4.19"),
+            ({"colorSpace": "display-p3", "components": [0.4, 0.4, 0.4], "hex": "#777777"}, "4.47"),
+            ({"colorSpace": "display-p3", "components": [0, 0, 0], "alpha": 0.5, "hex": "#000000"}, "3.97"),
+        ]
+        for value, ratio in cases:
+            with self.subTest(value=value):
+                self.reset()
+                self.muted(value)
+                data = self.assert_problems([("6-surface.md", self.hint_line(), "%s:1" % ratio)])
+                self.assertNotIn("4.50", data["problems"][0]["message"])
+
+    def test_values_at_or_above_the_text_threshold(self) -> None:
+        values: List[Any] = [
+            "#767676",
+            "#000",
+            "#000000ff",
+            "#000000cc",
+            "rgb(118 118 118)",
+            "rgb(118, 118, 118)",
+            "RGB(118 118 118)",
+            "rgb(0 0 0 / 0.54)",
+            "oklch(0.57 0.18 260)",
+            "oklch(57% 0.18 260)",
+            "oklch(0.55 0.15 150)",
+            "oklch(0.2 0.05 260 / 0.6)",
+            {"colorSpace": "srgb", "components": [0.4627, 0.4627, 0.4627]},
+            {"colorSpace": "srgb", "components": [0.4627, 0.4627, 0.4627], "alpha": 1},
+            {"colorSpace": "oklch", "components": [0.57, 0.18, 260]},
+            {"colorSpace": "oklch", "components": [0.5, 0, "none"]},
+            {"colorSpace": "oklab", "components": [0.57, -0.03, -0.17]},
+            {"colorSpace": "display-p3", "components": [0.4, 0.4, 0.4], "hex": "#767676"},
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                self.reset()
+                self.muted(value)
+                self.assertEqual(self.assert_passes()["summary"]["unchecked"], [])
+
+    def test_light_text_on_a_dark_background(self) -> None:
+        self.tokens["color"]["bg"]["surface"] = {"$value": "oklch(0 0 0)"}
+        self.tokens["color"]["text"]["primary"] = {"$value": "oklch(1 0 0)"}
+        self.muted("rgb(255 255 255 / 0.6)")
+        self.assert_passes()
+        self.muted("rgb(255 255 255 / 0.4)")
+        self.assert_problems([("6-surface.md", self.hint_line(), "3.65:1")])
+
+    def test_unsupported_colour_space_without_hex_is_unchecked(self) -> None:
+        values: List[Any] = [
+            {"colorSpace": "display-p3", "components": [0.4, 0.4, 0.4]},
+            "hsl(0 0% 47%)",
+            "color(display-p3 0.4 0.4 0.4)",
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                self.reset()
+                self.muted(value)
+                unchecked = self.assert_passes()["summary"]["unchecked"]
+                self.assertEqual(len(unchecked), 1, unchecked)
+                entry = unchecked[0]
+                self.assertEqual(
+                    (entry["file"], entry["line"], entry["text"], entry["background"]),
+                    ("6-surface.md", self.hint_line(), "color.text.muted", "color.bg.surface"),
+                )
+                self.assertTrue(entry["reason"])
+
+    def test_background_that_is_not_opaque_is_unchecked(self) -> None:
+        self.tokens["color"]["bg"]["scrim"] = {"$value": "#ffffff80"}
+        self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text.muted | color.bg.scrim | |")
+        self.muted("#777777")
+        unchecked = self.assert_passes()["summary"]["unchecked"]
+        self.assertEqual([(entry["line"], entry["background"]) for entry in unchecked], [(self.hint_line(), "color.bg.scrim")])
+        self.assertIn("opaque", unchecked[0]["reason"])
+
+
+class RatioFunctionTest(unittest.TestCase):
+    def test_reference_ratios(self) -> None:
+        cases = [
+            ("#000000", "#ffffff", "21.00"),
+            ("#ffffff", "#000000", "21.00"),
+            ("oklch(0 0 0)", "oklch(1 0 0)", "21.00"),
+            ({"colorSpace": "srgb", "components": [0, 0, 0]}, {"colorSpace": "oklab", "components": [1, 0, 0]}, "21.00"),
+            ("#767676", "#ffffff", "4.54"),
+            ("#777777", "#ffffff", "4.47"),
+            ("#ff0000", "#ffffff", "3.99"),
+            ("#0000ff", "#ffffff", "8.59"),
+            ("#008000", "#ffffff", "5.13"),
+            ("#ffffff", "#ffffff", "1.00"),
+        ]
+        for text, background, expected in cases:
+            with self.subTest(text=text, background=background):
+                self.assertEqual(design_check.format_ratio(design_check.contrast_ratio(text, background)), expected)
+
+    def test_ratio_is_cut_to_two_decimals_and_never_rounded_up(self) -> None:
+        cases = [
+            (4.496, "4.49"),
+            (4.4999, "4.49"),
+            (4.5, "4.50"),
+            (2.9953, "2.99"),
+            (21.0, "21.00"),
+            (20.999999999999996, "21.00"),
+            (1.0, "1.00"),
+        ]
+        for ratio, expected in cases:
+            with self.subTest(ratio=ratio):
+                self.assertEqual(design_check.format_ratio(ratio), expected)
+
+    def test_translucent_text_is_composited_over_the_background(self) -> None:
+        self.assertAlmostEqual(design_check.contrast_ratio("rgb(0 0 0 / 0.5)", "#ffffff"), 3.97665302, places=6)
+        self.assertAlmostEqual(design_check.contrast_ratio("#00000080", "#ffffff"), 4.00410696, places=6)
+
+    def test_oklch_matches_the_same_colour_in_hex(self) -> None:
+        pairs = [
+            ("oklch(0.6279553606 0.2576833077 29.2338852)", "#ff0000"),
+            ("oklch(0.8664396115 0.2948272403 142.4953389)", "#00ff00"),
+            ("oklch(0.4520137184 0.3132143717 264.0520206)", "#0000ff"),
+        ]
+        for oklch, hex_value in pairs:
+            with self.subTest(hex=hex_value):
+                self.assertAlmostEqual(
+                    design_check.contrast_ratio(oklch, "#ffffff"),
+                    design_check.contrast_ratio(hex_value, "#ffffff"),
+                    places=4,
+                )
+
+
+class OutputTest(RecordTestCase):
+    def test_json_output_shape(self) -> None:
+        self.edit("3-define.md", REQ_3, REQ_3.replace("ASSUME-1, FACT-3", ""))
+        self.build()
+        status, output, _ = run_script("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        data = json.loads(output)
+        self.assertEqual(status, 1)
+        self.assertEqual(set(data), {"stage", "size", "problems", "summary"})
+        self.assertEqual(set(data["summary"]), SUMMARY_KEYS)
+        self.assertEqual(len(data["problems"]), 1)
+        self.assertEqual(set(data["problems"][0]), {"file", "line", "message"})
+        self.assertIsInstance(data["problems"][0]["line"], int)
+        self.assertNotIn(str(self.base), output)
+
+    def test_text_output_for_a_valid_record(self) -> None:
+        self.build()
+        status, output, errors = run_script("--dir", str(self.record), "--repo", str(self.repo))
+        self.assertEqual((status, errors), (0, ""))
+        self.assertEqual(
+            output.splitlines(),
+            [
+                "stage 6, size large: no problems",
+                "items: BRIEF 2, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, DECISION 1, ISSUE 1",
+                "open assumptions: ASSUME-1",
+                "unvalidated requirements: none",
+                "open issues: ISSUE-1 (severity 2)",
+                "unchecked colour pairs: none",
+            ],
+        )
+
+    def test_text_output_lists_problems_then_the_summary(self) -> None:
+        self.edit("3-define.md", REQ_3, REQ_3.replace("ASSUME-1, FACT-3", "ASSUME-1"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| |"))
+        self.muted({"colorSpace": "display-p3", "components": [0.4, 0.4, 0.4]})
+        self.files["1-frame.md"] = self.files["1-frame.md"].replace("size: large\n", "")
+        _, data = self.check()
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo))
+        lines = output.splitlines()
+        self.assertEqual(status, 1)
+        self.assertEqual(len(data["problems"]), 2)
+        self.assertEqual(
+            lines[:2],
+            ["%s:%d: %s" % (p["file"], p["line"], p["message"]) for p in data["problems"]],
+        )
+        self.assertEqual(lines[0].split(": ")[0], "1-frame.md:0")
+        self.assertEqual(lines[1].split(": ")[0], "4-structure.md:%d" % self.line("4-structure.md", "| STEP-1 |"))
+        self.assertEqual(
+            lines[2:],
+            [
+                "stage 6, size unknown: 2 problems",
+                "items: BRIEF 2, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, DECISION 1, ISSUE 1",
+                "open assumptions: ASSUME-1",
+                "unvalidated requirements: REQ-3",
+                "open issues: ISSUE-1 (severity 2)",
+                "unchecked colour pairs: 6-surface.md:%d color.text.muted on color.bg.surface (%s)"
+                % (self.hint_line(), data["summary"]["unchecked"][0]["reason"]),
+            ],
+        )
+
+    def test_problems_are_ordered_by_stage_file_then_line(self) -> None:
+        self.edit("3-define.md", REQ_3, REQ_3.replace("ASSUME-1, FACT-3", ""))
+        self.edit("1-frame.md", "size: large", "size: huge")
+        self.muted("#777777")
+        self.add_row("2-evidence.md", FACT_1, "| FACT-5 | Support hears this weekly | | ticket export |")
+        _, data = self.check()
+        self.assertEqual(
+            [(p["file"], p["line"]) for p in data["problems"]],
+            [
+                ("1-frame.md", 2),
+                ("2-evidence.md", self.line("2-evidence.md", "| FACT-5 |")),
+                ("3-define.md", self.line("3-define.md", "| REQ-3 |")),
+                ("6-surface.md", self.hint_line()),
+            ],
+        )
+
+    def test_exit_status_0_1_and_2(self) -> None:
+        self.build()
+        base = ["--dir", str(self.record), "--repo", str(self.repo)]
+        self.assertEqual(run_script(*base)[0], 0)
+        self.assertEqual(run_script(*base, "--stage", "7")[0], 1)
+        usage_errors = [
+            [],
+            ["--repo", str(self.repo)],
+            base + ["--stage", "0"],
+            base + ["--stage", "8"],
+            base + ["--stage", "two"],
+            base + ["--unknown"],
+            ["--dir", str(self.record / "1-frame.md")],
+            ["--dir", str(self.record / "absent")],
+            ["--dir", str(self.record), "--repo", str(self.repo / "absent")],
+        ]
+        for args in usage_errors:
+            with self.subTest(args=args):
+                status, output, errors = run_script(*args)
+                self.assertEqual(status, 2)
+                self.assertEqual(output, "")
+                self.assertTrue(errors.strip())
+                self.assertNotIn(str(self.base), errors)
+
+    def test_folder_error_with_json_prints_an_error_object(self) -> None:
+        status, output = run_main("--dir", str(self.record / "absent"), "--json")
+        self.assertEqual(status, 2)
+        self.assertEqual(set(json.loads(output)), {"error"})
+        self.assertNotIn(str(self.base), output)
+
+    def test_never_writes(self) -> None:
+        self.muted("#777777")
+        self.build()
+        before = snapshot(self.base)
+        for extra in ([], ["--json"]):
+            status, _, _ = run_script("--dir", str(self.record), "--repo", str(self.repo), *extra)
+            self.assertEqual(status, 1)
+        self.assertEqual(snapshot(self.base), before)
+
+    def test_makes_no_network_call(self) -> None:
+        with mock.patch("socket.socket", side_effect=AssertionError("network call")):
+            self.assert_passes()
+
+
+if __name__ == "__main__":
+    unittest.main()

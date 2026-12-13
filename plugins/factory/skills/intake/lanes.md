@@ -39,8 +39,8 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
 
 ## Queue
 
-1. Run the sweep's plan, as [SKILL.md](SKILL.md) shows, and take the issues whose action is `queue`, oldest first. The label `ready-for-agent` alone is not enough, because the plan also checks who set it. Skip any whose blocking issues are still open.
+1. Print the sweep's report, as [SKILL.md](SKILL.md) shows, and take the issues under "Ready for the queue", oldest first. The label `ready-for-agent` alone is not enough, because the sweep also checks who set it. Skip any whose blocking issues are still open.
 2. Count open pull requests labelled `agent`. If the count has reached `queue.wip_limit`, stop and say so.
-3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the text that `build_from` names (the issue's body, or the one comment with that id and nothing else from the issue), its acceptance criteria and the verify commands. It follows the Fast lane, or the Full lane from step 4 when the ticket came from a spec, and opens a draft pull request labelled `agent` that closes the ticket.
+3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the text that the report says to build from (the issue's body, or the one comment with that id, and nothing else from the issue), its acceptance criteria and the verify commands. It follows the Fast lane, or the Full lane from step 4 when the ticket came from a spec, and opens a draft pull request labelled `agent` that closes the ticket.
 4. When a ticket has failed `queue.max_attempts` times, relabel it `ready-for-human`, comment with what was tried, and move on.
 5. Report one line per ticket: its number, the pull request or the reason it was handed back.

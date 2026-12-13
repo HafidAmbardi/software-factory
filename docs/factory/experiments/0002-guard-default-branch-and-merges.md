@@ -62,20 +62,27 @@ Adopt when all sixteen are asked about, all shapes that must pass do pass, the r
 
 ## Result
 
-| What | Before | After | Rule |
-|---|---|---|---|
-| The sixteen shapes the guard asks about | 0 of 16 | 16 of 16 | 16 |
-| Shapes that must pass and do | 16 of 16 | 16 of 16 | all |
-| Wrong questions in the replay | none | none | none |
-| Median time of one call, replayed commands | 23.9 ms | 28.1 ms | less than 50 ms more |
-| Median time of one call, a push | 23.7 ms | 46.9 ms | the same |
+The change was called adopted too early. The first version was two regular expressions, and its tests held few of the shapes that must pass. Three reviewers then ran ordinary commands through it. It missed a push behind `if !` or `timeout`, in a command that spans lines, and after `git checkout main` in the same command. It asked about a commit message that quotes one of the shapes. It stayed silent about `git push origin main` when git gave no answer, and it needed more than its time limit for some long commands. By the decision rule that was a rejection. It had not been released, so the two rules were written again instead of reverted: the guard now splits a command as a shell would. The same measures were then taken again.
 
-- The shapes are unit tests in `tests/test_hooks.py` (`python3 -m unittest tests.test_hooks.GuardBashTest`). With the old guard, 26 cases in 5 tests failed. The tests hold a few shapes more than the list: `--mirror`, `master`, a quoted branch name, a default branch called `trunk`.
-- The replay read every shell command out of this repository's transcripts up to the opening of this record: 2,816 distinct commands, run 5,117 times. Each went through the old and the new guard with the branch the transcript gives. No decision changed.
-- The time was taken over 60 commands sampled from the replay plus 20 pushes, each call in a process of its own. A push costs more because the guard asks git for the current branch and for `origin/HEAD`.
+| What | Before | First version | Final version | Rule |
+|---|---|---|---|---|
+| The sixteen shapes the guard asks about | 0 of 16 | 16 of 16 | 16 of 16 | 16 |
+| The other shapes that must pass, and do | 8 of 8 | 8 of 8 | 8 of 8 | all |
+| Mentions of the sixteen shapes that must pass, and do | 80 of 80 | 15 of 80 | 80 of 80 | all |
+| Wrong questions in the replay, 1,890 calls | none | none | none | none |
+| Median time of one call, replayed commands | 21.9 ms | 25.7 ms | 26.7 ms | less than 50 ms more |
+| Median time of one call, a push of a named branch | 22.0 ms | 42.9 ms | 35.7 ms | the same |
+| Median time of one call, a push that names no branch | 22.0 ms | 42.6 ms | 43.4 ms | the same |
 
-What the result does not show: 18 of the replayed commands held a push, and none of them went to the default branch. So the replay is strong evidence that ordinary commands pass, and weak evidence about pushes in daily work. The guard has not run in a live session yet, because the plugin is not installed here. And a question from the guard is a seatbelt: a script, an alias or a tool other than the shell still gets past it. The ruleset on the server stays the real control.
+- The shapes are unit tests in `tests/test_hooks.py` (`python3 -m unittest tests.test_hooks.GuardBashTest`). Each is mentioned in five ways: in an `echo`, in a commit message in single quotes, in double quotes and from a here-document, and in a file that a here-document writes.
+- The guard was also compared with what a shell does: 606 commands written by hand the way agents write them, and 3,074 random combinations of such parts, ran in throwaway repositories where a push was a dry run. What still differs are known misses in [the reference](../../reference.md), pushes that a failed step before them kept from running, lines that the old bash of macOS cannot read, and spellings nobody uses, such as `git switch --create=fix`.
+- The replay counts each tool call once, by its id: 1,890 calls with 1,883 distinct commands up to the opening of this record, 2026-12-13T19:10:32Z. The record first said 2,816 commands and 5,117 runs, because the copies of requests that the logs keep were counted too. No decision changed, also when every checkout is taken to be on `main`, because the transcripts seldom name a branch. Seven of the calls run a push, and each names another branch.
+- Later calls hold more text about pushes. Up to 2026-12-13T21:50:20Z there are 4,788 calls, and ten of them run a push themselves. The final version changes one decision: it asks about a push to `main` of a throwaway repository, which is right. The first version asks about the same push and about fifteen other commands. Ten of these only search for, write or test text about pushes, so the question is wrong. The other five wrote a script and ran it, and the script pushed to `main` of a throwaway repository. The final version lets those pass: a script is a known miss. The first version caught them only because it took the text of a here-document for commands.
+- The times were taken over 60 commands sampled from the replay and 20 pushes of each kind, five times each, every call in a process of its own. A push costs more because the guard asks git for `origin/HEAD`, and for the current branch when none is named.
+- A long command no longer gets past the guard. Of 87 shapes at 400 KB the slowest takes 0.40 s. The older patterns took 2.7 s for one command of 2 KB, and the time grew with the cube of the length, so at 4 KB the hook ran out of its 5 seconds and the command ran unchecked.
+
+What the result does not show: how the guard does in daily work. The replay holds few pushes, the guard has not run in a live session yet, because the plugin is not installed here, and a question is a seatbelt: a script, an alias or a tool other than the shell still gets past it. The ruleset on the server stays the real control.
 
 ## Verdict
 
-Adopted: all sixteen shapes are asked about, no ordinary command is, and a push takes 23 ms longer.
+Adopted in its final version, which meets every part of the decision rule. The first version met only the parts about the sixteen shapes, the replay and the time, and was replaced before release.

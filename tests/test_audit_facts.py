@@ -291,6 +291,63 @@ class AuditFactsTest(unittest.TestCase):
             self.assertIsNone(entry["head_sha"])
 
 
+class SkillHashTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        self.skill = self.fill(self.root / "plugins" / "one" / "skills" / "alpha")
+
+    def fill(self, folder: Path) -> Path:
+        write(folder / "SKILL.md", skill_text("alpha", "Does one thing."))
+        write(folder / "scripts" / "run.py", "print(1)\n")
+        write(folder / "templates" / ".github" / "flow.yml", "on: push\n")
+        return folder
+
+    def hashes(self) -> List[str]:
+        report = audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
+        return [skill["hash"] for skill in report["skills"]]
+
+    def test_changes_with_each_name_and_each_byte_in_the_folder(self) -> None:
+        script = self.skill / "scripts" / "run.py"
+        changes = {
+            "another description": lambda: write(self.skill / "SKILL.md", skill_text("alpha", "Does two things.")),
+            "another script": lambda: write(script, "print(2)\n"),
+            "another file name": lambda: script.rename(script.with_name("start.py")),
+            "another file in a dotted folder": lambda: write(self.skill / "templates" / ".github" / "flow.yml", "on: x\n"),
+            "an empty file more": lambda: write(self.skill / "notes.md", ""),
+        }
+        seen = self.hashes()
+        self.assertRegex(seen[0], r"^[0-9a-f]{64}$")
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                change()
+                found = self.hashes()
+                self.assertEqual(len(found), 1)
+                self.assertNotIn(found[0], seen)
+                seen += found
+
+    def test_caches_and_hidden_files_are_left_out(self) -> None:
+        before = self.hashes()
+        write(self.skill / ".DS_Store", "x")
+        write(self.skill / "scripts" / "run.pyc", "x")
+        write(self.skill / "scripts" / "__pycache__" / "run.txt", "x")
+        self.assertEqual(self.hashes(), before)
+
+    def test_every_skill_has_one_that_does_not_depend_on_its_place(self) -> None:
+        self.fill(self.root / ".claude" / "skills" / "beta")
+        found = self.hashes()
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[0], found[1])
+
+    def test_a_file_that_cannot_be_read_does_not_stop_the_script(self) -> None:
+        (self.skill / "gone.md").symlink_to("nowhere.md")
+        locked = self.skill / "locked.md"
+        write(locked, "x")
+        locked.chmod(0)
+        self.assertEqual(len(self.hashes()), 1)
+
+
 ROUTING_SOURCE = (
     '"""Doc."""\n'
     "from __future__ import annotations\n\n"

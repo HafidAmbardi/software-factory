@@ -156,7 +156,6 @@ DEFAULT_RISK_PATHS = (
 )
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
-BODY_ACTIONS = (JUDGE, "queue")
 SET_LABEL = "set-label:"
 ACTIONS = READ_ACTIONS + (JUDGE,) + tuple(SET_LABEL + label for label in SETTABLE_LABELS)
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -187,7 +186,7 @@ SAID = "body authorAssociation author %s" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { item: %s(number: $number) {
     labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
-      nodes { ... on LabeledEvent { label { name } actor %s } }
+      nodes { ... on LabeledEvent { createdAt label { name } actor %s } }
     }
     comments(last: 100) { pageInfo { hasPreviousPage } nodes { databaseId createdAt %s } }
     %s
@@ -740,45 +739,61 @@ class GitHub(Tracker):
             return ""
         return label_name(events[-1])
 
-    def own_comment(self, comments: List[Comment]) -> Optional[Comment]:
-        own = [comment for comment in comments if comment.marked and self.is_viewer(comment.author)]
-        return own[-1] if own else None
+    def conversation(self, entry: Entry) -> Tuple[Optional[Comment], List[Comment]]:
+        question: Optional[Comment] = None
+        replies: List[Comment] = []
+        for comment in self.threads[entry.number]:
+            if comment.marked:
+                if self.classify(comment.author) == "trusted":
+                    question, replies = comment, []
+            elif same_login(comment.author, entry.author):
+                replies.append(comment)
+        return question, replies
+
+    def brief(self, entry: Entry) -> Optional[Comment]:
+        for comment in reversed(self.threads[entry.number]):
+            if not comment.marked and has_brief(comment.body) and self.classify(comment.author) == "trusted":
+                return comment
+        return None
 
     def ready_issue(self, entry: Entry, author_class: str) -> Decision:
         row = "issue-ready"
         item = self.thread(entry)
         if is_cut(item, "comments"):
             return Decision(row, "report", LONG_THREAD)
-        labelings = [event for event in nodes(item, "labelings") if label_name(event) == "ready-for-agent"]
+        labelings = label_events(item, "ready-for-agent")
         if not labelings or self.classify(self.account(labelings[-1].get("actor"), lookup=True)) != "trusted":
             return Decision(row, "report", "the label was applied by an account without write access")
-        if author_class == "trusted":
-            return Decision(row, "queue", "labelled ready by a person with write access", extras={"build_from": "body"})
-        for comment in reversed(self.threads[entry.number]):
-            if not comment.marked and has_brief(comment.body) and self.classify(comment.author) == "trusted":
-                return Decision(
-                    row, "queue", "an agent brief from a person with write access",
-                    extras={"build_from": {"comment_id": comment.id}},
-                )
-        return Decision(row, "report", "no agent brief from a person with write access")
+        brief = self.brief(entry)
+        if brief is None and author_class != "trusted":
+            return Decision(row, "report", "no agent brief from a person with write access")
+        extras = {"brief": brief.body} if brief else {"body": entry.body}
+        build_from = "the agent brief in comment %d" % brief.id if brief else "the issue body"
+        question, replies = self.conversation(entry)
+        if author_class == "trusted" and question and replies and (brief is None or question.id > brief.id):
+            extras.update(answers(question, replies))
+            build_from += " and comment%s %s" % ("s"[len(replies) == 1:], ", ".join(str(reply.id) for reply in replies))
+        return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from, **extras})
 
     def needs_info_issue(self, entry: Entry, author_class: str) -> Decision:
         row = "issue-needs-info"
-        if is_cut(self.thread(entry), "comments"):
+        item = self.thread(entry)
+        if is_cut(item, "comments"):
             return Decision(row, "report", LONG_THREAD)
-        comments = self.threads[entry.number]
-        own = self.own_comment(comments)
-        looks, seen = read_marker(own.body) if own else (0, None)
-        reply = newest_unmarked(comments)
-        extras = {"looks": looks}
-        if reply is None or not same_login(reply.author, entry.author) or (own is not None and reply.id == seen):
-            return Decision(row, "none", "no new reply from the reporter", extras=extras)
+        question, replies = self.conversation(entry)
+        looks, seen = read_marker(question.body) if question else (0, None)
+        asked = max((parse_time(event.get("createdAt")) or EPOCH for event in label_events(item, "needs-info")), default=EPOCH)
+        new = [reply for reply in replies if reply.id > (seen or 0) and reply.created > asked]
+        extras: Dict[str, Any] = {"looks": looks}
+        if not new:
+            return Decision(row, "none", "no new reply from the reporter", extras)
         if author_class != "trusted":
-            return Decision(row, "report", "the reporter replied", extras=extras)
+            return Decision(row, "report", "the reporter replied", extras)
         if looks >= MAX_LOOKS:
             reason = "the reporter replied and the sweep has looked %s" % counted(looks, "time")
-            return Decision(row, SET_LABEL + "ready-for-human", reason, extras=extras)
-        return Decision(row, JUDGE, "the reporter replied", extras=extras)
+            return Decision(row, SET_LABEL + "ready-for-human", reason, extras)
+        extras.update(body=entry.body, **answers(question, replies if question else new))
+        return Decision(row, JUDGE, "the reporter replied", extras)
 
     def pull(self, entry: Entry) -> Pull:
         item = self.ask(entry)
@@ -853,21 +868,20 @@ class GitHub(Tracker):
             self.api.send("DELETE", "%s/%s" % (path, quote(name, safe="")))
         return removed
 
-    def record_look(self, entry: Entry, body: Optional[str]) -> Optional[int]:
+    def record_look(self, entry: Entry, body: Optional[str], waits: bool) -> Optional[int]:
         if entry.number not in self.threads:
             self.thread(entry)
-        comments = self.threads[entry.number]
-        own = self.own_comment(comments)
-        if own is None and body is None:
+        question, _ = self.conversation(entry)
+        if question is None and body is None:
             return None
-        previous = own.body if own else ""
-        text = MARKER.sub("", previous).strip() if body is None else body
-        newest = newest_unmarked(comments)
-        marker = write_marker(read_marker(previous)[0] + 1, newest.id if newest else None)
-        payload = {"body": "\n\n".join(part for part in (text, marker) if part)}
-        if own is not None:
-            self.api.send("PATCH", "%s/issues/comments/%d" % (self.base, own.id), payload)
-            return own.id
+        looks, seen = read_marker(question.body) if question else (0, None)
+        if waits:
+            seen = max((comment.id for comment in self.threads[entry.number] if not comment.marked), default=None)
+        text = without_marker(question.body) if body is None else body
+        payload = {"body": "\n\n".join(part for part in (text, write_marker(looks + 1, seen)) if part)}
+        if question is not None:
+            self.api.send("PATCH", "%s/issues/comments/%d" % (self.base, question.id), payload)
+            return question.id
         created = dig(self.api.send("POST", "%s/issues/%d/comments" % (self.base, entry.number), payload), "id")
         return created if is_count(created) else None
 
@@ -969,6 +983,10 @@ def label_name(event: Dict[str, Any]) -> str:
     return text_of(dig(event, "label", "name")).lower()
 
 
+def label_events(item: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
+    return [event for event in nodes(item, "labelings") if label_name(event) == label]
+
+
 def is_cut(item: Dict[str, Any], key: str) -> bool:
     return dig(item, key, "pageInfo", "hasPreviousPage") is not False
 
@@ -981,9 +999,12 @@ def same_login(one: Account, other: Account) -> bool:
     return bool(one.login) and (one.login.lower(), one.bot) == (other.login.lower(), other.bot)
 
 
-def newest_unmarked(comments: List[Comment]) -> Optional[Comment]:
-    unmarked = [comment for comment in comments if not comment.marked]
-    return unmarked[-1] if unmarked else None
+def without_marker(body: str) -> str:
+    return MARKER.sub("", body).strip()
+
+
+def answers(question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
+    return {"question": without_marker(question.body) if question else "", "replies": [reply.body for reply in replies]}
 
 
 def read_marker(body: str) -> Tuple[int, Optional[int]]:
@@ -1074,7 +1095,7 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime) 
     if label == "needs-info":
         return tracker.needs_info_issue(entry, author_class)
     if author_class == "trusted":
-        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
+        return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access", {"body": entry.body})
     source = "a bot" if author_class == "bot" else "an account without write access"
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
 
@@ -1102,8 +1123,6 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime) -> Dict[str, An
     }
     if author_class == "trusted" and not decision.row.endswith("-unread"):
         item["title"] = entry.title
-        if decision.action in BODY_ACTIONS:
-            item["body"] = entry.body
     else:
         item["text_chars"] = len(entry.title) + len(entry.body)
     return {key: value for key, value in item.items() if key == "allowed" or not is_blank(value)}
@@ -1180,8 +1199,7 @@ def report_text(item: Dict[str, Any], gate: Gate) -> str:
     if action == "report":
         return item["reason"]
     if action == "queue":
-        comment_id = dig(item.get("build_from"), "comment_id")
-        return "build from the issue body" if comment_id is None else "build from comment %d" % comment_id
+        return "build from %s" % item["build_from"]
     text = "%s (%s)" % ("judge readiness" if action == JUDGE else "set " + action[len(SET_LABEL):], item["reason"])
     if item["allowed"]:
         return text
@@ -1319,7 +1337,7 @@ def run_judge(tracker: GitHub, number: int, verdict: str, body_file: Optional[st
     body = read_body(verdict, body_file)
     tracker.sign_in()
     entry = live_entry(tracker, number, JUDGE, now)
-    comment_id = tracker.record_look(entry, body)
+    comment_id = tracker.record_look(entry, body, waits=verdict == "needs-info")
     label = VERDICT_LABELS[verdict]
     tracker.set_label(entry, label)
     return {"item": number, "verdict": verdict, "label": label, "comment_id": comment_id}

@@ -28,7 +28,7 @@ Agents treat comments as facts. A wrong or stale comment misleads them more than
 
 A setup that edits itself on every hunch drifts, grows and overfits. The factory changes itself only when there is evidence of a problem, one small change at a time, with the test and the rule for deciding written before the change is made. Most cycles end with "no change", and after three of those in a row the loop pauses itself. See [decision 0010](adr/0010-measured-improvement-with-stop-rules.md).
 
-What you ask for is handled differently. A capability you request is built as a release, with a decision record and eval cases, and then has to earn its place in the same audit as everything else. See [decision 0014](adr/0014-owner-requests-enter-as-releases.md).
+What you ask for is handled differently. An owner request skips the loop. It is built in its lane, with a decision record for a new job and an eval case for each skill it adds or changes, and then has to earn its place in the same audit as everything else. See [decision 0014](adr/0014-owner-requests-skip-the-loop.md).
 
 ## 7. Keep dangerous things out of reach
 

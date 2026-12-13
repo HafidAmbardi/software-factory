@@ -29,8 +29,8 @@ A question or a read-only request needs no lane. If the factory plugin is not in
 ## Rules that are easy to get wrong
 
 - Custom code is glue. Before adding a skill, hook or script, read `toolbox.json`. If an upstream or built-in tool already does the job, use it. One job has one owner.
-- A change the factory proposes to itself (to a skill, a hook, a template, a default) needs evidence and an experiment record. `docs/factory/experiments/README.md` has the rules. The default verdict is no change.
-- A capability the owner asks for is a release, not an experiment. It takes the full lane and arrives with a decision record and an eval case for each new skill. The pull request quotes the request.
+- A change to the setup (a skill, a hook, a template, a default) needs evidence and an experiment record. `docs/factory/experiments/README.md` has the rules. The default verdict is no change.
+- The one exception is an owner request: a change the owner asked for in their own words. It needs no experiment record. The pull request quotes the owner's words for each part of the change, and the owner merges it at every trust level. Never present the factory's own idea as an owner request. A new job arrives with a decision record, and a skill that is added or changed arrives with an eval case.
 - `docs/reference.md` is the contract for settings, hooks, scripts and record formats. Change it in the same pull request as the code it describes.
 - Four files hold generated tables: `docs/toolbox.md`, `docs/adr/README.md`, `docs/factory/experiments/README.md` and `plugins/factory/skills/setup/upstream-plugins.md`. Edit the source (`toolbox.json`, or the record files), then run `python3 scripts/gen_docs.py`.
 - Python is 3.9-compatible and uses the standard library only.

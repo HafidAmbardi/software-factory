@@ -9,6 +9,9 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 ## Open
 
 - 2026-12-14 | github setup | GitHub refused the branch ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one; nothing on the server stops a direct push to main | docs/factory/setup-report.md
+- 2026-12-14 | improvement loop | a paused loop stops in step 1 of the improve skill unless a drift alarm fires, so it would never read a new finding or an audit verdict, although rule 9 says a new finding lifts the pause; two reviewers of pull request #1 found it, no check covers it | plugins/factory/skills/improve/SKILL.md step 1
+- 2026-12-14 | audit | eval results are not tracked, so the audit cannot tell a measured skill from an unmeasured one and has nothing to judge a new skill by; three reviewers of pull request #1 found it | plugins/factory/skills/audit/SKILL.md step 4
+- 2026-12-14 | review | the first draft of the owner-request rule contradicted `CODING_STANDARDS.md`, used a word on the glossary's avoid list and clashed with decision 0008; reviewers found all three, no check compares a new rule with the standing ones | pull request #1
 
 ## Handled
 

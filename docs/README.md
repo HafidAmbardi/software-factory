@@ -26,7 +26,8 @@ Each kind of event leaves one kind of record. Nothing is recorded twice.
 | A choice is made that is hard to reverse, surprising, and a real trade-off | a decision record in `docs/adr/` | whoever makes the choice, in the same pull request |
 | Something goes wrong during work | a line in `docs/factory/findings.md` | the lane that hit it, or you |
 | The setup is checked against new releases | a report in `docs/factory/audits/` | `/factory:audit` |
-| A change to the setup is considered | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
+| The factory considers a change to its own setup | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
+| The owner asks for a change to the setup | the owner's words, quoted in the pull request | the lane that builds it |
 | Delivery numbers are collected | a snapshot in `docs/factory/metrics/` | `/factory:improve` |
 | A version is released | an entry in `CHANGELOG.md` | the pull request that bumps the version |
 

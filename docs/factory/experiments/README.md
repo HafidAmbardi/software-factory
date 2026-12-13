@@ -29,7 +29,7 @@ The numbers behind rules 2, 8, 9 and 10 are in `.factory/config.json` under `imp
 
 ## What the loop does not cover
 
-A capability the owner asks for is a release, not a cycle. It takes the full lane and arrives with a decision record and an eval case for each new skill, and the release ends with a baseline record in this folder. The audit then judges it like any other part: it reports a skill whose eval run shows no gain over running without it, and that verdict can start a cycle. [Decision 0014](../../adr/0014-owner-requests-enter-as-releases.md) has the reasons.
+An owner request is not a cycle. It is a change the owner asked for in their own words, and it leaves no record in this folder. It goes through its lane, a new job arrives with a decision record, and a skill that is added or changed arrives with an eval case. The audit then judges it like any other part: it lists a skill with no recorded eval result as unmeasured and reports a skill whose result shows no gain, and that finding is evidence for a cycle under rule 2. [Decision 0014](../../adr/0014-owner-requests-skip-the-loop.md) has the reasons.
 
 ## Three levels of evidence
 

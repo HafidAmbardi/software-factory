@@ -8,9 +8,7 @@ disable-model-invocation: true
 
 Run by hand before a release, from the product repo's root. The launch check reports and proposes. It changes no product code and writes one file, `docs/factory/launch/YYYY-MM-DD.md`. Each failed check becomes one line the owner can turn into a ticket, and the fix then goes through the normal lanes.
 
-It is not legal advice. The rules in the reference files were read on 14 December 2026, and several were changing on that date. A rule read later may differ.
-
-One job has one owner. A check that a maintained tool already does is run through that tool and is not restated here. The launch check never installs anything. A tool that is missing becomes a line under "for the owner to decide".
+It is not legal advice. The rules in the reference files were read on 14 December 2026, and several were changing on that date.
 
 ## 1. Detect what the product is
 
@@ -35,10 +33,10 @@ Done when each area below is marked applies, does not apply, or unknown, with it
 
 ## 2. Run the machine checks
 
-For each area that applies, run the checks its reference file lists, through the tool named as the owner:
+Answer every check that the reference files list for the areas that apply, by reading the code or opening the page. A tool shortens that work and its result is one input. Where a tool is missing, answer the check without it. Run:
 
 - the product's own verify command, full form;
-- the pinned `security-audit` skill from this marketplace for the deep audit, and the built-in `/security-review` when the release branch has changes not yet on the default branch;
+- the pinned `security-audit` skill from this marketplace and the built-in `/security-review`, as [security.md](security.md) says;
 - the scanners that [security.md](security.md) and [legal.md](legal.md) name, only where the product repo already has them configured;
 - searches of the repository for the signals each reference file names.
 

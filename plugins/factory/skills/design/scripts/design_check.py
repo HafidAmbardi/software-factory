@@ -32,7 +32,10 @@ record folder.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
-Kind, Result, Evidence, Type and By are read. Cites holds ids separated by
+Kind, Result, Evidence, Type, By, Rejected and Shows are read in item tables,
+Screen, Not needed and Reason in the Not needed table, Text, Background and
+Use in the contrast table, and Direction, Layout idea, Type, Colour, Bold
+element and Shot in the directions table. Cites holds ids separated by
 commas or spaces. Emphasis and code marks around an id or a value are ignored,
 and a cell that holds only dashes counts as empty. Every cell of an item row
 must hold something, except Cites, whose rules are below; a cell missing at
@@ -40,7 +43,7 @@ the end of the row counts as empty. Rows inside fenced code and inside comment
 blocks are not read, and `\\|` does not split a cell. A fully blank row is
 skipped.
 
-  BRIEF     1-frame.md                   must cite nothing
+  BRIEF     1-frame.md                   must cite nothing; Kind
   FACT      2-evidence.md                must cite nothing; Class, Source
   ASSUME    2-evidence.md                must cite nothing; Test, and Status
                                          if its table has the column
@@ -49,18 +52,19 @@ skipped.
   STATE     5-skeleton.md                STEP; Screen, Kind
   SPEC      6-surface.md                 STATE
   CHECK     7-qa.md                      SPEC; Result, Evidence
-  DECISION  3-define.md to 6-surface.md  any other item; Type, By
+  DECISION  3-define.md to 6-surface.md  any other item; Type, By, Rejected
   ISSUE     5-skeleton.md to 7-qa.md     STATE, STEP or SPEC, or in 7-qa.md a
                                          CHECK; Severity, Status
 
 Each row gives the prefix, the files where it may be defined, the kinds of
 which it must cite at least one, and its required cells.
 
-Class is users, data, owner, desk, repo or synthetic. Priority is must,
-should, could or out. An ASSUME status is open, confirmed or refuted; an ISSUE
-status is open, fixed or accepted, and its severity is 0 to 4. Kind is
-default, loading, empty, error, partial, success, offline, no-access or
-first-use. Result is pass, fail or not-run. Type is what a decision rests on:
+A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
+users, data, owner, desk, repo or synthetic. Priority is must, should, could
+or out. An ASSUME status is open, confirmed or refuted; an ISSUE status is
+open, fixed or accepted, and its severity is 0 to 4. A STATE Kind is default,
+loading, empty, error, partial, success, offline, no-access or first-use.
+Result is pass, fail or not-run. Type is what a decision rests on:
 evidence, direction (a choice of taste), constraint or assumption. By is owner
 or agent.
 
@@ -71,6 +75,8 @@ A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
+- a 1-frame.md without a BRIEF of each of the kinds problem, people and
+  outcome;
 - a file at or below the stage without an item of the kind its stage
   produces: BRIEF, FACT, REQ, STEP, STATE, SPEC and CHECK, in stage order;
 - in a table with an Id or Cites column, a row that is not blank and whose
@@ -96,12 +102,15 @@ Problems reported:
   :line and surrounding brackets, quotes and punctuation are dropped. A folder
   is not evidence, and a path may not be absolute or leave both folders;
 - a REQ whose citations are all synthetic FACT items;
+- a SPEC row that holds a literal colour: # and 3, 4, 6 or 8 hex digits as a
+  word, or rgb(, rgba(, hsl(, hsla(, oklch( or oklab( in any case;
+- a STATE whose Shows holds lorem in any case, or the word TODO or TBD;
 - an evidence DECISION that cites no FACT or ISSUE, or none but synthetic FACT
   items; an assumption DECISION that cites no ASSUME; a direction DECISION
   whose By is agent;
-- from stage 4 a must or should REQ that no STEP cites, from stage 5 a STEP
-  that no STATE cites, from stage 6 a STATE that no SPEC cites, from stage 7 a
-  SPEC that no CHECK cites;
+- from stage 3 an outcome BRIEF that no REQ cites, from stage 4 a must or
+  should REQ that no STEP cites, from stage 5 a STEP that no STATE cites, from
+  stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
 - from stage 5 a large or xlarge record without a DECISION, and a STEP whose
   Screen no STATE has;
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
@@ -112,6 +121,12 @@ Problems reported:
   DECISION of type direction in 6-surface.md, and, for either direction, a
   docs/design/DESIGN.md under the repository root that is missing or holds no
   text outside HTML comments under its ## Direction heading;
+- from stage 6 with direction new: 6-surface.md without a table that has the
+  directions columns, fewer than two rows in it that are not blank, a blank
+  cell in those columns, two rows with the same Layout idea, Type or Colour
+  (compared as screens are), and a Shot that names no path or a path that is
+  not a file, by the rules for further paths in Evidence. With direction
+  inherited the table is not read;
 - from stage 6: no table in 6-surface.md with Text and Background columns, a
   token file that is missing or is not a JSON object, a token that is missing,
   is a group, is an alias cycle or is not a colour, a pair whose contrast
@@ -195,6 +210,7 @@ KINDS: Dict[str, Kind] = {
 KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
 PRODUCED: Dict[int, str] = {1: "BRIEF", 2: "FACT", 3: "REQ", 4: "STEP", 5: "STATE", 6: "SPEC", 7: "CHECK"}
 COVERAGE = (
+    ("BRIEF", "REQ", 3, "outcome BRIEF"),
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
     ("STATE", "SPEC", 6, "STATE"),
@@ -203,8 +219,10 @@ COVERAGE = (
 
 ITEM_COLUMNS = (
     "cites", "class", "source", "priority", "test", "severity", "status",
-    "type", "by", "screen", "kind", "result", "evidence",
+    "type", "by", "screen", "kind", "result", "evidence", "rejected", "shows",
 )
+BRIEF_KINDS = ("problem", "people", "outcome", "limit", "out-of-scope")
+FRAME_KINDS = ("problem", "people", "outcome")
 FACT_CLASSES = ("users", "data", "owner", "desk", "repo", "synthetic")
 PRIORITIES = ("must", "should", "could", "out")
 PRIORITIES_THAT_NEED_A_STEP = ("must", "should")
@@ -222,6 +240,7 @@ NOT_NEEDED_COLUMNS = ("screen", "not needed", "reason")
 RESULTS = ("pass", "fail", "not-run")
 BLOCKING_RESULTS = ("fail", "not-run")
 CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
+    "BRIEF": (("kind", BRIEF_KINDS, True),),
     "FACT": (("class", FACT_CLASSES, True),),
     "ASSUME": (("status", ASSUME_STATUSES, False),),
     "REQ": (("priority", PRIORITIES, True),),
@@ -235,8 +254,11 @@ TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "ASSUME": (("test", "say how the assumption will be tested"),),
     "STEP": (("screen", "name the screen the step happens on"),),
     "STATE": (("screen", "name the screen that the state belongs to"),),
-    "CHECK": (("evidence", "give a path, a URL or a sentence that shows the result"),),
+    "CHECK": (("evidence", "start with the path of the screenshot or test, or with an https:// URL"),),
+    "DECISION": (("rejected", "name the alternative that lost and why it lost"),),
 }
+DIRECTION_COLUMNS = ("Direction", "Layout idea", "Type", "Colour", "Bold element", "Shot")
+DISTINCT_DIRECTION_COLUMNS = ("Layout idea", "Type", "Colour")
 THRESHOLDS: Dict[str, float] = {"text": 4.5, "large-text": 3.0, "ui": 3.0}
 DEFAULT_USE = "text"
 EPSILON = 1e-9
@@ -254,6 +276,11 @@ SECURE_URL = re.compile(r"https://[^\s/?#]", re.IGNORECASE)
 WORD_SEPARATOR = re.compile(r"[\s,]+")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 SECTION_END = re.compile(r"#{1,2}\s")
+LITERAL_COLOUR = re.compile(
+    r"(?<![\w#])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})(?!\w)|\b(?:rgba?|hsla?|oklch|oklab)\(",
+    re.IGNORECASE,
+)
+PLACEHOLDER = re.compile(r"(?i:lorem)|\b(?:TODO|TBD)\b")
 LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 ALIAS = re.compile(r"\{([^{}]+)\}")
 HEX = re.compile(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})")
@@ -300,6 +327,7 @@ class Item(NamedTuple):
     line: int
     cells: Dict[str, str]
     cites: Tuple[str, ...]
+    text: str
 
 
 def plain(text: str) -> str:
@@ -527,7 +555,7 @@ def read_items(stage: int, tables: List[Table], problems: List[Problem]) -> List
             if count:
                 problems.append(Problem(name, line, blank_problem(first, titles, count)))
             cites = read_cites(first, cells.get("cites", ""), name, line, problems)
-            items.append(Item(first, prefix, stage, line, cells, cites))
+            items.append(Item(first, prefix, stage, line, cells, cites, " | ".join(row)))
     return items
 
 
@@ -610,6 +638,33 @@ def check_cells(items: List[Item], problems: List[Problem]) -> None:
         for column, hint in TEXT_CELLS.get(item.prefix, ()):
             if is_blank(item.cells.get(column, "")):
                 problems.append(missing_cell(item, column, hint))
+
+
+def check_frame(items: List[Item], problems: List[Problem]) -> None:
+    kinds = {choice(item, "kind", BRIEF_KINDS) for item in items if item.prefix == "BRIEF" and item.stage == 1}
+    for kind in FRAME_KINDS:
+        if kind not in kinds:
+            problems.append(Problem(
+                STAGE_FILES[1], 0,
+                "the frame has no BRIEF of kind %s; stage 1 needs at least one each of %s"
+                % (kind, joined(FRAME_KINDS, "and")),
+            ))
+
+
+def check_texts(items: List[Item], problems: List[Problem]) -> None:
+    for item in items:
+        colour = LITERAL_COLOUR.search(item.text) if item.prefix == "SPEC" else None
+        if colour:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s holds the literal colour %s; a SPEC names each colour by its token" % (item.id, quoted(colour.group(0))),
+            ))
+        placeholder = PLACEHOLDER.search(item.cells.get("shows", "")) if item.prefix == "STATE" else None
+        if placeholder:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s shows placeholder text (%s); write the words the person will read" % (item.id, quoted(placeholder.group(0))),
+            ))
 
 
 def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Problem]) -> None:
@@ -812,6 +867,10 @@ def check_coverage(
             if item.prefix != cited_prefix or item.id in covered:
                 continue
             label = item.id
+            if cited_prefix == "BRIEF":
+                if choice(item, "kind", BRIEF_KINDS) != "outcome":
+                    continue
+                label = "%s (outcome)" % item.id
             if cited_prefix == "REQ":
                 priority = choice(item, "priority", PRIORITIES)
                 if priority not in PRIORITIES_THAT_NEED_A_STEP:
@@ -1320,6 +1379,61 @@ def read_choice(
     return value.lower()
 
 
+def direction_rows(tables: List[Table]) -> Tuple[Optional[Table], List[Tuple[int, Dict[str, str]]]]:
+    keys = [column.lower() for column in DIRECTION_COLUMNS]
+    found = [table for table in tables if all(key in table.positions for key in keys)]
+    rows = [
+        (line, {column: cell_at(cells, table.positions[key]) for column, key in zip(DIRECTION_COLUMNS, keys)})
+        for table in found
+        for line, cells in table.rows
+        if not all(is_blank(cell) for cell in cells)
+    ]
+    return (found[0] if found else None), rows
+
+
+def check_directions(tables: List[Table], directory: Path, repo: Path, problems: List[Problem]) -> None:
+    name = STAGE_FILES[DIRECTION_STAGE]
+    table, rows = direction_rows(tables)
+    if table is None:
+        problems.append(Problem(
+            name, 0,
+            "direction is new, but no table has the columns %s; show at least two directions in one"
+            % joined(DIRECTION_COLUMNS, "and"),
+        ))
+        return
+    if len(rows) < 2:
+        problems.append(Problem(
+            name, table.line,
+            "the directions table has %d direction, and direction new needs at least two" % len(rows),
+        ))
+    seen: Dict[Tuple[str, str], int] = {}
+    for line, cells in rows:
+        label = "direction %s" % quoted(plain(cells["Direction"]))
+        blank = [column for column in DIRECTION_COLUMNS if is_blank(cells[column])]
+        if blank:
+            problems.append(Problem(name, line, "the %s has nothing under %s" % (label, joined(blank, "and"))))
+        for column in DISTINCT_DIRECTION_COLUMNS:
+            key = (column, screen_key(cells[column]))
+            if not is_blank(cells[column]) and key in seen:
+                problems.append(Problem(
+                    name, line,
+                    "the %s has the same %s as the direction on line %d; directions differ in layout idea, type "
+                    "and colour" % (label, column, seen[key]),
+                ))
+            seen.setdefault(key, line)
+        paths = [word for word in cited_words(cells["Shot"]) if is_path(word)]
+        if not paths and not is_blank(cells["Shot"]):
+            problems.append(Problem(name, line, "the %s names no file under Shot; give each screenshot by its path" % label))
+        for word in paths:
+            problem = path_problem(word, (str(directory), str(repo)), "file")
+            if problem:
+                problems.append(Problem(
+                    name, line,
+                    "the %s names a Shot that must be a file relative to the record folder or the repository root; %s"
+                    % (label, problem),
+                ))
+
+
 def has_direction_text(lines: List[str]) -> bool:
     inside = False
     for line in LINE_BREAK.split(COMMENT.sub("", "\n".join(lines))):
@@ -1427,6 +1541,9 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     by_id = check_placement(items, problems)
     check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
+    if 1 in sources:
+        check_frame(items, problems)
+    check_texts(items, problems)
     check_citations(items, by_id, problems)
     check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
@@ -1440,6 +1557,8 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
+        if direction == "new" and stage >= DIRECTION_STAGE:
+            check_directions(tables[DIRECTION_STAGE], directory, repo, problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     return {

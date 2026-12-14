@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -506,7 +507,7 @@ class ItemTableTest(RecordTestCase):
         self.assert_problems([("3-define.md", self.line("3-define.md", "REQ-4a"), "is not an id")])
 
     def test_item_in_a_file_that_does_not_allow_its_prefix(self) -> None:
-        self.files["2-evidence.md"] += table("| Id | Statement |", "| BRIEF-9 | A late goal |")
+        self.files["2-evidence.md"] += table("| Id | Statement | Kind |", "| BRIEF-9 | A late goal | problem |")
         self.assert_problems(
             [("2-evidence.md", self.line("2-evidence.md", "BRIEF-9"), "a BRIEF belongs in 1-frame.md")]
         )
@@ -2330,13 +2331,14 @@ class ExampleBlankTest(ExampleTestCase):
             lines = []
             for line in path.read_text(encoding="utf-8").splitlines():
                 cells = line.split("|")
-                if len(cells) > 3 and design_check.ID.fullmatch(cells[1].strip()):
+                if len(cells) > 3 and re.fullmatch(r"[A-Z]+-[0-9]+", cells[1].strip()):
                     cells[2] = " "
                 lines.append("|".join(cells))
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         status, data = self.run_check(7)
         self.assertEqual(status, 1)
-        self.assertEqual({p["file"] for p in data["problems"] if "has nothing under" in p["message"]}, set(STAGE_NAMES.values()))
+        blank = [p["file"] for p in data["problems"] if "has nothing under" in p["message"] or " has no " in p["message"]]
+        self.assertEqual(set(blank), set(STAGE_NAMES.values()))
 
 
 class TemplateTest(ExampleTestCase):

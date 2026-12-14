@@ -130,7 +130,8 @@ Problems reported:
   stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
 - from stage 4 a large or xlarge record without a DECISION in
   4-structure.md, the choice between two structures;
-- from stage 5 a STEP whose Screen no STATE has;
+- from stage 5 a STEP whose Screen no STATE has, and a STATE that cites a
+  STEP with a Screen but no STEP on its own Screen (compared as screens are);
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
   needed row that names a screen no STATE has or an unknown kind;
@@ -1058,6 +1059,28 @@ def screen_key(name: str) -> str:
     return " ".join(plain(name).split()).casefold()
 
 
+def check_state_steps(items: List[Item], by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+    if stage < SCREEN_STAGE:
+        return
+    for item in items:
+        screen = item.cells.get("screen", "")
+        if item.prefix != "STATE" or is_blank(screen):
+            continue
+        step_screens: Dict[str, str] = {}
+        for cited_id in cited_ids(item, ("STEP",)):
+            step = by_id.get(cited_id)
+            step_screen = step.cells.get("screen", "") if step is not None and step.prefix == "STEP" else ""
+            if not is_blank(step_screen):
+                step_screens.setdefault(screen_key(step_screen), plain(step_screen))
+        if not step_screens or screen_key(screen) in step_screens:
+            continue
+        problems.append(Problem(
+            file_of(item), item.line,
+            "%s is on the screen %s, but the steps it cites are on %s; a state cites a step of its own screen"
+            % (item.id, quoted(plain(screen)), joined([quoted(name) for name in step_screens.values()], "and")),
+        ))
+
+
 def not_needed_rows(tables: List[Table]) -> List[Tuple[int, str, str, str]]:
     rows: List[Tuple[int, str, str, str]] = []
     for table in tables:
@@ -1749,6 +1772,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_coverage(items, by_id, stage, list(sources), problems)
     check_decisions(items, stage, size, list(sources), problems)
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
+    check_state_steps(items, by_id, stage, problems)
     check_open_issues(by_id, stage, problems)
     check_results(items, stage, problems)
     direction: Optional[str] = None

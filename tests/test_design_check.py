@@ -1348,7 +1348,8 @@ class ScreenStateTest(RecordTestCase):
         self.assert_passes("--stage", "5")
 
     def test_each_missing_kind_of_a_screen_is_reported(self) -> None:
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, order placed | Receipt | success | STEP-2 |")
+        self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, order placed | Receipt | success | STEP-3 |")
         line = self.skeleton_line("| STATE-4 |")
         self.assert_problems(
             [
@@ -2343,7 +2344,7 @@ class StageItemTest(RecordTestCase):
 class StepScreenTest(RecordTestCase):
     def test_step_on_a_screen_without_states(self) -> None:
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, receipt | Review | success | STEP-3 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, receipt | Review | success | STEP-2, STEP-3 |")
         message = 'STEP-3 is on the screen "Receipt", which no STATE has'
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), message)], "--stage", "5")
         self.assert_passes("--stage", "4")
@@ -2359,6 +2360,29 @@ class StepScreenTest(RecordTestCase):
         self.reset()
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | Pay | | REQ-1 |")
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), "STEP-3 has no Screen")], "--stage", "4")
+
+
+class StateStepScreenTest(RecordTestCase):
+    def test_state_that_cites_only_steps_of_another_screen(self) -> None:
+        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2 |"))
+        message = 'STATE-2 is on the screen "Address form", but the steps it cites are on "Review"; a state cites a step of its own screen'
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)])
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)], "--stage", "5")
+        self.assert_passes("--stage", "4")
+
+    def test_state_that_also_cites_a_step_of_its_own_screen(self) -> None:
+        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2, STEP-1 |"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| Address form |", "| ` address  Form ` |"))
+        self.assert_passes()
+
+    def test_screens_of_several_steps_are_named(self) -> None:
+        self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, shown | Receipt | default | STEP-3 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-5 | Review, done | Review | success | STEP-1, STEP-3 |")
+        for kind in ("loading", "empty", "error"):
+            self.add_row("5-skeleton.md", NO_ERROR, "| Receipt | %s | The receipt is part of the page |" % kind)
+        message = 'STATE-5 is on the screen "Review", but the steps it cites are on "Address form" and "Receipt"'
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-5 |"), message)], "--stage", "5")
 
 
 class ExampleBlankTest(ExampleTestCase):

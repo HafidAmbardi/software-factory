@@ -525,7 +525,7 @@ class Tracker:
         self.api = Api(self.program, host)
         self.notes: List[str] = []
         self.viewer = Account("", None, False)
-        self.access: Dict[str, bool] = {}
+        self.classes: Dict[str, str] = {}
 
     def is_viewer(self, account: Account) -> bool:
         return same_login(account, self.viewer)
@@ -538,14 +538,14 @@ class Tracker:
             return "bot"
         if not login or not account.lookup:
             return "untrusted"
-        if login not in self.access:
+        if login not in self.classes:
             try:
-                self.access[login] = self.has_write_access(account)
+                self.classes[login] = self.look_up(account)
             except ApiFailure as failure:
                 if ends_the_run(failure):
                     raise ApiFailure("the lookup of an account", failure.why) from failure
                 raise Unread("the write access of an account could not be read") from failure
-        return "trusted" if self.access[login] else "untrusted"
+        return self.classes[login]
 
     def is_trusted(self, account: Account) -> bool:
         return self.classify(account) == "trusted"
@@ -569,7 +569,7 @@ class Tracker:
     def config_file(self) -> Any:
         raise NotImplementedError
 
-    def has_write_access(self, account: Account) -> bool:
+    def look_up(self, account: Account) -> str:
         raise NotImplementedError
 
     def switch(self) -> Tuple[bool, Optional[str]]:
@@ -632,18 +632,18 @@ class GitHub(Tracker):
         name = login[: -len(BOT_SUFFIX)] if login.endswith(BOT_SUFFIX) else login
         return Account(name, dig(user, "type") == "Bot" or name != login, lookup or association in LOOKUP_ASSOCIATIONS)
 
-    def has_write_access(self, account: Account) -> bool:
+    def look_up(self, account: Account) -> str:
         viewer = self.is_viewer(account)
         # GitHub says who can write only to an account that can push, and answers 403 to any other.
         if not viewer and not self.can_write():
-            return False
+            return "untrusted"
         try:
             answer = self.api.get("%s/collaborators/%s/permission" % (self.base, quote(account.login, safe="")))
         except ApiFailure as failure:
             if failure.why == "HTTP 404" or (viewer and failure.why == "HTTP 403"):
-                return False
+                return "untrusted"
             raise
-        return dig(answer, "permission") in WRITE_PERMISSIONS
+        return "trusted" if dig(answer, "permission") in WRITE_PERMISSIONS else "untrusted"
 
     def switch(self) -> Tuple[bool, Optional[str]]:
         unreadable = "The AGENTS_ENABLED switch could not be read, so the queue and every write are off."
@@ -970,26 +970,28 @@ class GitLab(Tracker):
             user_id if is_count(user_id) else None,
         )
 
-    def has_write_access(self, account: Account) -> bool:
+    def look_up(self, account: Account) -> str:
         if not self.is_viewer(account):
             if self.authors_looked_up == GITLAB_AUTHOR_LIMIT:
                 self.note("Only %d authors were looked up; the others count as untrusted." % GITLAB_AUTHOR_LIMIT)
-                return False
+                return "untrusted"
             self.authors_looked_up += 1
         if account.user_id is None:
-            return False
+            return "untrusted"
         try:
             member = self.api.get("%s/members/all/%d" % (self.base, account.user_id))
         except ApiFailure as failure:
             if failure.why == "HTTP 404":
-                return False
+                return "untrusted"
             raise
-        if not is_count(dig(member, "access_level")) or member["access_level"] < GITLAB_WRITE_LEVEL:
-            return False
-        if account.bot is False or dig(member, "bot") is False:
-            return True
-        self.note("GitLab did not say whether some authors with write access are bots; they count as untrusted.")
-        return False
+        if count_of(dig(member, "access_level")) < GITLAB_WRITE_LEVEL:
+            return "untrusted"
+        # The rows of issues and merge requests do not say whether their author is a bot.
+        bot = dig(self.api.get("users/%d" % account.user_id), "bot") if account.bot is None else account.bot
+        if not isinstance(bot, bool):
+            self.note("GitLab did not say whether some authors with write access are bots; they count as untrusted.")
+            return "untrusted"
+        return "bot" if bot else "trusted"
 
     def switch(self) -> Tuple[bool, Optional[str]]:
         return True, "The AGENTS_ENABLED switch is not read on GitLab."

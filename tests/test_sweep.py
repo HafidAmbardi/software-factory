@@ -1045,8 +1045,10 @@ class IssueRowsTest(unittest.TestCase):
         for number, body in enumerate(forms, start=1):
             world.ready_issue(number, author="carol", association="NONE")
             world.comments(number, comment(number * 10, "owner", body, "OWNER"))
-        self.assertEqual([item.get("brief") for item in world.plan()["items"]],
-                         [body if counts else None for body, counts in forms.items()])
+        self.assertEqual([item.get("brief") for item in world.plan()["items"]], [
+            body.replace("> *Written by an agent.*", "[quoted text left out]") if counts else None
+            for body, counts in forms.items()
+        ])
 
     def test_ready_issue_without_a_trusted_brief_is_reported(self) -> None:
         world = GitHubWorld(self)
@@ -1681,6 +1683,7 @@ class SecurityTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.issue(2, author="carol", association="NONE", labels=["ready-for-agent"], title="zq-title", body="zq-body")
         world.events(2, labeled("ready-for-agent", "owner"))
+        world.facts(2, **edited("carol"), renames=changes("carol"))
         world.comments(
             2,
             comment(10, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4),
@@ -1694,6 +1697,7 @@ class SecurityTest(unittest.TestCase):
         item = item_of(json.loads(out), 2)
         self.assertEqual((item["brief"], item["build_from"]), ("## Agent Brief\nDo this.", "the agent brief in comment 11"))
         self.assertNotIn("question", item)
+        self.assertNotIn("GET repos/octo/widgets/collaborators/carol/permission", world.requested())
 
 
 class EditedTextTest(unittest.TestCase):
@@ -1851,7 +1855,7 @@ class EditedTextTest(unittest.TestCase):
         )
         self.assertEqual(
             [{key: item[key] for key in ("body", "brief", "question", "replies") if key in item} for item in world.plan()["items"]],
-            [{"body": own}, {"body": own}, {"brief": "## Agent Brief\n" + own}, {"body": own, "question": own + "\n", "replies": [own]}],
+            [{"body": own}, {"body": own}, {"brief": "## Agent Brief\n" + own}, {"body": own, "question": own, "replies": [own]}],
         )
 
     def test_title_that_repeats_another_one_is_not_shown(self) -> None:

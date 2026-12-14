@@ -106,12 +106,17 @@ NOT_MERGEABLE_YET = {
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 OUTSIDE_EDIT = "edited by an account not known to have write access"
 FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
+FOREIGN_REPLY = "a reply came by mail, or was %s" % OUTSIDE_EDIT
+QUOTE = re.compile(r"(?:^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*>.*\n?)+", re.M)
+QUOTE_LEFT_OUT = "[quoted text left out]\n"
 BOT_SUFFIX = "[bot]"
 # Only the last line counts: a quoted reply and an answer by mail can hold the sweep's whole comment.
 MARKER = re.compile(r"^<!-- factory-sweep v1 (\{.*\}) -->\s*\Z", re.M)
 BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_ \t]*agent brief(?:[ \t]*\([^)\n]*\))?[*_]*:)", re.I | re.M)
 # GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
 COPIED_POST = "originally posted by"
+# GitHub and git give a pull request that undoes another one the title of that one, in quotation marks.
+COPIED_TITLE = re.compile(r'(?:revert|reapply)\s+"', re.I)
 BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)
 CLOSING_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -124,7 +129,7 @@ EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
 WHO = "{ login type: __typename }"
 SAID = "body authorAssociation author %s" % WHO
-EDITS = """lastEditedAt includesCreatedEdit
+EDITS = """createdViaEmail lastEditedAt includesCreatedEdit
     edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }""" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { item: %s(number: $number) {
@@ -663,10 +668,9 @@ class GitHub(Tracker):
         item = dig(self.api.send("POST", "graphql", payload), "data", "repository", "item")
         if not isinstance(item, dict):
             raise unexpected("POST graphql")
-        entry.vouched = (
-            self.is_trusted(entry.author)
-            and self.only_trusted(item, "renames")
-            and (entry.kind != "issue" or (COPIED_POST not in entry.body.lower() and self.is_unaltered(item)))
+        entry.vouched = self.is_trusted(entry.author) and self.only_trusted(item, "renames") and (
+            COPIED_POST not in entry.body.lower() and self.is_own_text(item) if entry.kind == "issue"
+            else not COPIED_TITLE.match(entry.title)
         )
         return item
 
@@ -677,13 +681,16 @@ class GitHub(Tracker):
         editors = [self.account(change.get("editor"), lookup=True) for change in nodes(item, key)]
         return dig(item, key, "pageInfo", "hasNextPage") is False and all(map(self.is_trusted, editors))
 
-    def is_unaltered(self, row: Dict[str, Any]) -> bool:
+    def is_own_text(self, row: Dict[str, Any]) -> bool:
+        # A comment made by mail holds the whole mail that it answers.
+        if row.get("createdViaEmail") is not False:
+            return False
         if row.get("lastEditedAt") is None and not nodes(row, "edits"):
             return True
         return row.get("includesCreatedEdit") is True and self.only_trusted(row, "edits")
 
     def is_vouched(self, comment: Comment) -> bool:
-        return self.is_trusted(comment.author) and self.is_unaltered(comment.row)
+        return self.is_trusted(comment.author) and self.is_own_text(comment.row)
 
     def comment(self, row: Dict[str, Any]) -> Comment:
         author, body = self.writer(row), text_of(row.get("body"))
@@ -718,8 +725,9 @@ class GitHub(Tracker):
 
     def answers(self, question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
         if not all(map(self.is_vouched, replies)):
-            raise Unread("a reply was %s" % OUTSIDE_EDIT)
-        return {"question": without_marker(question.body) if question else "", "replies": [reply.body for reply in replies]}
+            raise Unread(FOREIGN_REPLY)
+        asked = without_marker(question.body) if question else ""
+        return {"question": without_quotes(asked), "replies": [without_quotes(reply.body) for reply in replies]}
 
     def new_issue(self, entry: Entry, room: bool) -> Decision:
         decision = super().new_issue(entry, room)
@@ -729,7 +737,8 @@ class GitHub(Tracker):
         if not entry.vouched:
             return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue; %s" % FOREIGN_TEXT)
         question, replies = self.conversation(entry)
-        decision.extras = {"body": entry.body, **(self.answers(question, replies) if question and replies else {})}
+        answers = self.answers(question, replies) if question and replies else {}
+        decision.extras = {"body": without_quotes(entry.body), **answers}
         return decision
 
     def is_ours(self, row: Any) -> bool:
@@ -772,8 +781,9 @@ class GitHub(Tracker):
         if not briefs and not entry.vouched:
             reason = "no agent brief from a person with write access"
             return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if by_trusted else reason)
-        extras = {"brief": briefs[-1].body} if briefs else {"body": entry.body}
-        blockers = self.open_blockers(briefs[-1].body if briefs else entry.body)
+        text = without_quotes(briefs[-1].body if briefs else entry.body)
+        extras: Dict[str, Any] = {"brief" if briefs else "body": text}
+        blockers = self.open_blockers(text)
         if blockers:
             return Decision(row, "none", "blocked by %s" % counted(blockers, "open issue"))
         build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
@@ -799,7 +809,7 @@ class GitHub(Tracker):
         if looks >= MAX_LOOKS:
             reason = "the reporter replied and the sweep has looked %s" % counted(looks, "time")
             return Decision(row, SET_LABEL + "ready-for-human", reason, extras)
-        extras.update(body=entry.body, **self.answers(question, replies if question else new))
+        extras.update(body=without_quotes(entry.body), **self.answers(question, replies if question else new))
         return Decision(row, JUDGE, "the reporter replied", extras)
 
     def pull(self, entry: Entry) -> Pull:
@@ -989,6 +999,10 @@ def same_login(one: Account, other: Account) -> bool:
 
 def without_marker(body: str) -> str:
     return MARKER.sub("", body).strip()
+
+
+def without_quotes(body: str) -> str:
+    return QUOTE.sub(QUOTE_LEFT_OUT, body)
 
 
 def read_marker(body: str) -> Tuple[int, Optional[int]]:

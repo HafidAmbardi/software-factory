@@ -91,6 +91,10 @@ Problems reported:
   with a pipe, that no table reads, such as a row after a blank line, a
   comment or a heading, or a row followed by a row of dashes;
 - a missing or invalid required cell, and an empty cell in an item row;
+- a word of the form PREFIX-number, with a known prefix in capitals, that is
+  not a defined id, anywhere in the text that is read, in prose too, except in
+  a Cites cell and in the first cell of a row, which have their own rules; a
+  later item may be named there;
 - a Cites entry that is not an id or is not defined; an item that cites none
   of the kinds it must cite; a citation of a later stage file, unless a
   DECISION cites an ISSUE, and of the item's own file unless the item is a
@@ -301,6 +305,7 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DELIMITER_CELL = re.compile(r":?-+:?")
 ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
+NAMED_ID = re.compile(r"\b(?:%s)-\d+\b" % "|".join(PREFIXES))
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
@@ -736,6 +741,26 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
         else:
             message = "%s cites nothing; %s" % (item.id, needs)
         problems.append(Problem(name, item.line, message))
+
+
+def check_named_ids(
+    visible: Dict[int, List[Optional[str]]], items: List[Item], by_id: Dict[str, Item], problems: List[Problem]
+) -> None:
+    cited_on_line = {(item.stage, item.line): item.cites for item in items}
+    for stage, lines in visible.items():
+        for number, line in enumerate(lines, start=1):
+            if line is None:
+                continue
+            reported = set(cited_on_line.get((stage, number), ()))
+            if is_table_row(line):
+                reported.add(plain(split_row(line)[0]))
+            for match in NAMED_ID.finditer(COMMENT.sub("", line)):
+                if match.group(0) not in by_id and match.group(0) not in reported:
+                    reported.add(match.group(0))
+                    problems.append(Problem(
+                        STAGE_FILES[stage], number,
+                        "the text names %s, which is not defined in the record" % match.group(0),
+                    ))
 
 
 def is_within(target: str, root: str) -> bool:
@@ -1759,13 +1784,14 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
             ))
     fields: Dict[int, Dict[str, Tuple[str, int]]] = {}
     tables: Dict[int, List[Table]] = {}
+    visible: Dict[int, List[Optional[str]]] = {}
     items: List[Item] = []
     for number, lines in sources.items():
         fields[number] = front_matter(lines)
-        visible, unclosed = visible_lines(lines)
+        visible[number], unclosed = visible_lines(lines)
         problems.extend(Problem(STAGE_FILES[number], line, message) for line, message in unclosed)
-        tables[number] = find_tables(visible)
-        check_loose_rows(number, visible, tables[number], problems)
+        tables[number] = find_tables(visible[number])
+        check_loose_rows(number, visible[number], tables[number], problems)
         items.extend(read_items(number, tables[number], problems))
     size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
     check_confirmed(fields, stage, list(sources), problems)
@@ -1776,6 +1802,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         check_frame(items, problems)
     check_texts(items, problems)
     check_citations(items, by_id, problems)
+    check_named_ids(visible, items, by_id, problems)
     check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
     check_synthetic_count(items, problems)

@@ -594,7 +594,7 @@ class ItemTableTest(RecordTestCase):
     def test_rows_inside_a_block_quote_are_ignored(self) -> None:
         self.files["3-define.md"] += (
             "\n> | Id | Requirement | Priority | Cites |\n> |---|---|---|---|\n"
-            "> | REQ-9 | A quoted row | must | |\n"
+            "> | REQ-1 | A quoted row | must | |\n"
         )
         self.assertEqual(self.assert_passes()["summary"]["items"]["REQ"], 3)
 
@@ -2408,6 +2408,46 @@ class StateStepScreenTest(RecordTestCase):
             self.add_row("5-skeleton.md", NO_ERROR, "| Receipt | %s | The receipt is part of the page |" % kind)
         message = 'STATE-5 is on the screen "Review", but the steps it cites are on "Address form" and "Receipt"'
         self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-5 |"), message)], "--stage", "5")
+
+
+class NamedIdTest(RecordTestCase):
+    MESSAGE = "the text names %s, which is not defined in the record"
+
+    def test_id_in_a_line_outside_a_table(self) -> None:
+        self.files["4-structure.md"] += "\n## Walkthrough\n\n- STEP-3, did it work: no. It was dropped.\n"
+        self.assert_problems([("4-structure.md", self.line("4-structure.md", "- STEP-3"), self.MESSAGE % "STEP-3")])
+
+    def test_id_in_another_cell_of_an_item_row(self) -> None:
+        self.edit("3-define.md", REQ_1, REQ_1.replace("without an account", "without an account, as FACT-9 shows"))
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), self.MESSAGE % "FACT-9")])
+
+    def test_each_id_is_reported_once_per_line(self) -> None:
+        self.files["5-skeleton.md"] += "\nSTATE-8 replaced STATE-9, and STATE-8 was dropped.\n"
+        line = self.line("5-skeleton.md", "STATE-8 replaced")
+        self.assert_problems([("5-skeleton.md", line, self.MESSAGE % "STATE-8"), ("5-skeleton.md", line, self.MESSAGE % "STATE-9")])
+
+    def test_id_in_the_cites_cell_has_its_own_message(self) -> None:
+        self.edit("3-define.md", REQ_1, "| REQ-1 | Pay as FACT-9 asks | must | BRIEF-1, FACT-9 |")
+        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), "REQ-1 cites FACT-9, which is not defined")])
+
+    def test_ids_that_are_not_read(self) -> None:
+        self.files["4-structure.md"] += (
+            "\n<!-- STEP-3 was dropped,\nand STEP-4 too. -->\n\n```\nSTEP-5\n```\n\n"
+            "step-6, XSTEP-7, STEP-8a, NOTE-9 <!-- STEP-10 --> and REQ-1 and STATE-3, a later item.\n"
+        )
+        self.assert_passes()
+
+    def test_ids_in_a_file_above_the_stage_are_checked(self) -> None:
+        self.files["6-surface.md"] += "\nSPEC-3 waits.\n"
+        self.assert_problems([("6-surface.md", self.line("6-surface.md", "SPEC-3 waits"), self.MESSAGE % "SPEC-3")], "--stage", "4")
+
+
+class ExampleNamedIdTest(ExampleTestCase):
+    def test_the_untouched_templates_name_no_missing_id(self) -> None:
+        for name in STAGE_NAMES.values():
+            shutil.copyfile(str(TEMPLATES / name), str(self.record / name))
+        _, data = self.run_check(7)
+        self.assertEqual([p for p in data["problems"] if "the text names" in p["message"]], [])
 
 
 class ExampleBlankTest(ExampleTestCase):

@@ -125,7 +125,7 @@ SAID = "body authorAssociation author %s" % WHO
 EDITS = """lastEditedAt includesCreatedEdit
     edits: userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editor %s } }""" % WHO
 ITEM_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { nameWithOwner item: %s(number: $number) {
+  repository(owner: $owner, name: $name) { item: %s(number: $number) {
     labelings: timelineItems(last: 100, itemTypes: [LABELED_EVENT]) {
       nodes { ... on LabeledEvent { createdAt label { name } actor %s } }
     }
@@ -142,7 +142,7 @@ ISSUE_QUERY = ITEM_QUERY % ("issue", WHO, WHO, "%s %s" % (SAID, EDITS), """%s
     }
 """ % (EDITS, WHO))
 PULL_QUERY = ITEM_QUERY % ("pullRequest", WHO, WHO, SAID, """
-    isCrossRepository isDraft mergeStateStatus
+    isCrossRepository isDraft mergeStateStatus baseRefName
     baseRef { associatedPullRequests(states: OPEN, first: 100) { nodes { number repository { nameWithOwner } } } }
     commits(last: 1) { nodes { commit { committedDate } } }
     reviews(last: 100) {
@@ -570,12 +570,23 @@ class GitHub(Tracker):
     def __init__(self, host: str, repo: str) -> None:
         super().__init__(host, repo)
         self.base = "repos/%s" % repo
+        self.default_branch = ""
+        self.reference = ""
         self.listed: List[Entry] = []
         self.threads: Dict[int, List[Comment]] = {}
-        self.present_name = ""
         self.pauses_left = MERGE_PAUSES
-        own = re.escape(repo)
-        self.reference = r"(?:(?<![\w/.-])(?:%s)?#|https://%s/%s/issues/)(\d+)\b" % (own, re.escape(host), own)
+
+    def sign_in(self) -> None:
+        # After a rename, origin may still hold the former name. GitHub redirects it, and gh follows that only for a GET.
+        answer = self.api.get(self.base)
+        names = [self.repo, text_of(dig(answer, "full_name"))]
+        if names[1].count("/") != 1:
+            raise unexpected("GET %s" % self.base)
+        own = "(?:%s)" % "|".join(map(re.escape, names))
+        self.reference = r"(?:(?<![\w/.-])%s?#|https://%s/%s/(?:issues|pull)/)(\d+)\b" % (own, re.escape(self.host), own)
+        self.repo, self.base = names[1], "repos/%s" % names[1]
+        self.default_branch = text_of(dig(answer, "default_branch"))
+        super().sign_in()
 
     def config_file(self) -> Any:
         return self.api.get("%s/contents/%s" % (self.base, CONFIG_FILE), accept="application/vnd.github.raw+json")
@@ -646,12 +657,9 @@ class GitHub(Tracker):
             "query": ISSUE_QUERY if entry.kind == "issue" else PULL_QUERY,
             "variables": {"owner": owner, "name": name, "number": entry.number},
         }
-        answer = dig(self.api.send("POST", "graphql", payload), "data", "repository")
-        item = dig(answer, "item")
+        item = dig(self.api.send("POST", "graphql", payload), "data", "repository", "item")
         if not isinstance(item, dict):
             raise unexpected("POST graphql")
-        # After a rename, origin may still hold the former name, which GitHub redirects.
-        self.present_name = text_of(dig(answer, "nameWithOwner"))
         entry.vouched = (
             self.is_trusted(entry.author)
             and self.only_trusted(item, "renames")
@@ -721,7 +729,7 @@ class GitHub(Tracker):
         return decision
 
     def is_ours(self, row: Any) -> bool:
-        return dig(row, "repository", "nameWithOwner") == self.present_name
+        return dig(row, "repository", "nameWithOwner") == self.repo
 
     def closing_pull(self, entry: Entry, item: Dict[str, Any]) -> Optional[int]:
         linked = [
@@ -810,11 +818,11 @@ class GitHub(Tracker):
             1 for verdict in nodes(item, "verdicts")
             if verdict.get("state") == "CHANGES_REQUESTED" and self.is_trusted(self.writer(verdict))
         )
-        stacked_on = [
-            row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
-            if is_count(row.get("number")) and row["number"] != entry.number and self.is_ours(row)
-        ]
-        pull.merges_after = min(stacked_on, default=None)
+        if item.get("baseRefName") != self.default_branch:
+            pull.merges_after = min((
+                row["number"] for row in nodes(item.get("baseRef"), "associatedPullRequests")
+                if is_count(row.get("number")) and row["number"] != entry.number and self.is_ours(row)
+            ), default=None)
         return pull
 
     def checks(self, entry: Entry) -> List[str]:

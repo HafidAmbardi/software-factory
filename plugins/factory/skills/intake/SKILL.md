@@ -36,7 +36,7 @@ Done when that line is in your reply.
 
 ## 3. Run the lane
 
-Read only the section for the chosen lane in [lanes.md](lanes.md) and follow its steps in order.
+In [lanes.md](lanes.md), read what stands above the first lane and the section of the chosen lane, and no other. Follow its steps in order.
 
 ## Rules for every lane
 

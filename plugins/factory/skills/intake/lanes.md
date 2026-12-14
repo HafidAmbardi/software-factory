@@ -4,7 +4,7 @@ Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review` a
 
 Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, infrastructure code, and every file that instructs agents or decides a check (`.github/`, `.claude/`, `.factory/`, `AGENTS.md`, `REVIEW.md`, `scripts/verify`, a scanner's ignore file and the like); two review rounds; small changes open a pull request.
 
-Without a remote every lane ends at the commit, and the report says so. With one, both built-in reviews compare with `origin/HEAD`. Where that is missing, set it first with `git remote set-head origin --auto`.
+Without a remote, leave out each push and pull request, and nothing else. The report says so.
 
 ## Fast
 
@@ -32,10 +32,10 @@ Without a remote every lane ends at the commit, and the report says so. With one
    - It is too unclear to size: tell the user to type `/mattpocock-skills:wayfinder`.
 4. Build with `mattpocock-skills:tdd`, one behaviour at a time, at the seams agreed in step 1.
 5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved.
-6. Commit, then review, in every round: the second and the third reviewer see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
-   - bugs: the built-in `code-review` skill at effort `high`;
-   - spec and standards: `mattpocock-skills:code-review`, with the merge base of the default branch as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
-   - security, only when a risk path changed: the built-in `security-review` skill.
+6. Commit, then review, in every round: the reviewers see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
+   - bugs: the built-in `code-review` skill at effort `high`, with the target `<merge base with the default branch>..HEAD`;
+   - spec and standards: `mattpocock-skills:code-review`, with the same merge base as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
+   - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
 7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
 8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
 

@@ -14,6 +14,6 @@ The table is generated from `toolbox.json` in the factory repository. Do not edi
 | skill-creator | recommended | `claude plugin install skill-creator@claude-plugins-official` | skill-authoring |
 <!-- generated:upstream-plugins:end -->
 
-The first three install from the `software-factory` marketplace, which holds each at one commit. A copy of one of them from another marketplace follows a commit nobody here read and may update itself, so ask the user to uninstall that copy first. If `claude plugin marketplace list` does not show that marketplace, add it first with `claude plugin marketplace add` and the location of the factory repository: a local path, or its owner and name on GitHub.
+The first three install from the `software-factory` marketplace, which holds each at one commit. A copy of one of them from another marketplace may move to a commit nobody here has read, so ask the user to uninstall that copy first. If `claude plugin marketplace list` does not show that marketplace, add it first with `claude plugin marketplace add` and the location of the factory repository: a local path, or its owner and name on GitHub.
 
 Built into Claude Code, with nothing to install: `/code-review`, `/security-review`, `/run`, `claude plugin eval`, `/skill-doctor` and `/doctor prompt-audit`.

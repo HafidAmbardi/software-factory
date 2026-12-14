@@ -17,6 +17,7 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | agents | a review agent deleted a scratch folder that other agents were using; it held only copies of public pages, and nothing in the factory says that a parallel agent deletes only what it made | a review of pull request #6
 - 2026-12-14 | review | the second review rounds of pull requests #4, #5 and #6 found 17, seven and six more gaps; the round limit was reached each time, so the fixes went in without a third round | pull requests #4, #5 and #6
 - 2026-12-14 | metrics | a second snapshot on one day overwrites the first, which record 0001 quotes, so that record now names a commit; a second audit report of a day gets a letter, a snapshot does not | plugins/factory/skills/improve/scripts/collect_metrics.py
+- 2026-12-14 | risk paths | the playbooks put security rules in `pyproject.toml`, `eslint.config.*` and `tsconfig.json`, and none of them is a risk path, so a change that switches a rule off takes no full lane; making them risk paths would send every new dependency through it; a reviewer of pull request #8 found it | plugins/factory/skills/setup/templates/.factory/config.json
 
 ## Handled
 

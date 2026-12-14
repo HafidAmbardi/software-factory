@@ -9,7 +9,7 @@ date: 2026-12-14
 
 ## Considered options
 
-- Wait until the plugin leaves Anthropic's list: every new install of the factory would fail that day.
+- Wait until the plugin leaves Anthropic's list: from that day on, nobody new could install it.
 - Anthropic's community marketplace: its own README calls it deprecated and says it will be deleted.
 - Name the plugin as a dependency in the factory's `plugin.json`: one install command fewer. But a missing dependency stops the plugin from loading, also in an eval run, and that was not tried.
 - List it here at a commit that was read (chosen).
@@ -17,7 +17,7 @@ date: 2026-12-14
 ## Consequences
 
 - Only a reviewed pull request moves the commit. Nothing updates by itself, and the audit says when the upstream has moved on.
-- All 190 files at the commit were read before the move. No hook, server or program loads with the plugin.
+- All 190 files at the commit were read, the lock file only in part. No hook, server or program loads with the plugin.
 - A copy from Anthropic's marketplace has to be uninstalled. Two copies would both stay enabled.
 - Moving the pin to the newest commit needs two decisions first. The newer text deletes a decision record once it is replaced, where this repository keeps it. Its documentation also recommends a setting that switches off the built-in reviews the lanes use.
 

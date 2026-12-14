@@ -242,6 +242,11 @@ class QuickStepTest(unittest.TestCase):
             with self.subTest(reason):
                 self.assertIn(reason, errors)
 
+    def test_a_failing_repository_check_fails_the_check(self) -> None:
+        self.write("scripts/check_repo.py", "raise SystemExit(1)\n")
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.assertNotEqual(self.run_quick().returncode, 0)
+
     def test_a_missing_tests_folder_fails_the_check(self) -> None:
         self.assertNotEqual(self.run_quick().returncode, 0)
 

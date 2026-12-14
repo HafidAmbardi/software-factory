@@ -14,14 +14,10 @@ The request, and nothing else. A screen, a component or a layout named in the re
    - the people: who does the task, where they are and what they hold when they do it;
    - the outcome: one thing that can be counted or seen after release, and where the count comes from;
    - the limits: devices, deadlines, things that must not change, and what is out of scope.
-3. Ask once what the owner can hand over: messages from users, numbers, notes, screenshots of what they use today, products they like or dislike. List each under "Handed over". Stage 2 turns them into facts.
+3. Ask once what the owner can hand over: messages from users, numbers, notes, screenshots of what they use today, products they like or dislike. List each under "Handed over" with where the owner keeps it, and leave the material itself there. Stage 2 turns them into facts.
 4. If the owner answers with a solution ("add a tab"), ask what the tab would let a person do, and record that.
 5. Write one BRIEF row per statement. Kinds: `problem`, `people`, `outcome`, `limit`, `out-of-scope`. A statement about users that came from the owner begins "The owner reports".
 6. Show the table. Ask the owner to confirm it or correct a row.
-
-## Asking
-
-One question at a time. Offer the answer you would give from the request and the code, and say why in one sentence. Do not ask what the code or the repository's docs can answer.
 
 ## Done when
 

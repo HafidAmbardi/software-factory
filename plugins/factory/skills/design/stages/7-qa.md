@@ -9,12 +9,13 @@ SPEC rows and the built product. The lane's verify step has passed; accessibilit
 ## Steps
 
 1. Copy `templates/7-qa.md` into the record.
-2. Run the product with the built-in `run` skill and reach every state in `5-skeleton.md`, using the built-in `verify` skill or the repository's own `verify-*` skill to drive it. Save the screenshots under `shots/`: every state at one width, and the `default` state of every screen at each width in the frame's limits.
+2. Run the product on seed or invented data with the built-in `/run` and reach every state in `5-skeleton.md`. Where the repository has a `verify-*` skill of its own, drive the product with that. Save the screenshots under `shots/`: every state at one width, and the `default` state of every screen at each width in the frame's limits.
 3. Write at least one CHECK row per SPEC. `Check` says what was compared. `Evidence` starts with the path of the screenshot or the test that shows it. `Result` is `pass`, `fail` or `not-run`. Compare what is on the screenshot with the rule in the SPEC, token by token and word by word; do not mark a row `pass` from the code alone.
 4. A `fail` goes back to the build, not to the specification, unless the build showed the specification to be wrong. Then amend `6-surface.md` first.
-5. Run the critic on the built screenshots: [../critic.md](../critic.md). Write its findings as ISSUE rows; an ISSUE may cite the CHECK whose screenshot shows it. Fix severity 3 and 4 once, take new screenshots under new names, and keep the earlier ones.
+5. Run the critic on the built screenshots: [../critic.md](../critic.md). Write what it returns as ISSUE rows; an ISSUE may cite the CHECK whose screenshot shows it. Fix severity 3 and 4 once, take new screenshots under new names, and keep the earlier ones.
 6. Fill the plan for trying the result on people: who, which tasks from `4-structure.md`, and which result would change the design. Take the tests from the open ASSUME rows. The plan is the owner's to run. It blocks nothing, and nothing in the record may say it was run unless it was.
-7. Run the check with `--json`. Put in the pull request body: the screenshots of the `default` state of each screen at each width, the summary's open assumptions and unvalidated requirements, every ISSUE marked `accepted`, and the plan.
+7. If the product could only be run on real data, a screenshot may show a real person's details. Mask them, or show the owner the screenshots and wait for a yes, before anything is committed.
+8. Run the check with `--json`. Put in the pull request body: the screenshots of the `default` state of each screen at each width, the summary's open assumptions and unvalidated requirements, every ISSUE marked `accepted`, and the plan.
 
 ## Limits
 

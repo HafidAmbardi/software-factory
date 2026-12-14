@@ -13,13 +13,13 @@ BRIEF, FACT and ASSUME rows. A requirement that cites none of them does not exis
 3. Give each a priority: `must`, `should`, `could` or `out`. Whatever the request asked for and the evidence does not support is written down as `out`, with the reason, so the owner sees it was heard.
 4. Fill `Done when` with a result someone can observe in the running product. The build turns it into a test.
 5. List the trade-offs: places where two requirements pull apart, where a requirement rests on assumptions only, or where the evidence contradicts the request. For an xlarge record with no `users` or `data` fact, say so first.
-6. Interview the owner on those trade-offs with `mattpocock-skills:grilling`. For each, show the facts by id, recommend one side and give the reason in one sentence.
+6. Interview the owner on those trade-offs with `mattpocock-skills:grilling`, and show the facts behind each by id.
 7. Write each settled trade-off as a DECISION row: the choice, its type, who made it, what it cites, and the alternative that lost with the reason it lost.
 8. Show the final REQ table and ask the owner to agree to it.
 
 ## Asking
 
-Only decisions go to the owner. A question the evidence answers is not a trade-off: answer it and cite the fact. Do not ask about screens, layout or look here.
+A question the evidence answers is not a trade-off: answer it and cite the fact. Do not ask about screens, layout or look here.
 
 ## Done when
 

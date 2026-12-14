@@ -33,7 +33,7 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - It needs more than one session: stop here. The next three upstream skills publish to the issue tracker, and their author allows only the user to start them. Tell the user to type them in order: `/mattpocock-skills:to-spec`, `/mattpocock-skills:to-tickets`, `/mattpocock-skills:implement-spec`. Each ticket's build still ends with steps 5 to 8 below.
    - It is too unclear to size: tell the user to type `/mattpocock-skills:wayfinder`.
 4. Build with `mattpocock-skills:tdd`, one behaviour at a time, at the seams agreed in step 1.
-5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved. With the design flow on, its stage 7 runs here, before the review.
+5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved.
 6. Commit, then review, in every round: the reviewers see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
    - bugs: the built-in `code-review` skill at effort `high`, with the target `<merge base with the default branch>..HEAD`;
    - spec and standards: `mattpocock-skills:code-review`, with the same merge base as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;

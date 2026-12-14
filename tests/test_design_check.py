@@ -3232,5 +3232,128 @@ class OutStepTest(RecordTestCase):
         self.assert_passes("--stage", "3")
 
 
+class IndexTest(RecordTestCase):
+    def index(self, *args: str) -> Tuple[int, str]:
+        self.build()
+        return run_main("--dir", str(self.record), "--repo", str(self.repo), "--index", *args)
+
+    def test_index_of_a_record_without_problems(self) -> None:
+        status, output = self.index()
+        self.assertEqual(status, 0)
+        self.assertEqual(output, "\n".join([
+            "# Design record: checkout",
+            "",
+            "Written by the design check from the stage files. Do not edit it: run the check with `--index` again.",
+            "",
+            "Checked up to stage 6, size large: no problems.",
+            "",
+            "| Stage | Page | Holds | Dated |",
+            "|---|---|---|---|",
+            "| 1 | [Frame](1-frame.md) | 4 BRIEF | confirmed 2026-11-30 |",
+            "| 2 | [Evidence](2-evidence.md) | 4 FACT, 1 ASSUME | |",
+            "| 3 | [Define](3-define.md) | 3 REQ, 1 DECISION | confirmed 2026-12-01 |",
+            "| 4 | [Structure](4-structure.md) | 2 STEP, 1 DECISION | |",
+            "| 5 | [Skeleton](5-skeleton.md) | 3 STATE, 1 ISSUE | inspected 2026-12-03 |",
+            "| 6 | [Surface](6-surface.md) | 2 SPEC | critiqued 2026-12-05 |",
+            "",
+            "## From each requirement to what was built",
+            "",
+            "| Requirement | Priority | Rests on | Steps | States | Specification | Checks |",
+            "|---|---|---|---|---|---|---|",
+            "| REQ-1: A person can pay without an account | must | BRIEF-1, FACT-1 | STEP-1, STEP-2 "
+            "| STATE-1, STATE-2, STATE-3 | SPEC-1, SPEC-2 | none |",
+            "| REQ-2: The total is visible before payment | should | FACT-2, FACT-4 | STEP-2 | STATE-3 | SPEC-2 | none |",
+            "| REQ-3: The basket survives a closed tab | could | ASSUME-1, FACT-3 | none | none | none | none |",
+            "",
+            "## Still open",
+            "",
+            "- Beliefs not yet tested: ASSUME-1",
+            "- Requirements that rest on beliefs only: none",
+            "- Issues open: ISSUE-1 (severity 2)",
+            "- Issues accepted and not fixed: none",
+            "",
+        ]))
+
+    def test_requirements_follow_the_number_of_their_id_and_lists_hold_no_repeats(self) -> None:
+        self.edit("3-define.md", REQ_1, REQ_1.replace("REQ-1", "REQ-10"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| REQ-10 |"))
+        self.edit("4-structure.md", STEP_2, STEP_2.replace("REQ-2, REQ-1", "REQ-10, REQ-2"))
+        self.edit("3-define.md", "REQ-1, FACT-1 |", "REQ-10, FACT-1 |")
+        self.files["7-qa.md"] = QA
+        _, output = self.index()
+        rows = [line for line in output.splitlines() if line.startswith("| REQ-")]
+        self.assertEqual([row.split(":")[0] for row in rows], ["| REQ-2", "| REQ-3", "| REQ-10"])
+        self.assertTrue(rows[2].endswith(
+            "| STEP-1, STEP-2 | STATE-1, STATE-2, STATE-3 | SPEC-1, SPEC-2 | CHECK-1, CHECK-2 |"
+        ), rows[2])
+
+    def test_verdict_counts_the_problems(self) -> None:
+        self.files["1-frame.md"] = self.files["1-frame.md"].replace("size: large\n", "")
+        status, output = self.index()
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "Checked up to stage 6, size unknown: 1 problem. Run the check without `--index` to list them.",
+            output.splitlines(),
+        )
+        self.reset()
+        self.muted("#777777")
+        _, data = self.check("--stage", "7")
+        status, output = self.index("--stage", "7")
+        self.assertEqual(status, 1)
+        self.assertGreater(len(data["problems"]), 1)
+        self.assertIn(
+            "Checked up to stage 7, size large: %d problems. Run the check without `--index` to list them."
+            % len(data["problems"]),
+            output.splitlines(),
+        )
+
+    def test_a_file_without_items_holds_nothing_yet(self) -> None:
+        self.files["7-qa.md"] = "# QA\n"
+        _, output = self.index()
+        self.assertIn("| 7 | [QA](7-qa.md) | nothing yet | |", output.splitlines())
+
+    def test_values_from_the_record_cannot_break_the_page(self) -> None:
+        _, untouched = self.index()
+        self.edit("3-define.md", REQ_1, REQ_1.replace("pay without", "pay \\| without\x1b[2J"))
+        _, output = self.index()
+        self.assertIn(
+            "| REQ-1: A person can pay \\| without\\x1b[2J an account | must |", output,
+        )
+        self.assertNotIn("\x1b", output)
+        self.assertEqual(len(output.splitlines()), len(untouched.splitlines()))
+
+    def test_json_and_index_together_are_a_usage_error(self) -> None:
+        self.build()
+        status, output, errors = run_script("--dir", str(self.record), "--repo", str(self.repo), "--json", "--index")
+        self.assertEqual((status, output), (2, ""))
+        self.assertIn("not allowed with", errors)
+
+    def test_index_never_writes(self) -> None:
+        self.muted("#777777")
+        self.build()
+        before = snapshot(self.base)
+        status, output, _ = run_script("--dir", str(self.record), "--repo", str(self.repo), "--index")
+        self.assertEqual(status, 1)
+        self.assertTrue(output.startswith("# Design record: checkout\n"))
+        self.assertEqual(snapshot(self.base), before)
+
+
+class ExampleIndexTest(ExampleTestCase):
+    def test_the_example_index_is_what_the_check_prints(self) -> None:
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--index")
+        self.assertEqual(status, 0)
+        written = (EXAMPLE_REPO / EXAMPLE_RECORD / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(written[:-1] if written.endswith("\n") else written, output[:-1] if output.endswith("\n") else output)
+
+    def test_a_readme_in_the_record_folder_is_not_read(self) -> None:
+        readme = self.record / "README.md"
+        readme.write_text("---\nsize: huge\n---\n\n| Id | Cites |\n|---|---|\n| REQ-99 | FACT-99 |\n", encoding="utf-8")
+        with_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        readme.unlink()
+        without_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertEqual(with_readme, without_readme)
+        self.assertEqual(with_readme[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

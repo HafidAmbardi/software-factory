@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a design record for orphans, missing coverage and low colour contrast.
 
-Usage: design_check.py --dir PATH [--stage N] [--repo PATH] [--json]
+Usage: design_check.py --dir PATH [--stage N] [--repo PATH] [--json | --index]
 
 --dir is the design record folder, one Markdown file per stage: 1-frame.md,
 2-evidence.md, 3-define.md, 4-structure.md, 5-skeleton.md, 6-surface.md and
@@ -13,7 +13,7 @@ nearest parent of --dir that contains .git, else the current directory.
 
 The script never writes and makes no network call. Exit status: 0 with no
 problem, 1 with problems, 2 for a usage error or a folder that does not exist.
-Without --json it prints one `<file>:<line>: <message>` line per problem (file
+Without --json or --index it prints one `<file>:<line>: <message>` line per problem (file
 relative to --dir, line 0 when there is no line) and then a short summary.
 With --json it prints one object: {"stage", "size", "problems": [{"file",
 "line", "message"}], "summary"}. The summary holds stage, size, items (the
@@ -25,6 +25,15 @@ screen a STEP names, with the number of different must REQ items that the
 steps on it cite, most first, then in the order of each screen's first STEP. Every value taken from the record or the token
 file is printed with its control and other non-printable characters escaped,
 so it cannot add lines to the text output.
+
+With --index it prints one Markdown page instead of the report, with the same
+exit status: the verdict, a table of the stage files that exist with the
+number of items of each kind and the dates of their front matter, a table
+that follows each REQ, by its Requirement cell and Priority, to the STEP items
+that cite it, the STATE items that cite those, the SPEC items that cite those
+and the CHECK items that cite those, and the open lists of the summary. A `|`
+in a cell is written as `\\|`. Only the stage files are read, so the page can
+be kept as README.md in the record folder.
 
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
 medium, large or xlarge, and confirmed: the date of the owner's yes to the
@@ -204,6 +213,9 @@ STAGE_FILES: Dict[int, str] = {
     6: "6-surface.md",
     7: "7-qa.md",
 }
+STAGE_TITLES: Dict[int, str] = {
+    1: "Frame", 2: "Evidence", 3: "Define", 4: "Structure", 5: "Skeleton", 6: "Surface", 7: "QA",
+}
 SIZES = ("medium", "large", "xlarge")
 SIZES_THAT_NEED_A_DECISION = ("large", "xlarge")
 DIRECTIONS = ("new", "inherited")
@@ -274,7 +286,7 @@ COVERAGE = (
 
 ITEM_COLUMNS = (
     "cites", "class", "source", "priority", "test", "severity", "status",
-    "type", "by", "screen", "kind", "result", "evidence", "rejected", "shows",
+    "type", "by", "screen", "kind", "result", "evidence", "rejected", "shows", "requirement",
 )
 BRIEF_KINDS = ("problem", "people", "outcome", "limit", "out-of-scope")
 FRAME_KINDS = ("problem", "people", "outcome")
@@ -1770,7 +1782,9 @@ def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: 
     }
 
 
-def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = None) -> Dict[str, Any]:
+def check_record(
+    directory: Path, repo: Path, requested_stage: Optional[int] = None
+) -> Tuple[Dict[str, Any], List[Item], Dict[int, Dict[str, Tuple[str, int]]]]:
     problems: List[Problem] = []
     sources: Dict[int, List[str]] = {}
     for number, name in STAGE_FILES.items():
@@ -1831,12 +1845,13 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_dates(fields, stage, list(sources), direction, problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
-    return {
+    result = {
         "stage": stage,
         "size": size,
         "problems": [problem._asdict() for problem in ordered(problems)],
         "summary": summarise(stage, size, direction, by_id),
     }
+    return result, items, fields
 
 
 def listed(entries: List[str]) -> str:
@@ -1845,6 +1860,13 @@ def listed(entries: List[str]) -> str:
 
 def printable(text: str) -> str:
     return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
+
+
+def issue_list(issues: List[Dict[str, Any]]) -> str:
+    return listed([
+        "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
+        for issue in issues
+    ])
 
 
 def text_report(result: Dict[str, Any]) -> List[str]:
@@ -1859,14 +1881,80 @@ def text_report(result: Dict[str, Any]) -> List[str]:
     lines.append("open assumptions: %s" % listed(summary["open_assumptions"]))
     lines.append("unvalidated requirements: %s" % listed(summary["unvalidated_requirements"]))
     for status in ("open", "accepted"):
-        lines.append("%s issues: %s" % (status, listed([
-            "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
-            for issue in summary["%s_issues" % status]
-        ])))
+        lines.append("%s issues: %s" % (status, issue_list(summary["%s_issues" % status])))
     lines.append("screens by must requirements: %s" % listed([
         "%s %d" % (screen["screen"], screen["musts"]) for screen in summary["screens"]
     ]))
     return [printable(line) for line in lines]
+
+
+def table_row(cells: Sequence[str]) -> str:
+    escaped = (printable(value).replace("|", "\\|") for value in cells)
+    return "|" + "|".join(" %s " % value if value else " " for value in escaped) + "|"
+
+
+def id_number(item: Item) -> int:
+    return int(item.id.rsplit("-", 1)[1])
+
+
+def citing(by_id: Dict[str, Item], prefix: str, cited: Sequence[str]) -> List[str]:
+    found = [item for item in by_id.values() if item.prefix == prefix and set(cited).intersection(item.cites)]
+    return [item.id for item in sorted(found, key=id_number)]
+
+
+def holds(items: List[Item], stage: int) -> str:
+    counts = [(prefix, sum(1 for item in items if item.stage == stage and item.prefix == prefix)) for prefix in PREFIXES]
+    return ", ".join("%d %s" % (count, prefix) for prefix, count in counts if count) or "nothing yet"
+
+
+def dated(fields: Dict[str, Tuple[str, int]], stage: int) -> str:
+    days = [(step.key, fields.get(step.key, ("", 0))[0]) for step in DATED_STEPS if step.stage == stage]
+    return ", ".join("%s %s" % (key, day) for key, day in days if is_date(day))
+
+
+def index_page(
+    name: str, result: Dict[str, Any], items: List[Item], fields: Dict[int, Dict[str, Tuple[str, int]]]
+) -> List[str]:
+    summary = result["summary"]
+    count = len(result["problems"])
+    verdict = "no problems." if not count else "%d problem%s. Run the check without `--index` to list them." % (
+        count, "" if count == 1 else "s",
+    )
+    by_id = {item.id: item for item in reversed(items)}
+    lines = [
+        "# Design record: %s" % printable(name),
+        "",
+        "Written by the design check from the stage files. Do not edit it: run the check with `--index` again.",
+        "",
+        "Checked up to stage %d, size %s: %s" % (summary["stage"], summary["size"] or "unknown", verdict),
+        "",
+        "| Stage | Page | Holds | Dated |",
+        "|---|---|---|---|",
+    ]
+    lines.extend(
+        table_row([str(stage), "[%s](%s)" % (STAGE_TITLES[stage], STAGE_FILES[stage]), holds(items, stage),
+                   dated(fields[stage], stage)])
+        for stage in sorted(fields)
+    )
+    lines.extend(["", "## From each requirement to what was built", "",
+                  "| Requirement | Priority | Rests on | Steps | States | Specification | Checks |",
+                  "|---|---|---|---|---|---|---|"])
+    for requirement in sorted((item for item in by_id.values() if item.prefix == "REQ"), key=id_number):
+        steps = citing(by_id, "STEP", [requirement.id])
+        states = citing(by_id, "STATE", steps)
+        specs = citing(by_id, "SPEC", states)
+        lines.append(table_row([
+            "%s: %s" % (requirement.id, plain(requirement.cells.get("requirement", ""))),
+            plain(requirement.cells.get("priority", "")), listed(list(requirement.cites)),
+            listed(steps), listed(states), listed(specs), listed(citing(by_id, "CHECK", specs)),
+        ]))
+    lines.extend(["", "## Still open", ""] + [printable(line) for line in (
+        "- Beliefs not yet tested: %s" % listed(summary["open_assumptions"]),
+        "- Requirements that rest on beliefs only: %s" % listed(summary["unvalidated_requirements"]),
+        "- Issues open: %s" % issue_list(summary["open_issues"]),
+        "- Issues accepted and not fixed: %s" % issue_list(summary["accepted_issues"]),
+    )])
+    return lines
 
 
 def default_repo(directory: Path) -> Path:
@@ -1900,7 +1988,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--repo", default=None,
         help="repository root (default: nearest parent of --dir that contains .git, else the current directory)",
     )
-    parser.add_argument("--json", action="store_true", help="print one JSON object")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print one JSON object")
+    output.add_argument("--index", action="store_true", help="print a Markdown page of the record instead of the report")
     args = parser.parse_args(argv)
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
@@ -1908,8 +1998,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     repo = Path(args.repo).resolve() if args.repo else default_repo(directory)
     if not repo.is_dir():
         return folder_error("--repo is not a folder", args.json)
-    result = check_record(directory, repo, args.stage)
-    write_out(json.dumps(result, indent=2) if args.json else "\n".join(text_report(result)))
+    result, items, fields = check_record(directory, repo, args.stage)
+    if args.json:
+        write_out(json.dumps(result, indent=2))
+    elif args.index:
+        write_out("\n".join(index_page(directory.name, result, items, fields)))
+    else:
+        write_out("\n".join(text_report(result)))
     return 1 if result["problems"] else 0
 
 

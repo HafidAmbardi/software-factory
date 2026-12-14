@@ -248,6 +248,7 @@ OBSERVED_CLASSES = ("users", "data")
 SYNTHETIC_SOURCE = "model"
 MOST_SYNTHETIC_FACTS = 3
 LARGEST_LINE_CHECKED_FILE = 5 * 1024 * 1024
+MOST_LINE_DIGITS = 9
 PRIORITIES = ("must", "should", "could", "out")
 PRIORITIES_THAT_NEED_A_STEP = ("must", "should")
 ASSUME_STATUSES = ("open", "confirmed", "refuted")
@@ -803,6 +804,11 @@ def line_count(path: str) -> Optional[int]:
     return len(lines) - (1 if lines[-1] == "" else 0)
 
 
+def is_line_of(number: str, count: int) -> bool:
+    digits = number.lstrip("0")
+    return 0 < len(digits) <= MOST_LINE_DIGITS and int(digits) <= count
+
+
 def line_problem(word: str, repo: Path) -> Optional[str]:
     path = without_line_suffix(word)
     suffix = word[len(path):]
@@ -813,10 +819,11 @@ def line_problem(word: str, repo: Path) -> Optional[str]:
         return None
     count = line_count(target)
     named = suffix[1:].split(":")[0]
-    if count is None or all(1 <= int(number) <= count for number in named.split("-")):
+    if count is None or all(is_line_of(number, count) for number in named.split("-")):
         return None
+    shown = named if len(named) <= 2 * MOST_LINE_DIGITS + 1 else named[:MOST_LINE_DIGITS] + "..."
     return "%s has %d line%s, and the Source names %s %s" % (
-        quoted(path), count, "" if count == 1 else "s", "lines" if "-" in named else "line", named,
+        quoted(path), count, "" if count == 1 else "s", "lines" if "-" in named else "line", shown,
     )
 
 

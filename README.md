@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.2.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.3.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -133,7 +133,7 @@ On 14 December 2026:
 
 - **Checked.** Unit tests for the hooks and scripts, the repository checks and Claude Code's plugin validator run on every pull request. ([workflow](.github/workflows/verify.yml))
 - **Measured.** The guard asks before all 16 tested ways to push to the default branch or merge. Before, it asked before none. Replaying 1,890 real shell commands, seven of them pushes, raised no needless question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
-- **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
+- **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a design flow on a real product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
 
 ## Documentation
 

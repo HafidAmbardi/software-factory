@@ -2205,6 +2205,7 @@ class ActionFilterTest(unittest.TestCase):
 
 
 class OneItemTest(unittest.TestCase):
+    ready = "labelled ready by a person with write access"
     stranger = {"author": "carol", "association": "NONE", "title": "zq-title", "body": "zq-body"}
     brief = comment(60, "owner", "## Agent Brief\nDo this.", "OWNER")
 
@@ -2242,6 +2243,37 @@ class OneItemTest(unittest.TestCase):
                 item = plan["items"][0]
                 self.assertEqual((item["action"], {key: item[key] for key in ("build_from", "title") if key in item}, texts_of(item)),
                                  (action, {key: expected[key] for key in ("build_from", "title") if key in expected}, texts_of(expected)))
+
+    def test_builder_gets_the_texts_that_were_judged(self) -> None:
+        colleague = {"author": "alice", "association": "COLLABORATOR"}
+        brief = comment(10, "alice", "## Agent Brief\nDo this.", "COLLABORATOR", age=7)
+        by_hand = comment(20, "owner", "Which version?", "OWNER", age=5)
+        by_sweep = comment(21, "owner", "Which version?\n\n" + marker(1), "OWNER", age=5)
+        answer = comment(30, "alice", "It is version 2.", "COLLABORATOR", age=4)
+        world = GitHubWorld(self)
+        world.permission("alice", "write")
+        expected: List[Dict[str, Any]] = []
+        for number, (label, thread, texts) in enumerate((
+            ("needs-info", [by_hand, answer], {"body": "A body", "replies": ["It is version 2."]}),
+            ("needs-info", [by_sweep, answer], {"body": "A body", "question": "Which version?", "replies": ["It is version 2."]}),
+            ("needs-info", [brief, by_hand, answer], {"brief": "## Agent Brief\nDo this.", "replies": ["It is version 2."]}),
+            ("", [brief], {"brief": "## Agent Brief\nDo this."}),
+        ), start=1):
+            world.issue(number, labels=[label] if label else [], **colleague)
+            world.events(number, *([labeled(label, "owner", 5)] if label else []))
+            world.comments(number, *thread)
+            expected.append(texts)
+        items = world.plan()["items"]
+        self.assertEqual([(item["action"], texts_of(item)) for item in items], [("judge-readiness", texts) for texts in expected])
+        for entry in world.entries:
+            earlier = world.items[entry["number"]]["labelings"]["nodes"]
+            entry["labels"] = [{"name": "ready-for-agent"}]
+            world.events(entry["number"], *earlier, labeled("ready-for-agent", "owner", 1))
+        self.assertEqual([texts_of(world.detail(number)) for number in range(1, 5)], expected)
+        self.assertEqual([(item["reason"], item["build_from"]) for item in world.plan()["items"]], [
+            (self.ready, "the issue body and comment 30"), (self.ready, "the issue body and comment 30"),
+            (self.ready, "the agent brief in comment 10 and comment 30"), (self.ready, "the agent brief in comment 10"),
+        ])
 
     def test_only_that_item_is_read_and_it_may_lie_beyond_the_scan_limit(self) -> None:
         world = GitHubWorld(self)

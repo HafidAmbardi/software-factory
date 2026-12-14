@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -164,7 +165,6 @@ SUMMARY_KEYS = {
     "open_assumptions",
     "unvalidated_requirements",
     "open_issues",
-    "unchecked",
 }
 
 REQ_1 = "| REQ-1 | A person can pay without an account | must | BRIEF-1, FACT-1 |"
@@ -357,7 +357,6 @@ class ValidRecordTest(RecordTestCase):
                 "open_assumptions": ["ASSUME-1"],
                 "unvalidated_requirements": [],
                 "open_issues": [{"id": "ISSUE-1", "severity": 2}],
-                "unchecked": [],
             },
         )
 
@@ -1651,7 +1650,7 @@ class ContrastTableTest(RecordTestCase):
     def test_contrast_is_not_checked_below_stage_6(self) -> None:
         self.muted("#777777")
         self.tokens["color"]["bg"]["surface"] = {"$value": {"colorSpace": "display-p3", "components": [1, 1, 1]}}
-        self.assertEqual(self.assert_passes("--stage", "5")["summary"]["unchecked"], [])
+        self.assert_passes("--stage", "5")
 
     def test_no_contrast_table(self) -> None:
         self.files["6-surface.md"] = self.files["6-surface.md"].split(PAIR_TABLE_HEADER)[0]
@@ -1804,6 +1803,15 @@ class TokenTest(RecordTestCase):
             {"colorSpace": "display-p3", "components": [0, 0, 0], "hex": "777777"},
             {"components": [0, 0, 0]},
             {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": "half"},
+            "#14211EE",
+            "#1234567",
+            {"colorSpace": "srgb", "components": [119, 119, 119]},
+            {"colorSpace": "srgb", "components": [-0.1, 0, 0]},
+            {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": 1.5},
+            {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": -0.5},
+            {"colorSpace": "oklch", "components": [0.5, -0.1, 0]},
+            "oklch(50% 0.1 1e308turn)",
+            "hsl(1e308turn 0% 0%)",
         ]
         for value in values:
             with self.subTest(value=value):
@@ -1877,7 +1885,7 @@ class ColourValueTest(RecordTestCase):
             with self.subTest(value=value):
                 self.reset()
                 self.muted(value)
-                self.assertEqual(self.assert_passes()["summary"]["unchecked"], [])
+                self.assert_passes()
 
     def test_light_text_on_a_dark_background(self) -> None:
         self.tokens["color"]["bg"]["surface"] = {"$value": "oklch(0 0 0)"}
@@ -1887,32 +1895,49 @@ class ColourValueTest(RecordTestCase):
         self.muted("rgb(255 255 255 / 0.4)")
         self.assert_problems([("6-surface.md", self.hint_line(), "3.65:1")])
 
-    def test_unsupported_colour_space_without_hex_is_unchecked(self) -> None:
+    def test_colour_space_names_ignore_case(self) -> None:
+        for space, components, ratio in (("sRGB", [0.4667, 0.4667, 0.4667], "4.47"), ("OKLCH", [0.58, 0.18, 260], "4.38")):
+            with self.subTest(space=space):
+                self.reset()
+                self.muted({"colorSpace": space, "components": components})
+                self.assert_problems([("6-surface.md", self.hint_line(), "%s:1" % ratio)])
+
+    def test_hsl_is_read(self) -> None:
+        for value, ratio in (("hsl(0 0% 46.667%)", "4.47:1"), ("hsl(0, 0%, 46.667%)", "4.47:1"), ("hsla(0deg 0% 0% / 0.5)", "3.97:1")):
+            with self.subTest(value=value):
+                self.reset()
+                self.muted(value)
+                self.assert_problems([("6-surface.md", self.hint_line(), ratio)])
+        self.reset()
+        self.muted("hsl(0.5turn 0% 46.27%)")
+        self.assert_passes()
+
+    def test_colour_that_cannot_be_computed_is_a_problem(self) -> None:
         values: List[Any] = [
             {"colorSpace": "display-p3", "components": [0.4, 0.4, 0.4]},
-            "hsl(0 0% 47%)",
             "color(display-p3 0.4 0.4 0.4)",
+            "lab(50% 0 0)",
+            "oklab(0.5 0 0)",
         ]
         for value in values:
             with self.subTest(value=value):
                 self.reset()
                 self.muted(value)
-                unchecked = self.assert_passes()["summary"]["unchecked"]
-                self.assertEqual(len(unchecked), 1, unchecked)
-                entry = unchecked[0]
-                self.assertEqual(
-                    (entry["file"], entry["line"], entry["text"], entry["background"]),
-                    ("6-surface.md", self.hint_line(), "color.text.muted", "color.bg.surface"),
-                )
-                self.assertTrue(entry["reason"])
+                self.assert_problems([("6-surface.md", self.hint_line(), "Text token color.text.muted")])
 
-    def test_background_that_is_not_opaque_is_unchecked(self) -> None:
+    def test_background_that_is_not_opaque_is_a_problem(self) -> None:
         self.tokens["color"]["bg"]["scrim"] = {"$value": "#ffffff80"}
         self.edit("6-surface.md", HINT_PAIR, "| Hint text | color.text.muted | color.bg.scrim | |")
-        self.muted("#777777")
-        unchecked = self.assert_passes()["summary"]["unchecked"]
-        self.assertEqual([(entry["line"], entry["background"]) for entry in unchecked], [(self.hint_line(), "color.bg.scrim")])
-        self.assertIn("opaque", unchecked[0]["reason"])
+        self.assert_problems([("6-surface.md", self.hint_line(), "Background token color.bg.scrim is not opaque")])
+
+    def test_invalid_background_is_a_problem(self) -> None:
+        for value in ("#14211EE", "#ffff1", {"colorSpace": "srgb", "components": [1, 1, 2]}):
+            with self.subTest(value=value):
+                self.reset()
+                self.tokens["color"]["base"]["white"] = {"$value": value}
+                _, data = self.check()
+                self.assertTrue(data["problems"])
+                self.assertTrue(all("Background token color.bg.surface" in p["message"] for p in data["problems"]), data["problems"])
 
 
 class RatioFunctionTest(unittest.TestCase):
@@ -1950,6 +1975,19 @@ class RatioFunctionTest(unittest.TestCase):
     def test_translucent_text_is_composited_over_the_background(self) -> None:
         self.assertAlmostEqual(design_check.contrast_ratio("rgb(0 0 0 / 0.5)", "#ffffff"), 3.97665302, places=6)
         self.assertAlmostEqual(design_check.contrast_ratio("#00000080", "#ffffff"), 4.00410696, places=6)
+
+    def test_hsl_matches_the_same_colour_in_hex(self) -> None:
+        pairs = [
+            ("hsl(0 100% 50%)", "#ff0000"),
+            ("hsl(120deg, 100%, 25%)", "#008000"),
+            ("hsl(0.6667turn 100% 50%)", "#0000ff"),
+            ("hsla(0, 0%, 0%, 0.5)", "rgba(0, 0, 0, 0.5)"),
+        ]
+        for hsl, other in pairs:
+            with self.subTest(hsl=hsl):
+                self.assertAlmostEqual(
+                    design_check.contrast_ratio(hsl, "#ffffff"), design_check.contrast_ratio(other, "#ffffff"), places=2,
+                )
 
     def test_oklch_matches_the_same_colour_in_hex(self) -> None:
         pairs = [
@@ -1994,7 +2032,6 @@ class OutputTest(RecordTestCase):
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: none",
                 "open issues: ISSUE-1 (severity 2)",
-                "unchecked colour pairs: none",
             ],
         )
 
@@ -2013,25 +2050,24 @@ class OutputTest(RecordTestCase):
         status, output = run_main("--dir", str(self.record), "--repo", str(self.repo))
         lines = output.splitlines()
         self.assertEqual(status, 1)
-        self.assertEqual(len(data["problems"]), 2)
+        self.assertEqual(len(data["problems"]), 3)
         self.assertEqual(
-            lines[:2],
+            lines[:3],
             ["%s:%d: %s" % (p["file"], p["line"], p["message"]) for p in data["problems"]],
         )
         self.assertEqual(lines[0].split(": ")[0], "1-frame.md:0")
         self.assertEqual(lines[1].split(": ")[0], "4-structure.md:%d" % self.line("4-structure.md", "| STEP-1 |"))
+        self.assertEqual(lines[2].split(": ")[0], "6-surface.md:%d" % self.hint_line())
         self.assertEqual(
-            lines[2:],
+            lines[3:],
             [
-                "stage 6, size unknown: 2 problems",
+                "stage 6, size unknown: 3 problems",
                 "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 1, ISSUE 1",
                 "decisions: evidence 1, direction 0, constraint 0, assumption 0",
                 "visual direction: inherited",
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: REQ-3",
                 "open issues: ISSUE-1 (severity 2)",
-                "unchecked colour pairs: 6-surface.md:%d color.text.muted on color.bg.surface (%s)"
-                % (self.hint_line(), data["summary"]["unchecked"][0]["reason"]),
             ],
         )
 
@@ -2406,6 +2442,69 @@ class SymlinkTest(RecordTestCase):
         self.product_design.unlink()
         self.product_design.symlink_to(self.outside / "DESIGN.md")
         self.assert_refused("6-surface.md", 2, "leads outside the repository root")
+
+
+class TextOutputSafetyTest(RecordTestCase):
+    def test_control_characters_from_the_record_are_escaped(self) -> None:
+        self.muted("x\n6-surface.md:1: forged line\x1b[2J")
+        self.edit("3-define.md", REQ_1, REQ_1.replace("BRIEF-1, FACT-1", "BRIEF-1, FACT-1, \x1b[31mred"))
+        _, data = self.check()
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo))
+        self.assertEqual(status, 1)
+        self.assertNotIn("\x1b", output)
+        self.assertFalse([line for line in output.splitlines() if line.startswith("6-surface.md:1:")])
+        self.assertIn("\\n6-surface.md:1: forged line\\x1b[2J", output)
+        self.assertEqual(len(output.splitlines()), len(data["problems"]) + 7)
+        self.assertIn("\n", json.dumps(data["problems"]).replace("\\n", "\n"))
+
+
+class SlowInputTest(RecordTestCase):
+    def assert_quick(self, *args: str) -> Dict[str, Any]:
+        self.build()
+        started = time.monotonic()
+        status, output, errors = run_script("--dir", str(self.record), "--repo", str(self.repo), "--json", *args)
+        elapsed = time.monotonic() - started
+        self.assertNotIn("Traceback", errors)
+        self.assertIn(status, (0, 1))
+        self.assertLess(elapsed, 3.0)
+        return json.loads(output)
+
+    def test_long_number_in_a_colour(self) -> None:
+        for value in ("rgb(%s! 0 0)" % ("1" * 20000), "rgb(%s 0 0)" % ("1" * 20000), "oklch(0.%s 0 0)" % ("5" * 20000)):
+            with self.subTest(value=value[:12]):
+                self.reset()
+                self.muted(value)
+                self.assert_quick()
+
+    def test_long_line_suffix_in_evidence(self) -> None:
+        for tail in ("", "x"):
+            with self.subTest(tail=tail):
+                self.reset()
+                self.files["7-qa.md"] = QA.replace(EVIDENCE_2, "| shots/keyboard.txt%s%s |" % (":1" * 20000, tail))
+                data = self.assert_quick()
+                self.assertEqual(bool(data["problems"]), bool(tail))
+
+    def test_wide_and_long_table(self) -> None:
+        columns = 16000
+        header = "| Id | Requirement | Priority | Cites | %s |" % " | ".join("C%d" % index for index in range(columns))
+        rows = ["| REQ-%d | x |" % index for index in range(10, 10 + columns)]
+        self.files["3-define.md"] += "\n%s\n|%s\n%s\n" % (header, "---|" * (columns + 4), "\n".join(rows))
+        data = self.assert_quick("--stage", "3")
+        self.assertTrue(data["problems"])
+
+    def test_long_alias_chain(self) -> None:
+        steps = 4000
+        chain = {"c%d" % index: {"$value": "{chain.c%d}" % (index + 1)} for index in range(steps)}
+        chain["c%d" % steps] = {"$value": "#000000"}
+        self.tokens["chain"] = chain
+        rows = ["| Pair %d | chain.c0 | color.bg.surface | |" % index for index in range(200)]
+        self.edit("6-surface.md", HINT_PAIR, "\n".join(rows))
+        self.assertEqual(self.assert_quick()["problems"], [])
+
+    def test_huge_hue_is_an_invalid_colour(self) -> None:
+        self.muted("oklch(50% 0.1 1e308turn)")
+        data = self.assert_quick()
+        self.assertEqual([(p["line"], "not a colour" in p["message"]) for p in data["problems"]], [(self.hint_line(), True)])
 
 
 if __name__ == "__main__":

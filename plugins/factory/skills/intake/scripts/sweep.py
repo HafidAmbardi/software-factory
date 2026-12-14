@@ -5,7 +5,7 @@ Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
        sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
-                      [--body-file PATH] [--now ISO8601]
+                      --generated-at ISO8601 [--body-file PATH] [--now ISO8601]
 Every command also takes --host github|gitlab. The rules that give an item its
 action, and those that say which text it may show, are in docs/reference.md of
 the factory's repository.
@@ -31,8 +31,10 @@ allowed any more, or when GitHub says that there were too many requests: by HTTP
 
 judge records a verdict on one issue, first in the sweep's one comment there and
 then as the label ready-for-agent, needs-info or ready-for-human. It prints
-item, verdict, label and comment_id. The text is 1 to 2,000 characters and holds
-no mention and no "<!--"; needs-info and handback need one and ready takes none.
+item, verdict, label and comment_id. --generated-at takes generated_at of the plan
+that the verdict rests on, and an issue that changed after it is refused. The text
+is 1 to 2,000 characters and holds no mention and no "<!--"; needs-info and
+handback need one and ready takes none.
 
 Exit status: 0 done; 1 refused by a guard, with one line on stderr and nothing
 written; 2 usage or environment error (not a git repository, no origin remote,
@@ -1352,10 +1354,14 @@ def read_body(verdict: str, body_file: Optional[str]) -> Optional[str]:
     return body
 
 
-def run_judge(tracker: GitHub, number: int, verdict: str, body_file: Optional[str], now: dt.datetime) -> Dict[str, Any]:
+def run_judge(
+    tracker: GitHub, number: int, verdict: str, body_file: Optional[str], generated_at: dt.datetime, now: dt.datetime
+) -> Dict[str, Any]:
     body = read_body(verdict, body_file)
     tracker.sign_in()
     entry = live_entry(tracker, number, JUDGE, now)
+    if entry.updated is None or entry.updated >= generated_at:
+        raise Refused("the issue changed after that plan; plan it again")
     comment_id = tracker.record_look(entry, body, waits=verdict == "needs-info")
     label = VERDICT_LABELS[verdict]
     tracker.set_label(entry, label)
@@ -1402,6 +1408,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     judge = commands.add_parser("judge", help="record a readiness verdict for one issue")
     judge.add_argument("--item", type=item_number, required=True, help="issue number")
     judge.add_argument("--verdict", choices=tuple(VERDICT_LABELS), required=True)
+    judge.add_argument("--generated-at", type=moment, required=True, help="generated_at of the plan that the verdict rests on")
     judge.add_argument("--body-file", default=None, help="comment text; needed for needs-info and handback")
     for command in (plan, label, judge):
         command.add_argument("--repo-dir", required=True, help="repository root")
@@ -1425,7 +1432,7 @@ def run(args: argparse.Namespace) -> str:
     if not isinstance(tracker, GitHub):
         raise Refused(GITLAB_REFUSAL)
     if args.command == "judge":
-        done = run_judge(tracker, args.item, args.verdict, args.body_file, now)
+        done = run_judge(tracker, args.item, args.verdict, args.body_file, args.generated_at, now)
     else:
         done = run_label(tracker, now)
     return json.dumps(done) + "\n"

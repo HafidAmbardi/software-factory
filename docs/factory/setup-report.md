@@ -23,7 +23,7 @@ The first audit report and experiment record 0001 already existed, so setup took
 - Merge commits are the only merge method, and a merged branch is deleted. Agents open stacked pull requests here, and squash merging breaks them. The GitHub playbook has the reason.
 - `origin/HEAD` is set in this clone. Claude Code's built-in reviews compare with it and stop without it, and a repository that was created here and then pushed does not have it.
 - The seven factory labels exist: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `agent`, `risk:high`.
-- CI runs `scripts/verify` on every pull request and on every push to `main`. The same job scans the git history for secrets, the workflow files for unsafe patterns and the lock file for known vulnerabilities. Those three tools are not part of `scripts/verify`, which would then need them on every machine.
+- CI runs `scripts/verify` on every pull request and on every push to `main`. The same job scans the git history for secrets, the workflow files for unsafe patterns and the lock file for known vulnerabilities. Those three tools are not part of `scripts/verify`, which would then need them on every machine. Their first run on 2026-12-14 reported two secrets, both invented passwords in tests, and `.betterleaksignore` now names them. The workflow file and the nine packages of the lock file had no finding. The dependency audit blocks from the first day, without the playbook's trial week, because it has only that one lock file to read.
 
 ## What only the owner can do
 

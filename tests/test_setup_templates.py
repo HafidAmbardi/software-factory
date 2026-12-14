@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import runpy
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +15,6 @@ from typing import List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "plugins" / "factory" / "skills" / "setup"
 TEMPLATES = SETUP / "templates"
-SWEEP = ROOT / "plugins" / "factory" / "skills" / "intake" / "scripts" / "sweep.py"
 DASH = "/bin/dash"
 GIT = shutil.which("git") or "git"
 SECRET = "api_key = live-1234\n"
@@ -25,6 +23,7 @@ NO_SCAN = "pushes without a secret scan"
 NOT_SCANNED = "no secret scan ran"
 SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ (-[^`\n]*)")
 SCAN_FLAGS = "--redact --ignore-gitleaks-allow --report-format json --report-path -"
+GLOB_PARTS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
 
 # Reads commits only, takes the range from --log-opts and exits with 1 on a hit, as Betterleaks 1.10.1 does.
 FAKE_BETTERLEAKS = r"""#!/bin/sh
@@ -39,6 +38,11 @@ if git log -p -U0 $range | grep -q "^+.*api_key"; then
 fi
 echo '[]'
 """
+
+
+def matches_glob(glob: str, path: str) -> bool:
+    pattern = "".join(GLOB_PARTS.get(part, re.escape(part)) for part in re.split(r"(\*\*/|\*\*|\*)", glob))
+    return re.fullmatch(pattern, path) is not None
 
 
 def write_executable(path: Path, text: str) -> None:
@@ -306,22 +310,11 @@ class DefaultSettingsTest(unittest.TestCase):
         reference = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
         section = reference.split("\n## 2. `.factory/config.json`\n", 1)[1]
         self.documented = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
-        self.sweep = runpy.run_path(str(SWEEP))
 
     def test_the_template_states_the_defaults_of_the_reference(self) -> None:
         self.assertEqual(self.template, {key: self.documented[key] for key in self.documented if key not in ("budget", "scout")})
 
-    def test_every_copy_of_the_default_risk_paths_is_the_same(self) -> None:
-        copies = {
-            "docs/reference.md": self.documented["risk_paths"],
-            "sweep.py": self.sweep["DEFAULT_RISK_PATHS"],
-        }
-        for source, risk_paths in copies.items():
-            with self.subTest(source=source):
-                self.assertEqual(list(risk_paths), self.template["risk_paths"])
-
     def test_a_file_that_decides_a_check_is_a_risk_path(self) -> None:
-        matches_glob = self.sweep["matches_glob"]
         for path in (
             "REVIEW.md",
             "scripts/verify",

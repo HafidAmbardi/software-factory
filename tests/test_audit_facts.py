@@ -588,6 +588,7 @@ class PromptBudgetTest(unittest.TestCase):
             "wrong type: scout.enabled should be a boolean",
             "unknown key: scout.extra",
             "wrong type: sweep.max_items should be a integer",
+            "unknown key: sweep.trusted_logins",
             "unknown key: sweep.host",
             "unknown key: sweep.extra",
         ]))
@@ -598,11 +599,11 @@ class PromptBudgetTest(unittest.TestCase):
         config = {
             "budget": {"description_characters": 1.5, "listed_skills": True},
             "scout": {"max_looked_at": "1", "max_proposals": None, "min_age_days": [], "recheck_days": "x"},
-            "sweep": {"writes": 1, "stale_days": "x", "trusted_logins": "me"},
+            "sweep": {"writes": 1, "stale_days": "x"},
         }
         build_budget_fixture(self.root, config)
         errors = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["config"]["errors"]
-        self.assertEqual(len(errors), 9)
+        self.assertEqual(len(errors), 8)
         self.assertTrue(all(e.startswith("wrong type: ") for e in errors))
 
 

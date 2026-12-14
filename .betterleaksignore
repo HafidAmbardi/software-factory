@@ -1,0 +1,3 @@
+# Invented passwords in test addresses. Each line is file:rule:line, as of the commit that added it.
+tests/test_setup_scripts.py:generic-credential-uri:216
+tests/test_sweep.py:generic-credential-uri:491

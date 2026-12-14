@@ -31,7 +31,7 @@ tokens: docs/design/design.tokens.json
 
 | id | Decision | Type | By | Cites | Rejected |
 |---|---|---|---|---|---|
-| DECISION-7 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
+| DECISION-7 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
 
 ## Specification
 

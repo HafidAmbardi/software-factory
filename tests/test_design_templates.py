@@ -94,6 +94,10 @@ class TheExamplePassesTheCheck(unittest.TestCase):
         self.assertEqual(summary["size"], "medium")
         self.assertEqual(summary["direction"], "new")
         self.assertEqual(summary["items"]["CHECK"], 10)
+        self.assertEqual(
+            summary["accepted_issues"],
+            [{"id": "ISSUE-2", "severity": 1}, {"id": "ISSUE-5", "severity": 3}, {"id": "ISSUE-6", "severity": 3}],
+        )
 
 
 @unittest.skipUnless(CHECKER.is_file(), NEEDS_CHECKER)
@@ -147,6 +151,10 @@ class ABrokenCopyFails(unittest.TestCase):
     def test_with_a_direction_the_owner_did_not_choose(self) -> None:
         self.edit("6-surface.md", "| direction | owner |", "| direction | agent |")
         self.assert_fails(6, "DECISION-7")
+
+    def test_with_a_fallen_direction_the_owner_did_not_cite(self) -> None:
+        self.edit("6-surface.md", "| REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 |", "| REQ-1, ISSUE-3, ISSUE-4, ISSUE-5 |")
+        self.assert_fails(6, "ISSUE-6 is accepted with severity 3")
 
     def test_with_a_requirement_that_rests_on_a_model_alone(self) -> None:
         self.edit("3-define.md", "| FACT-7, ASSUME-3 |", "| FACT-7 |")

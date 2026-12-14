@@ -19,8 +19,8 @@ With --json it prints one object: {"stage", "size", "problems": [{"file",
 "line", "message"}], "summary"}. The summary holds stage, size, items (the
 number of items of each kind), decisions (the number of DECISION items of each
 type), direction (new, inherited or null), open_assumptions,
-unvalidated_requirements (requirements that cite assumptions only) and
-open_issues (id and severity). Every value taken from the record or the token
+unvalidated_requirements (requirements that cite assumptions only),
+open_issues and accepted_issues (id and severity of each). Every value taken from the record or the token
 file is printed with its control and other non-printable characters escaped,
 so it cannot add lines to the text output.
 
@@ -142,7 +142,8 @@ Problems reported:
   that holds "not designed" in any case, or the word TODO or TBD, puts the
   state off instead of saying why it cannot occur: the row is a problem and
   settles nothing;
-- an open ISSUE of severity 3 or 4 in a file at or below the stage;
+- an ISSUE of severity 3 or 4 in a file at or below the stage that is open,
+  or that is accepted while no DECISION whose By is owner cites it;
 - from stage 6 a missing or invalid direction, direction new without a
   DECISION of type direction in 6-surface.md, and, for either direction, a
   docs/design/DESIGN.md under the repository root that is missing or holds no
@@ -1195,18 +1196,32 @@ def check_results(items: List[Item], stage: int, problems: List[Problem]) -> Non
             ))
 
 
-def is_open_issue(item: Item) -> bool:
-    return item.prefix == "ISSUE" and choice(item, "status", ISSUE_STATUSES) == "open"
+def has_issue_status(item: Item, status: str) -> bool:
+    return item.prefix == "ISSUE" and choice(item, "status", ISSUE_STATUSES) == status
 
 
-def check_open_issues(by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+def check_blocking_issues(by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+    owned = {
+        cited_id
+        for item in by_id.values()
+        if item.prefix == "DECISION" and choice(item, "by", DECIDERS) == "owner"
+        for cited_id in item.cites
+    }
     for item in by_id.values():
         severity = severity_of(item)
-        if is_open_issue(item) and item.stage <= stage and severity in BLOCKING_SEVERITIES:
+        if item.stage > stage or severity not in BLOCKING_SEVERITIES:
+            continue
+        if has_issue_status(item, "open"):
             problems.append(Problem(
                 file_of(item), item.line,
-                "%s is open with severity %d; an issue of severity 3 or 4 must be fixed or accepted "
-                "before stage %d passes" % (item.id, severity, stage),
+                "%s is open with severity %d; an issue of severity 3 or 4 must be fixed, or accepted by the owner "
+                "in a DECISION that cites it, before stage %d passes" % (item.id, severity, stage),
+            ))
+        elif has_issue_status(item, "accepted") and item.id not in owned:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s is accepted with severity %d; fix it, or ask the owner and record their answer as a DECISION "
+                "that cites %s" % (item.id, severity, item.id),
             ))
 
 
@@ -1741,6 +1756,10 @@ def ordered(problems: List[Problem]) -> List[Problem]:
     return sorted(problems, key=lambda problem: (rank.get(problem.file, len(rank) + 1), problem.file, problem.line))
 
 
+def issues_with(items: List[Item], status: str) -> List[Dict[str, Any]]:
+    return [{"id": item.id, "severity": severity_of(item)} for item in items if has_issue_status(item, status)]
+
+
 def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item]) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
@@ -1756,7 +1775,8 @@ def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: 
         "unvalidated_requirements": [
             item.id for item in items if item.prefix == "REQ" and are_all(item.cites, by_id, is_assumption)
         ],
-        "open_issues": [{"id": item.id, "severity": severity_of(item)} for item in items if is_open_issue(item)],
+        "open_issues": issues_with(items, "open"),
+        "accepted_issues": issues_with(items, "accepted"),
     }
 
 
@@ -1814,7 +1834,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_decisions(items, stage, size, list(sources), problems)
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
     check_state_steps(items, by_id, stage, problems)
-    check_open_issues(by_id, stage, problems)
+    check_blocking_issues(by_id, stage, problems)
     check_results(items, stage, problems)
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
@@ -1850,10 +1870,11 @@ def text_report(result: Dict[str, Any]) -> List[str]:
     lines.append("visual direction: %s" % (summary["direction"] or "none"))
     lines.append("open assumptions: %s" % listed(summary["open_assumptions"]))
     lines.append("unvalidated requirements: %s" % listed(summary["unvalidated_requirements"]))
-    lines.append("open issues: %s" % listed([
-        "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
-        for issue in summary["open_issues"]
-    ]))
+    for status in ("open", "accepted"):
+        lines.append("%s issues: %s" % (status, listed([
+            "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
+            for issue in summary["%s_issues" % status]
+        ])))
     return [printable(line) for line in lines]
 
 

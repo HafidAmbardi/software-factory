@@ -174,6 +174,7 @@ SUMMARY_KEYS = {
     "open_assumptions",
     "unvalidated_requirements",
     "open_issues",
+    "accepted_issues",
 }
 
 REQ_1 = "| REQ-1 | A person can pay without an account | must | BRIEF-1, FACT-1 |"
@@ -374,6 +375,7 @@ class ValidRecordTest(RecordTestCase):
                 "open_assumptions": ["ASSUME-1"],
                 "unvalidated_requirements": [],
                 "open_issues": [{"id": "ISSUE-1", "severity": 2}],
+                "accepted_issues": [],
             },
         )
 
@@ -1508,11 +1510,59 @@ class IssueGateTest(RecordTestCase):
         self.assert_passes("--stage", "6")
 
     def test_issues_that_do_not_block(self) -> None:
-        for severity, status in (("0", "open"), ("2", "open"), ("3", "fixed"), ("4", "accepted"), ("4", "Fixed")):
+        for severity, status in (("0", "open"), ("2", "open"), ("3", "fixed"), ("2", "accepted"), ("4", "Fixed")):
             with self.subTest(severity=severity, status=status):
                 self.reset()
                 self.issue(severity, status)
                 self.assert_passes()
+
+
+class AcceptedIssueTest(RecordTestCase):
+    def accept(self, severity: str) -> None:
+        self.edit("5-skeleton.md", ISSUE_1, ISSUE_1.replace("| 2 | open |", "| %s | accepted |" % severity))
+
+    def decide(self, by: str, name: str = "5-skeleton.md") -> None:
+        self.files[name] += table(
+            DECISION_HEADER, "| DECISION-2 | Keep the error text | evidence | %s | ISSUE-1, REQ-1 | Move it |" % by
+        )
+
+    def test_accepted_issue_of_severity_3_or_4_needs_the_owner(self) -> None:
+        for severity in ("3", "4"):
+            with self.subTest(severity=severity):
+                self.reset()
+                self.accept(severity)
+                message = (
+                    "ISSUE-1 is accepted with severity %s; fix it, or ask the owner and record their answer as a "
+                    "DECISION that cites ISSUE-1" % severity
+                )
+                expected = [("5-skeleton.md", self.line("5-skeleton.md", "| ISSUE-1 |"), message)]
+                data = self.assert_problems(expected)
+                self.assertEqual(data["summary"]["accepted_issues"], [{"id": "ISSUE-1", "severity": int(severity)}])
+                self.assert_problems(expected, "--stage", "5")
+                self.assert_passes("--stage", "4")
+
+    def test_a_decision_by_the_agent_does_not_accept_it(self) -> None:
+        self.accept("3")
+        self.decide("agent")
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| ISSUE-1 |"), "ISSUE-1 is accepted with severity 3")])
+
+    def test_a_decision_by_the_owner_accepts_it(self) -> None:
+        for name in ("5-skeleton.md", "3-define.md", "6-surface.md"):
+            with self.subTest(file=name):
+                self.reset()
+                self.accept("4")
+                self.decide("owner", name)
+                data = self.assert_passes()
+                self.assertEqual(data["summary"]["accepted_issues"], [{"id": "ISSUE-1", "severity": 4}])
+
+    def test_accepted_issue_in_the_qa_file(self) -> None:
+        self.files["7-qa.md"] = QA.replace("| 1 | fixed |", "| 3 | accepted |")
+        self.assert_problems([("7-qa.md", self.line("7-qa.md", "| ISSUE-2 |"), "ISSUE-2 is accepted with severity 3")])
+        self.assert_passes("--stage", "6")
+        self.files["6-surface.md"] += table(
+            DECISION_HEADER, "| DECISION-2 | Leave the total clipped | evidence | owner | ISSUE-2, SPEC-2 | A wider panel |"
+        )
+        self.assert_passes()
 
 
 class QaCheckTest(RecordTestCase):
@@ -2108,6 +2158,7 @@ class OutputTest(RecordTestCase):
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: none",
                 "open issues: ISSUE-1 (severity 2)",
+                "accepted issues: none",
             ],
         )
 
@@ -2144,6 +2195,7 @@ class OutputTest(RecordTestCase):
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: REQ-3",
                 "open issues: ISSUE-1 (severity 2)",
+                "accepted issues: none",
             ],
         )
 
@@ -2595,7 +2647,7 @@ class TextOutputSafetyTest(RecordTestCase):
         self.assertNotIn("\x1b", output)
         self.assertFalse([line for line in output.splitlines() if line.startswith("6-surface.md:1:")])
         self.assertIn("\\n6-surface.md:1: forged line\\x1b[2J", output)
-        self.assertEqual(len(output.splitlines()), len(data["problems"]) + 7)
+        self.assertEqual(len(output.splitlines()), len(data["problems"]) + 8)
         self.assertIn("\n", json.dumps(data["problems"]).replace("\\n", "\n"))
 
 

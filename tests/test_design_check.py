@@ -100,7 +100,7 @@ size: large
 | STATE-2 | Address form, field error | Address form | error | STEP-1 |
 | STATE-3 | Review, loaded | Review | default | STEP-2 |
 
-| Id | Finding | Severity | Status | Cites |
+| Id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-1 | The error text sits far from its field | 2 | open | STATE-2 |
 
@@ -136,7 +136,7 @@ QA = """# QA
 | CHECK-1 | Address form at 320 px | pass | `shots/address-form.png` | SPEC-1 |
 | CHECK-2 | Review panel by keyboard | pass | `shots/keyboard.txt` shows the focus order | SPEC-2 |
 
-| Id | Finding | Severity | Status | Cites |
+| Id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-2 | The total is clipped at 320 px | 1 | fixed | SPEC-2 |
 """
@@ -611,7 +611,7 @@ class ItemTableTest(RecordTestCase):
 
     def test_columns_that_another_kind_uses_are_free_text(self) -> None:
         self.files["7-qa.md"] = QA + table(
-            "| Id | Finding | Severity | Status | Type | By | Screen | Kind | Result | Evidence | Cites |",
+            "| Id | Issue | Severity | Status | Type | By | Screen | Kind | Result | Evidence | Cites |",
             "| ISSUE-3 | Label is cut | 1 | fixed | direction | agent | Basket | visual | fail | shots/cut.png | SPEC-2 |",
         )
         data = self.assert_passes()
@@ -804,7 +804,7 @@ class CitationTest(RecordTestCase):
             "| DECISION-2 | Steps on one page | constraint | agent | STEP-1, DECISION-1 | Two pages |",
         )
         self.files["6-surface.md"] += table(
-            "| Id | Finding | Severity | Status | Cites |", "| ISSUE-2 | Thin focus ring | 1 | open | SPEC-1 |"
+            "| Id | Issue | Severity | Status | Cites |", "| ISSUE-2 | Thin focus ring | 1 | open | SPEC-1 |"
         )
         data = self.assert_passes()
         self.assertEqual((data["summary"]["items"]["DECISION"], data["summary"]["items"]["ISSUE"]), (2, 2))
@@ -1420,7 +1420,7 @@ class ScreenStateTest(RecordTestCase):
         )
 
 
-class FindingGateTest(RecordTestCase):
+class IssueGateTest(RecordTestCase):
     def issue(self, severity: str, status: str) -> None:
         self.edit("5-skeleton.md", ISSUE_1, ISSUE_1.replace("| 2 | open |", "| %s | %s |" % (severity, status)))
 

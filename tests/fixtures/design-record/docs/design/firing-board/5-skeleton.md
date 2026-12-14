@@ -31,7 +31,7 @@
 
 ## Inspection
 
-| id | Finding | Severity | Status | Cites |
+| id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-1 | Giving back took effect at once with no way to reverse it. One slip of a wet hand frees room that another member can take. Added the undo line. | 3 | fixed | STATE-10 |
 | ISSUE-2 | The empty board sends the member to the desk, which is the trip this work removes. Accepted: with no firing scheduled only the manager can act. | 1 | accepted | STATE-5 |

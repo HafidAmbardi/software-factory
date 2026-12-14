@@ -20,7 +20,7 @@ tokens: docs/design/design.tokens.json
 
 ## Critique
 
-| id | Finding | Severity | Status | Cites |
+| id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-3 | `dir-a.txt`, the stacks: free halves and the member's own halves are both cobalt, so one colour means "tap here" and "yours". Revised: own halves are ink and say "Yours". | 3 | fixed | STATE-2 |
 | ISSUE-4 | `dir-a.txt`, the top: a bar with a logo, the product's name and a menu takes a fifth of the screen and would sit on any product. Revised: removed, since the tablet goes nowhere else. | 2 | fixed | STATE-1 |

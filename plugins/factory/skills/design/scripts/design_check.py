@@ -976,13 +976,13 @@ def is_open_issue(item: Item) -> bool:
     return item.prefix == "ISSUE" and choice(item, "status", ISSUE_STATUSES) == "open"
 
 
-def check_findings(by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+def check_open_issues(by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
     for item in by_id.values():
         severity = severity_of(item)
         if is_open_issue(item) and item.stage <= stage and severity in BLOCKING_SEVERITIES:
             problems.append(Problem(
                 file_of(item), item.line,
-                "%s is open with severity %d; a finding of severity 3 or 4 must be fixed or accepted "
+                "%s is open with severity %d; an issue of severity 3 or 4 must be fixed or accepted "
                 "before stage %d passes" % (item.id, severity, stage),
             ))
 
@@ -1552,7 +1552,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_coverage(items, by_id, stage, list(sources), problems)
     check_decisions(items, stage, size, problems)
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
-    check_findings(by_id, stage, problems)
+    check_open_issues(by_id, stage, problems)
     check_results(items, stage, problems)
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:

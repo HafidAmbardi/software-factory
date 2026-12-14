@@ -26,8 +26,8 @@
 
 ## Inspection
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted finding gives its reason in the Finding cell. -->
+<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. -->
 
-| id | Finding | Severity | Status | Cites |
+| id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-1 | | | | |

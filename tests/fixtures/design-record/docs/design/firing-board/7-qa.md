@@ -17,7 +17,7 @@
 
 ## Critique of the built screens
 
-| id | Finding | Severity | Status | Cites |
+| id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-7 | `board-default-375.txt`, the stack: the halves are 58 px high, under `size.half`. Fixed in the build: the stack takes the full width. New screenshot `board-default-375-r1.txt`. | 3 | fixed | CHECK-2, SPEC-1 |
 | ISSUE-8 | `board-default-1280.txt`, the counts: the digits change width from "5" to "11", so the headings shift. Fixed: tabular numbers. New screenshot `board-default-1280-r1.txt`. | 1 | fixed | CHECK-5, SPEC-3 |

@@ -935,6 +935,8 @@ class TrustTest(unittest.TestCase):
 
 
 class IssueRowsTest(unittest.TestCase):
+    ready = "labelled ready by a person with write access"
+
     def test_newest_of_two_state_labels_stands_when_a_trusted_account_set_it(self) -> None:
         world = GitHubWorld(self)
         world.settings(writes="labels")
@@ -1085,18 +1087,49 @@ class IssueRowsTest(unittest.TestCase):
         for number in (20, 21):
             world.issue(number, labels=["wontfix"])
         world.pull(22, labels=["wontfix"])
-        ready = "labelled ready by a person with write access"
         self.assertEqual(decided(world.plan())[:8], [
             (1, "none", "blocked by 2 open issues"),
-            (2, "queue", ready),
+            (2, "queue", self.ready),
             (3, "none", "blocked by 2 open issues"),
             (4, "none", "blocked by 1 open issue"),
             (5, "none", "blocked by 2 open issues"),
-            (6, "queue", ready),
-            (7, "queue", ready),
-            (8, "queue", ready),
+            (6, "queue", self.ready),
+            (7, "queue", self.ready),
+            (8, "queue", self.ready),
         ])
         self.assertNotIn("QUERY 1", world.requested())
+
+    def test_forms_in_which_a_text_names_what_blocks_it(self) -> None:
+        forms = {
+            "## Blocked by\n\n#20": 1,
+            "## Blocked by\n#20, #21": 2,
+            "### Blocked by\n\n1. #20\n2. #21\n\n### Notes\n\nLike #22.": 2,
+            "## Blocked by\r\n\r\n+ #20\r\n\r\n+ #21\r\n\r\nLike #22.": 2,
+            "## Blocked by\n\n#20\n\n#21\n\nLike #22.": 2,
+            "## Blocked by (hard)\n\n1) https://github.com/octo/widgets/pull/22": 1,
+            "## Blocked by\n\nThe storage layer in #20\nand the parser in #21.\n\nIt helps #22.": 2,
+            "**Blocked by:**\n#20\n\nLike #21.": 1,
+            "Blocked by these two:\n\n- [ ] #20\n- [ ] #21\n\n---\n\n- Like #22.": 2,
+            "Blocked by: #20\nPart of #21\n\n- [ ] Looks like #22.": 1,
+            "Blocked by #20.\n\n- [ ] Looks like #22.": 1,
+            "Blocked by the review of the design.\n\n- [ ] Looks like #22.": 0,
+            "## Blocked by\n\nNone. It can start before #20.": 0,
+            "## Blocked by\n\n_None_, as #20 is only related.": 0,
+            "## Blocked by\n\n- No ticket. #20 is only related.\n- #21 is too.": 0,
+            "Blocked by: nothing (not even #20).": 0,
+            "## Blocked by\n\nNode 22, see #20.": 1,
+            "## Blocked by\n\n## Notes\n\n#20": 0,
+            "> Blocked by: #20\n\nNo longer.": 0,
+        }
+        world = GitHubWorld(self)
+        for number, body in enumerate(forms, start=100):
+            world.ready_issue(number, body=body)
+        for number in (20, 21, 22):
+            world.issue(number, labels=["wontfix"])
+        for item, (body, blockers) in zip(world.plan()["items"][3:], forms.items()):
+            with self.subTest(body=body):
+                said = "blocked by %d open issue%s" % (blockers, "" if blockers == 1 else "s")
+                self.assertEqual((item["action"], item["reason"]), ("none", said) if blockers else ("queue", self.ready))
 
     def test_ready_issue_that_an_open_pull_request_closes_is_not_queued_again(self) -> None:
         world = GitHubWorld(self)
@@ -1126,10 +1159,9 @@ class IssueRowsTest(unittest.TestCase):
             world.pull(number, labels=["wontfix"], body=body, **author)
         world.pull(46, labels=["ready-for-human"], body="Closes #11", age=3)
         world.pull(47, labels=["wontfix"], body="Closes #11", age=4)
-        ready = "labelled ready by a person with write access"
         waits = {1: 30, 2: 31, 3: 32, 5: 40, 6: 41, 7: 41, 11: 46}
         self.assertEqual(decided(world.plan())[:12], [
-            (number, "none", "pull request #%d closes it" % waits[number]) if number in waits else (number, "queue", ready)
+            (number, "none", "pull request #%d closes it" % waits[number]) if number in waits else (number, "queue", self.ready)
             for number in range(1, 13)
         ])
 

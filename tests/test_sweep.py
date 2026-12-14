@@ -189,12 +189,6 @@ def marker(looks: int, last_comment: Optional[int] = None) -> str:
     return '<!-- factory-sweep v1 {"looks":%d,"last_comment":%s} -->' % (looks, json.dumps(last_comment))
 
 
-def documented_settings() -> Dict[str, Any]:
-    reference = (REPO_ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
-    section = reference.split("## 2. `.factory/config.json`", 1)[1]
-    return json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
-
-
 def item_of(plan: Dict[str, Any], number: int) -> Dict[str, Any]:
     return next(item for item in plan["items"] if item["number"] == number)
 
@@ -258,11 +252,8 @@ class World:
         pages = [rows[start:start + per_page] for start in range(0, len(rows), per_page)] or [[]]
         self.route("GET", path, status=status, pages=pages)
 
-    def settings(self, risk_paths: Optional[List[str]] = None, **sweep_settings: Any) -> None:
-        config: Dict[str, Any] = {"version": 1, "sweep": sweep_settings}
-        if risk_paths is not None:
-            config["risk_paths"] = risk_paths
-        self.config_text(json.dumps(config))
+    def settings(self, **sweep_settings: Any) -> None:
+        self.config_text(json.dumps({"version": 1, "sweep": sweep_settings}))
 
     def config_text(self, text: str) -> None:
         self.route("GET", self.config_path, raw=text)
@@ -418,7 +409,6 @@ class GitHubWorld(World):
                    reviews=page(), verdicts={"nodes": []})
         self.stacked_on(number)
         self.pushed(number, age=2)
-        self.files(number)
         self.checks(number, "pending")
         return number
 
@@ -430,9 +420,6 @@ class GitHubWorld(World):
         self.facts(number, comments=page(*({**history, **entry} for entry in comments), more=more))
         for entry in comments:
             self.route("PATCH", "%s/issues/comments/%d" % (self.base, entry["databaseId"]), {"id": entry["databaseId"]})
-
-    def files(self, number: int, *paths: str) -> None:
-        self.listing("%s/pulls/%d/files" % (self.base, number), [{"filename": path} for path in paths])
 
     def checks(self, number: int, *buckets: str, status: int = 200) -> None:
         if buckets:
@@ -531,17 +518,15 @@ class GitLabWorld(World):
     def merge_request(self, iid: int, author_id: int = 1, username: str = "owner", labels: Sequence[str] = (),
                       title: str = "A title", description: str = "A body", age: float = 1.0,
                       idle: Optional[float] = None, bot: Optional[bool] = False, source_project: Optional[int] = 7,
-                      pipeline: Optional[str] = "success", conflicts: bool = False, paths: Sequence[str] = ()) -> None:
+                      pipeline: Optional[str] = "success", conflicts: bool = False) -> None:
         entry = self.entry(iid, author_id, username, labels, title, description, age, idle, bot)
         entry.update({"source_project_id": source_project, "target_project_id": 7, "draft": False})
         self.merge_requests.append(entry)
-        path = "%s/merge_requests/%d" % (self.project, iid)
-        self.route("GET", path, {
+        self.route("GET", "%s/merge_requests/%d" % (self.project, iid), {
             "iid": iid,
             "has_conflicts": conflicts,
             "head_pipeline": {"status": pipeline} if pipeline else None,
         })
-        self.listing(path + "/diffs?per_page=100", [{"old_path": name, "new_path": name} for name in paths])
 
     def publish(self, command: str) -> None:
         self.listing(self.issues_path, sorted(self.issues, key=lambda entry: entry["created_at"]))
@@ -640,50 +625,6 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual({(call["program"], call["hostname"]) for call in github.calls()}, {("gh", "ghe.example.com")})
 
 
-class GlobTest(unittest.TestCase):
-    def assert_matches(self, cases: List[Tuple[str, str, bool]]) -> None:
-        for pattern, path, expected in cases:
-            with self.subTest(pattern=pattern, path=path):
-                self.assertEqual(sweep.matches_glob(pattern, path), expected)
-
-    def test_double_star_spans_any_number_of_segments(self) -> None:
-        self.assert_matches([
-            (".github/**", ".github/workflows/verify.yml", True),
-            (".github/**", ".github", True),
-            (".github/**", "docs/.github/verify.yml", False),
-            ("**/migrations/**", "migrations/0001.sql", True),
-            ("**/migrations/**", "app/db/migrations/2026/0001.sql", True),
-            ("**/migrations/**", "app/migrations.py", False),
-            ("plugins/**/hooks/**", "plugins/factory/hooks/guard_bash.py", True),
-            ("plugins/**/hooks/**", "plugins/hooks/guard_bash.py", True),
-            ("plugins/**/hooks/**", "plugins/factory/skills/intake/SKILL.md", False),
-            ("**", "any/path/at/all.txt", True),
-        ])
-
-    def test_single_star_stays_inside_one_segment(self) -> None:
-        self.assert_matches([
-            ("*.md", "README.md", True),
-            ("*.md", "docs/README.md", False),
-            ("docs/*.md", "docs/guide.md", True),
-            ("docs/*.md", "docs/deep/guide.md", False),
-            ("src/*/auth.py", "src/api/auth.py", True),
-            ("src/*/auth.py", "src/api/v2/auth.py", False),
-            ("infra/*", "infra/main.tf", True),
-            ("infra/*", "infra/modules/vpc.tf", False),
-        ])
-
-    def test_every_other_character_is_literal(self) -> None:
-        self.assert_matches([
-            ("AGENTS.md", "AGENTS.md", True),
-            ("AGENTS.md", "AGENTSxmd", False),
-            ("AGENTS.md", "docs/AGENTS.md", False),
-            ("a?c", "abc", False),
-            ("a?c", "a?c", True),
-            ("[ab].py", "a.py", False),
-            ("(x)+.py", "(x)+.py", True),
-        ])
-
-
 class PaginationTest(unittest.TestCase):
     def test_documents_written_back_to_back_are_all_read(self) -> None:
         self.assertEqual(
@@ -701,7 +642,6 @@ class PaginationTest(unittest.TestCase):
             return [name for key, entry in value.items() for name in [key, *names(entry)]] if isinstance(value, dict) else []
 
         world = GitHubWorld(self)
-        world.settings(risk_paths=[])
         world.issue(1, labels=["ready-for-agent"])
         world.pull(2)
         for number in (1, 2):
@@ -761,14 +701,11 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual((plan["writes"], plan["limits"]["max_items"]), ("labels", 3))
                 self.assertEqual([call["header"] for call in world.calls() if call["path"] == world.config_path], [accept])
 
-    def test_a_branch_cannot_trust_its_own_author_or_hide_a_risk_path(self) -> None:
+    def test_a_branch_cannot_trust_its_own_author(self) -> None:
         world = GitHubWorld(self)
-        world.checkout_settings(sweep={"trusted_logins": ["mallory"]}, risk_paths=[])
+        world.checkout_settings(sweep={"trusted_logins": ["mallory"]})
         world.issue(1, author="mallory", association="NONE", title="zq-title")
-        world.files(world.pull(2), "AGENTS.md")
-        plan = world.plan()
-        self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
-        self.assertEqual(item_of(plan, 2)["action"], "set-label:risk:high")
+        self.assertEqual(world.item(1)["author_class"], "untrusted")
 
     def test_defaults_hold_without_a_file_on_the_default_branch(self) -> None:
         for world in (GitHubWorld(self), GitLabWorld(self)):
@@ -795,15 +732,14 @@ class SettingsTest(unittest.TestCase):
 
     def test_wrong_types_take_the_default_with_a_note_each(self) -> None:
         world = GitHubWorld(self)
-        wrong = {"writes": 5, "max_items": "many", "stale_days": True, "trusted_logins": "erin"}
-        world.config_text(json.dumps({"sweep": wrong, "risk_paths": "CLAUDE.md"}))
+        world.settings(writes=5, max_items="many", stale_days=True, trusted_logins="erin")
         world.issue(1, author="erin", association="NONE")
         plan = world.plan()
         self.assertEqual(plan["writes"], "none")
         self.assertEqual(plan["limits"], {"max_items": 10, "stale_days": 14})
         self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
-        self.assertEqual(len(plan["notes"]), 5)
-        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days", "sweep.trusted_logins", "risk_paths"):
+        self.assertEqual(len(plan["notes"]), 4)
+        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days", "sweep.trusted_logins"):
             with self.subTest(name=name):
                 self.assertEqual(len([note for note in plan["notes"] if name in note]), 1)
 
@@ -831,24 +767,6 @@ class SettingsTest(unittest.TestCase):
                 world.config_status(status)
                 plan = world.plan()
                 self.assertEqual((plan["writes"], plan["notes"]), ("none", [self.unreadable]))
-
-    def test_risk_paths_take_the_documented_default(self) -> None:
-        globs = documented_settings()["risk_paths"]
-        for name, text in (
-            ("no file", None),
-            ("no key", json.dumps({"version": 1})),
-            ("wrong type", json.dumps({"risk_paths": "docs/**"})),
-            ("not JSON", "{not json"),
-        ):
-            with self.subTest(config=name):
-                world = GitHubWorld(self)
-                if text is not None:
-                    world.config_text(text)
-                for number, glob in enumerate(globs, start=1):
-                    world.files(world.pull(number), glob.replace("**", "some/folder"))
-                world.files(world.pull(len(globs) + 1), "docs/guide.md")
-                self.assertEqual([item["action"] for item in world.plan()["items"]],
-                                 ["set-label:risk:high"] * len(globs) + ["none"])
 
 
 class TrustTest(unittest.TestCase):
@@ -1363,7 +1281,7 @@ class IssueRowsTest(unittest.TestCase):
 
     def test_new_issue_from_a_trusted_author_is_judged(self) -> None:
         world = GitHubWorld(self)
-        world.issue(5, labels=["bug", "agent", "risk:high"])
+        world.issue(5, labels=["bug", "agent"])
         item = world.item(5)
         self.assertEqual((item["row"], item["action"]), ("issue-new-trusted", "judge-readiness"))
         self.assertNotIn("deferred", item)
@@ -1401,7 +1319,6 @@ class PullRowsTest(unittest.TestCase):
 
     def test_pull_request_from_a_fork_goes_to_triage(self) -> None:
         world = GitHubWorld(self)
-        world.settings(risk_paths=["**"])
         world.permission("alice", "write")
         world.pull(7, author="alice", association="COLLABORATOR", head="alice/widgets")
         world.pull(8, author="alice", association="COLLABORATOR", head=None)
@@ -1411,7 +1328,7 @@ class PullRowsTest(unittest.TestCase):
                 self.assertEqual((item["kind"], item["row"], item["action"]),
                                  ("pull_request", "pr-foreign", "set-label:needs-triage"))
         self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], ["QUERY 7", "QUERY 8", "QUERY 9"])
-        self.assertEqual([call for call in world.requested() if call.startswith("CHECKS") or "/files" in call], [])
+        self.assertEqual([call for call in world.requested() if call.startswith("CHECKS")], [])
 
     def test_untrusted_author_goes_to_triage_without_reading_the_pull_request(self) -> None:
         world = GitHubWorld(self)
@@ -1450,12 +1367,10 @@ class PullRowsTest(unittest.TestCase):
         objection = verdict("bob", "CHANGES_REQUESTED", "COLLABORATOR")
         for name, author in self.authors.items():
             world = GitHubWorld(self)
-            world.settings(risk_paths=["CLAUDE.md"])
             world.permission("alice", "write")
             world.permission("bob", "write")
-            for number in range(1, 7):
+            for number in range(1, 6):
                 world.green_pull(number, merge_state="DIRTY" if number == 1 else "CLEAN", **author)
-                world.files(number, "README.md", "CLAUDE.md" if number < 6 else "LICENSE")
                 if number <= 2:
                     world.checks(number, "fail", "pass")
                 if number <= 3:
@@ -1470,8 +1385,7 @@ class PullRowsTest(unittest.TestCase):
                     (2, "report", "1 check failed"),
                     (3, "report", "1 comment since the last push"),
                     (4, "report", "changes requested by 1 reviewer"),
-                    (5, "set-label:risk:high", "changes a risk path; " + self.ready),
-                    (6, "report", self.ready),
+                    (5, "report", self.ready),
                 ])
                 self.assertNotIn("CHECKS 1", world.requested())
 
@@ -1663,33 +1577,6 @@ class PullRowsTest(unittest.TestCase):
             (4, "report", "no checks ran; %s; #1 merges first" % waits),
         ])
 
-    def test_risk_path_without_the_label_gets_it(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=[".github/**", "CLAUDE.md", "infra/**"])
-        world.files(world.pull(1), "README.md", ".github/workflows/ci.yml")
-        world.files(world.pull(2, labels=["risk:high"]), "CLAUDE.md")
-        world.files(world.pull(3, age=40, idle=20), "CLAUDE.md")
-        world.pull(4)
-        world.listing("repos/octo/widgets/pulls/4/files", [{"filename": "docs/notes.md", "previous_filename": "CLAUDE.md"}])
-        world.pull(5)
-        world.route("GET", "repos/octo/widgets/pulls/5/files", pages=[[{"filename": "README.md"}], [{"filename": "infra/main.tf"}]])
-        risky = "changes a risk path"
-        self.assertEqual(decided(world.plan()), [
-            (1, "set-label:risk:high", risky),
-            (2, "none", None),
-            (3, "set-label:risk:high", risky + "; no update for more than 14 days"),
-            (4, "set-label:risk:high", risky),
-            (5, "set-label:risk:high", risky),
-        ])
-        self.assertNotIn("GET repos/octo/widgets/pulls/2/files", world.requested())
-
-    def test_files_are_not_read_when_the_list_of_risk_paths_is_empty(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(risk_paths=[])
-        world.green_pull(9)
-        self.assertEqual(world.item(9)["reason"], self.ready)
-        self.assertNotIn("GET repos/octo/widgets/pulls/9/files", world.requested())
-
     def test_pull_request_that_waits_for_the_merge_accepts_no_write(self) -> None:
         world = GitHubWorld(self)
         world.settings(writes="judged")
@@ -1788,19 +1675,6 @@ class SecurityTest(unittest.TestCase):
         self.assertNotIn("queue", plan["counts"]["by_action"])
         sections = report_sections(world.report())
         self.assertEqual((numbers(sections["Needs you"]), sections["Ready for the queue"]), ([2], []))
-
-    def test_fork_pull_request_that_touches_a_risk_path_only_goes_to_triage(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels", risk_paths=["CLAUDE.md"])
-        world.permission("alice", "write")
-        world.files(world.pull(4, author="mallory", association="CONTRIBUTOR", head="mallory/widgets"), "CLAUDE.md")
-        world.files(world.pull(5, author="alice", association="COLLABORATOR", head="alice/widgets"), "CLAUDE.md")
-        for item in world.plan()["items"]:
-            with self.subTest(number=item["number"]):
-                self.assertEqual((item["row"], item["action"], item["allowed"]),
-                                 ("pr-foreign", "set-label:needs-triage", True))
-        self.assertEqual([call for call in world.requested() if "/files" in call or call.startswith("CHECKS")], [])
-        self.assertNotIn("QUERY 4", world.requested())
 
     def test_of_a_strangers_issue_only_the_trusted_brief_is_printed(self) -> None:
         world = GitHubWorld(self)
@@ -1968,12 +1842,9 @@ class EditedTextTest(unittest.TestCase):
 
 class StageTest(unittest.TestCase):
     allowed = {
-        "none": {"set-label:needs-triage": False, "set-label:ready-for-human": False, "set-label:risk:high": False,
-                 "judge-readiness": False},
-        "labels": {"set-label:needs-triage": True, "set-label:ready-for-human": True, "set-label:risk:high": True,
-                   "judge-readiness": False},
-        "judged": {"set-label:needs-triage": True, "set-label:ready-for-human": True, "set-label:risk:high": True,
-                   "judge-readiness": True},
+        "none": {"set-label:needs-triage": False, "set-label:ready-for-human": False, "judge-readiness": False},
+        "labels": {"set-label:needs-triage": True, "set-label:ready-for-human": True, "judge-readiness": False},
+        "judged": {"set-label:needs-triage": True, "set-label:ready-for-human": True, "judge-readiness": True},
     }
 
     def world(self) -> GitHubWorld:
@@ -1987,7 +1858,7 @@ class StageTest(unittest.TestCase):
             comment(20, "owner", "Which browser?\n\n" + marker(2, 10), "OWNER", age=4),
             comment(30, "alice", "Firefox.", "COLLABORATOR", age=1),
         )
-        world.files(world.pull(4), ".github/workflows/ci.yml")
+        world.green_pull(4)
         world.issue(5, labels=["wontfix"])
         world.issue(6, labels=["needs-info", "wontfix"])
         world.issue(7, labels=["ready-for-agent"])
@@ -1997,7 +1868,7 @@ class StageTest(unittest.TestCase):
     def test_each_write_action_under_each_stage(self) -> None:
         world = self.world()
         for stage, expected in self.allowed.items():
-            world.settings(writes=stage, risk_paths=[".github/**"])
+            world.settings(writes=stage)
             plan = world.plan()
             actions = {item["action"]: item["allowed"] for item in plan["items"]}
             with self.subTest(stage=stage):
@@ -2006,7 +1877,7 @@ class StageTest(unittest.TestCase):
 
     def test_plan_never_writes(self) -> None:
         world = self.world()
-        world.settings(writes="judged", risk_paths=[".github/**"])
+        world.settings(writes="judged")
         world.plan()
         world.report()
         self.assertEqual(world.written(), [])
@@ -2126,7 +1997,7 @@ class ActionFilterTest(unittest.TestCase):
         whole = world.plan()
         for action, expected in (
             ("set-label:needs-triage", [1]),
-            ("set-label:risk:high", []),
+            ("set-label:ready-for-human", []),
             ("judge-readiness", [2]),
             ("queue", [4]),
             ("none", [5]),
@@ -2480,16 +2351,6 @@ class LabelCommandTest(unittest.TestCase):
         self.assertEqual((status, json.loads(out)), (0, {"added": {"ready-for-human": 1}, "refused": [], "left": 0}))
         self.assertEqual(world.written(), ["DELETE repos/octo/widgets/issues/5/labels/needs-info"])
 
-    def test_risk_label_removes_nothing(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels", risk_paths=["CLAUDE.md"])
-        world.files(world.pull(4, labels=["agent"]), "CLAUDE.md")
-        status, out, _ = world.run("label", "--item", "4", "--set", "risk:high")
-        self.assertEqual(status, 0)
-        self.assertEqual(json.loads(out), {"item": 4, "added": "risk:high", "removed": []})
-        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/4/labels"])
-        self.assertEqual(world.sent("POST repos/octo/widgets/issues/4/labels"), {"labels": ["risk:high"]})
-
     def assert_refused(self, world: GitHubWorld, *arguments: str) -> str:
         status, out, err = world.run(*arguments)
         self.assertEqual((status, out), (1, ""))
@@ -2502,7 +2363,7 @@ class LabelCommandTest(unittest.TestCase):
         world.settings(writes="judged")
         world.issue(1, author="carol", association="NONE")
         world.issue(2)
-        for item, label in (("1", "ready-for-agent"), ("1", "ready-for-human"), ("1", "risk:high"), ("2", "needs-triage")):
+        for item, label in (("1", "ready-for-agent"), ("1", "ready-for-human"), ("2", "needs-triage")):
             with self.subTest(item=item, label=label):
                 self.assert_refused(world, "label", "--item", item, "--set", label)
 
@@ -2510,7 +2371,7 @@ class LabelCommandTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.settings(writes="judged")
         world.issue(1, author="carol", association="NONE")
-        for label in ("wontfix", "agent", "bug"):
+        for label in ("wontfix", "agent", "risk:high", "bug"):
             with self.subTest(label=label):
                 self.assert_refused(world, "label", "--item", "1", "--set", label)
         self.assertEqual(world.calls(), [])
@@ -2523,12 +2384,10 @@ class LabelCommandTest(unittest.TestCase):
 
     def test_item_labelled_wontfix_is_never_changed(self) -> None:
         world = GitHubWorld(self)
-        world.settings(writes="judged", risk_paths=["CLAUDE.md"])
+        world.settings(writes="judged")
         world.pull(8, author="carol", association="NONE", head="carol/widgets", labels=["wontfix"])
-        world.files(world.pull(9, labels=["wontfix"]), "CLAUDE.md")
-        self.assertEqual([item["action"] for item in world.plan()["items"]], ["none", "none"])
+        self.assertEqual(world.item(8)["action"], "none")
         self.assertIn("wontfix", self.assert_refused(world, "label", "--item", "8", "--set", "needs-triage"))
-        self.assertIn("wontfix", self.assert_refused(world, "label", "--item", "9", "--set", "risk:high"))
 
     def test_label_is_refused_below_the_labels_stage(self) -> None:
         world = GitHubWorld(self)
@@ -2547,7 +2406,7 @@ class LabelCommandTest(unittest.TestCase):
 class LabelAllCommandTest(unittest.TestCase):
     def world(self, count: int = 0, writes: str = "labels", **options: Any) -> GitHubWorld:
         world = GitHubWorld(self, **options)
-        world.settings(writes=writes, risk_paths=["CLAUDE.md"])
+        world.settings(writes=writes)
         for number in range(1, count + 1):
             world.issue(number, author="carol", association="NONE", title="zq-title", body="zq-body", age=100 - number)
         return world
@@ -2572,10 +2431,10 @@ class LabelAllCommandTest(unittest.TestCase):
             comment(20, "owner", "Which browser?\n\n" + marker(2, 10), "OWNER", age=4),
             comment(30, "alice", "Firefox.", "COLLABORATOR", age=1),
         )
-        world.files(world.pull(5), "CLAUDE.md")
+        world.pull(5, author="carol", association="NONE")
         world.issue(6, author="carol", association="NONE", labels=["needs-triage"])
         self.assertEqual(self.label_all(world), {
-            "added": {"needs-triage": 2, "ready-for-human": 1, "risk:high": 1}, "refused": [], "left": 0,
+            "added": {"needs-triage": 3, "ready-for-human": 1}, "refused": [], "left": 0,
         })
         self.assertEqual(world.written(), [
             "POST repos/octo/widgets/issues/1/labels",
@@ -2584,7 +2443,6 @@ class LabelAllCommandTest(unittest.TestCase):
             "DELETE repos/octo/widgets/issues/4/labels/needs-info",
             "POST repos/octo/widgets/issues/5/labels",
         ])
-        self.assertEqual(world.sent("POST repos/octo/widgets/issues/5/labels"), {"labels": ["risk:high"]})
 
     def test_nothing_to_set_is_not_a_failure(self) -> None:
         world = self.world(writes="judged")
@@ -2652,15 +2510,16 @@ class LabelAllCommandTest(unittest.TestCase):
         for status in (403, 429):
             with self.subTest(status=status):
                 world = self.world()
+                world.permission("alice", "write")
                 for number in (1, 2, 3):
-                    world.files(world.pull(number), "CLAUDE.md")
+                    world.pull(number, author="alice", association="COLLABORATOR", head="alice/widgets")
 
                 def limit_the_calls() -> None:
                     world.route("QUERY", "2", {"message": "Too many requests"}, status=status)
 
                 with world.after_each_write(limit_the_calls):
                     self.assertEqual(self.label_all(world), {
-                        "added": {"risk:high": 1},
+                        "added": {"needs-triage": 1},
                         "refused": [{"item": 2, "reason": "POST graphql failed (HTTP %d)" % status}],
                         "left": 1,
                     })
@@ -2986,10 +2845,9 @@ class GitLabTest(unittest.TestCase):
 
     def test_fork_merge_request_goes_to_triage_without_further_calls(self) -> None:
         world = GitLabWorld(self)
-        world.settings(risk_paths=["CLAUDE.md"])
         world.member(2, 30)
-        world.merge_request(11, author_id=2, username="dev", source_project=99, paths=["CLAUDE.md"])
-        world.merge_request(12, source_project=None, paths=["CLAUDE.md"])
+        world.merge_request(11, author_id=2, username="dev", source_project=99)
+        world.merge_request(12, source_project=None)
         for item in world.plan()["items"]:
             with self.subTest(number=item["number"]):
                 self.assertEqual((item["kind"], item["row"], item["action"]),
@@ -3005,16 +2863,15 @@ class GitLabTest(unittest.TestCase):
 
     def test_merge_requests_get_the_same_checks_as_far_as_gitlab_is_read(self) -> None:
         world = GitLabWorld(self)
-        world.settings(risk_paths=["CLAUDE.md"])
         world.member(3, 20)
-        world.merge_request(11, paths=["README.md", "CLAUDE.md"])
+        world.merge_request(11)
         world.merge_request(12, labels=["agent"], conflicts=True)
         world.merge_request(13, pipeline="running", age=40, idle=20)
         world.merge_request(14, author_id=3, username="guest")
         world.merge_request(15, author_id=8, username="project_7_bot", bot=True, pipeline="failed")
         world.merge_request(16, author_id=3, username="guest", labels=["needs-triage"])
         self.assertEqual(decided(world.plan()), [
-            (11, "set-label:risk:high", "changes a risk path"),
+            (11, "none", None),
             (12, "report", "merge conflict"),
             (13, "report", "no update for more than 14 days"),
             (14, "set-label:needs-triage", "from a fork or from an account without write access"),
@@ -3025,7 +2882,6 @@ class GitLabTest(unittest.TestCase):
 
     def test_merge_request_is_not_said_to_wait_only_for_its_merge(self) -> None:
         world = GitLabWorld(self)
-        world.settings(risk_paths=[])
         for iid, pipeline in ((21, "success"), (22, "created"), (23, None)):
             world.merge_request(iid, labels=["agent"], pipeline=pipeline)
         self.assertEqual(decided(world.plan()), [(21, "none", None), (22, "none", None), (23, "none", None)])
@@ -3128,18 +2984,16 @@ class ExitStatusTest(unittest.TestCase):
             world.issue(number, labels=["ready-for-agent"], title="zq-title")
         world.route("QUERY", "2", {"message": "zq-error"}, status=502)
         world.route("QUERY", "3", {"data": {"repository": {"item": None}}})
-        for number in (4, 5):
-            world.green_pull(number, title="zq-title")
+        world.green_pull(4, title="zq-title")
         world.route("CHECKS", "4", raw="", error="zq-error on the 'zq-branch' branch")
-        world.route("GET", "repos/octo/widgets/pulls/5/files", {"message": "zq-error"}, status=500)
         unread = "the details could not be read"
         plan = world.plan()
         self.assertEqual([item["row"] for item in plan["items"]],
-                         ["issue-new-untrusted", "issue-unread", "issue-unread", "pr-unread", "pr-unread"])
-        self.assertEqual(decided(plan)[1:], [(number, "report", unread) for number in (2, 3, 4, 5)])
+                         ["issue-new-untrusted", "issue-unread", "issue-unread", "pr-unread"])
+        self.assertEqual(decided(plan)[1:], [(number, "report", unread) for number in (2, 3, 4)])
         self.assertNotIn("zq-", json.dumps(plan))
         self.assertEqual(report_sections(world.report())["Needs you"], [
-            "- 2 issues, trusted: %s: #2, #3" % unread, "- 2 pull requests, trusted: %s: #4, #5" % unread,
+            "- 2 issues, trusted: %s: #2, #3" % unread, "- 1 pull request, trusted: %s: #4" % unread,
         ])
 
     def test_plan_asks_nothing_more_once_github_limits_the_calls(self) -> None:

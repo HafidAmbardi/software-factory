@@ -15,8 +15,8 @@
     {
       "name": "mattpocock-skills",
       "source": {
-        "source": "github",
-        "repo": "mattpocock/skills",
+        "source": "url",
+        "url": "https://github.com/mattpocock/skills.git",
         "sha": "49dd158d1076134a641b33efb035946536778336"
       },
       "description": "Pinned copy of Matt Pocock's engineering skills. Required. The lanes use them to clarify, design, build test-first, debug and review."
@@ -34,8 +34,8 @@
     {
       "name": "security-audit",
       "source": {
-        "source": "github",
-        "repo": "cloudflare/security-audit-skill",
+        "source": "url",
+        "url": "https://github.com/cloudflare/security-audit-skill.git",
         "sha": "b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6"
       },
       "description": "Pinned copy of Cloudflare's security audit skill. Optional. Used for scheduled deep audits."

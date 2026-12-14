@@ -407,11 +407,11 @@ def upstream_facts(
         "error": None,
     }
     errors: List[str] = []
-    if tracking == "pinned":
+    if tracking != "playbook":
         facts["marketplace_pin"] = plugin_sha(find_plugin_entry(local_marketplace, name))
         facts["pin_mismatch"] = facts["marketplace_pin"] != pinned
-    elif tracking != "playbook":
-        errors.append("unknown tracking value")
+        if tracking != "pinned":
+            errors.append("unknown tracking value")
     if offline:
         facts["error"] = "; ".join(errors) or None
         return facts

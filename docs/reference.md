@@ -321,7 +321,7 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
-  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json`. A `playbook` entry has none.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json`. A `playbook` entry has none. Any other `tracking` value is an `error`, and its pin is compared all the same.
   - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha` or is missing, and null for a `playbook` entry.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - GitHub's comparison names at most 300 changed files. When it reaches that number, `error` says so, because `changed_paths` can then miss some.

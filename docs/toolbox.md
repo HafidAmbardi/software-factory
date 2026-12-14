@@ -62,7 +62,7 @@ Ideas and kinds of tool that were decided against. Each row says what would chan
 | Tool or idea | Why it is left out | What would bring it in |
 |---|---|---|
 | A session-memory tool | In the one outside test found, typing the rule again did as well for about half the tokens. Claude Code's built-in memory and written rules cover the rest. | Recorded findings that built-in memory and written rules failed to prevent |
-| A code-graph tool | Plain search answers simple questions as well. In the published tests a graph was cheaper, and no more accurate, on hard questions about what a change affects. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
+| A code-graph tool | In the one large test a graph cost less than plain search, in a codebase of about 400,000 lines, but was not clearly more accurate. It is one more index to keep fresh. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
 | An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
 | Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |
 | A reviewer from another model vendor | The owner's plan covers Claude models only. | A plan change |

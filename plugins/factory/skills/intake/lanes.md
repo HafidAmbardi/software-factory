@@ -4,12 +4,14 @@ Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review` a
 
 Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, infrastructure code, and every file that instructs agents or decides a check (`.github/`, `.claude/`, `.factory/`, `AGENTS.md`, `REVIEW.md`, `scripts/verify`, a scanner's ignore file and the like); two review rounds; small changes open a pull request.
 
+Without a remote every lane ends at the commit, and the report says so. With one, both built-in reviews compare with `origin/HEAD`. Where that is missing, set it first with `git remote set-head origin --auto`.
+
 ## Fast
 
 1. Make the change. Where behaviour changes, write the test first with `mattpocock-skills:tdd`. Done when the diff holds the change and, for a behaviour change, a test that failed before it.
 2. Run the quick verify command. Fix and rerun until it passes.
 3. Review the diff with the built-in `code-review` skill at effort `low`.
-4. Commit. If `pull_requests.fast_lane` is true and the repository has a remote, push the branch and open a pull request labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
+4. Commit. If `pull_requests.fast_lane` is true, push the branch and open a pull request labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
 
 ## Bug
 
@@ -17,7 +19,7 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
 2. Commit the failing test on its own, before the fix, so the history shows red then green.
 3. Fix the cause, not the symptom. Rerun the same command, then the full verify command. Done when both pass.
 4. Review the diff with the built-in `code-review` skill at effort `medium`.
-5. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
+5. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
 6. If an existing check should have caught this bug, append one line to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what slipped through> | <pull request or file>`.
 
 ## Full
@@ -34,7 +36,7 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
    - bugs: the built-in `code-review` skill at effort `high`;
    - spec and standards: `mattpocock-skills:code-review`, with the merge base of the default branch as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
    - security, only when a risk path changed: the built-in `security-review` skill.
-7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
+7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
 8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
 
 ## Queue

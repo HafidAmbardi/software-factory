@@ -50,7 +50,7 @@ You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub 
    claude plugin install mattpocock-skills@software-factory
    ```
 
-   The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug.
+   The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug. If you have them from Anthropic's marketplace, remove that copy first: `claude plugin uninstall mattpocock-skills@claude-plugins-official`.
 
 2. **Set up.** Start Claude Code in your own repository and type:
 

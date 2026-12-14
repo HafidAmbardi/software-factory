@@ -18,6 +18,8 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-14 | full lane | the built-in security review could not start in this clone, because `origin/HEAD` was missing, and the lanes named no commit after the last round of fixes; a reviewer of pull request #8 tried the command | plugins/factory/skills/intake/lanes.md -> pull request #8
+- 2026-12-14 | records | the toolbox page and decision 0008 said more about two outside tests than the tests showed, and the first correction was wrong as well; reading each source beside the sentence found it, no check can | docs/toolbox.md -> pull request #8
 - 2026-12-14 | audit | an agent that followed the audit skill word for word met steps that failed or led nowhere: no installed version in a desktop session, an empty range of releases, commits counted that nobody can install, and a verdict the improvement loop ignores | plugins/factory/skills/audit/SKILL.md -> pull request #8
 - 2026-12-14 | evals | four intake cases counted the lane line, which only the plugin prints, so they would always have shown a gain; the second audit found it before any case had run | plugins/factory/evals -> pull request #8
 - 2026-12-14 | full lane | the lane reviewed the work before any step said to commit it, and two of its three reviewers read commits only, so a change to a risk path could pass a security review that had seen none of it; the second audit found it, and a scratch repository with one uncommitted file gave those reviewers an empty diff | plugins/factory/skills/intake/lanes.md -> pull request #8

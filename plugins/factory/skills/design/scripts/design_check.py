@@ -134,7 +134,10 @@ Problems reported:
   STEP with a Screen but no STEP on its own Screen (compared as screens are);
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
-  needed row that names a screen no STATE has or an unknown kind;
+  needed row that names a screen no STATE has or an unknown kind. A Reason
+  that holds "not designed" in any case, or the word TODO or TBD, puts the
+  state off instead of saying why it cannot occur: the row is a problem and
+  settles nothing;
 - an open ISSUE of severity 3 or 4 in a file at or below the stage;
 - from stage 6 a missing or invalid direction, direction new without a
   DECISION of type direction in 6-surface.md, and, for either direction, a
@@ -309,7 +312,9 @@ LITERAL_COLOUR = re.compile(
     r"(?<![\w#])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})(?!\w)|\b(?:rgba?|hsla?|oklch|oklab)\(",
     re.IGNORECASE,
 )
-PLACEHOLDER = re.compile(r"(?i:lorem)|\b(?:TODO|TBD)\b")
+UNFINISHED_WORDS = r"\b(?:TODO|TBD)\b"
+PLACEHOLDER = re.compile(r"(?i:lorem)|" + UNFINISHED_WORDS)
+PUT_OFF_REASON = re.compile(r"(?i:not\s+designed)|" + UNFINISHED_WORDS)
 LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 MODEL_WORD = re.compile(r"\bmodel\b", re.IGNORECASE)
@@ -1114,8 +1119,10 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
                 % (item.id, quoted(plain(screen)), SCREEN_STAGE),
             ))
     unexplained: Dict[Tuple[str, str], int] = {}
+    put_off: Set[Tuple[str, str]] = set()
     for line, screen, kind, reason in not_needed_rows(tables):
         need = (screen_key(screen), kind.lower())
+        delay = PUT_OFF_REASON.search(reason)
         if need[0] not in first_states:
             problems.append(Problem(name, line, "the row names the screen %s, which no STATE row has" % quoted(screen)))
         if need[1] not in STATE_KINDS:
@@ -1124,12 +1131,19 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
             ))
         elif is_blank(reason):
             unexplained.setdefault(need, line)
+        elif delay:
+            put_off.add(need)
+            problems.append(Problem(
+                name, line,
+                "the row gives %s as its Reason; it says why the state cannot occur on that screen, not that it "
+                "has not been done" % quoted(delay.group(0)),
+            ))
         else:
             settled.add(need)
     for key, first in first_states.items():
         for kind in REQUIRED_STATE_KINDS:
             need = (key, kind)
-            if need in settled:
+            if need in settled or need in put_off:
                 continue
             gap = "screen %s has no STATE of kind %s" % (quoted(plain(first.cells["screen"])), kind)
             if need in unexplained:

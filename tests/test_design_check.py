@@ -1367,6 +1367,31 @@ class ScreenStateTest(RecordTestCase):
                 message = 'screen "Review" has no STATE of kind loading, and this row gives no Reason'
                 self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
 
+    def test_not_needed_row_that_puts_the_state_off(self) -> None:
+        for reason, shown in (
+            ("Not designed yet", "Not designed"),
+            ("NOT  DESIGNED in this round", "NOT  DESIGNED"),
+            ("TODO", "TODO"),
+            ("Loading is TBD.", "TBD"),
+        ):
+            with self.subTest(reason=reason):
+                self.reset()
+                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
+                message = (
+                    'the row gives %s as its Reason; it says why the state cannot occur on that screen, '
+                    'not that it has not been done' % quoted(shown)
+                )
+                self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
+
+    def test_put_off_row_is_reported_even_beside_a_state_of_its_kind(self) -> None:
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, loading | Review | loading | STEP-2 |")
+        self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | TODO |")
+        self.assert_problems([("5-skeleton.md", self.skeleton_line("| TODO |"), '"TODO" as its Reason')], "--stage", "5")
+
+    def test_reason_that_mentions_design_or_todos_in_passing(self) -> None:
+        self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | The order is designed into the page; no todo waits |")
+        self.assert_passes()
+
     def test_reason_in_a_second_row_closes_the_gap(self) -> None:
         self.add_row("5-skeleton.md", NO_ERROR, "| Review | loading | |")
         self.assert_passes()

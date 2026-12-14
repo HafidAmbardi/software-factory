@@ -502,36 +502,33 @@ class GitLabWorld(World):
         self.route("GET", "user", {"id": 1, "username": "owner", "bot": False})
         self.member(1, 40)
 
-    def member(self, user_id: int, access_level: int = 30, status: int = 200) -> None:
+    def member(self, user_id: int, access_level: int = 30, status: int = 200, bot: Optional[bool] = False) -> None:
         self.route("GET", "%s/members/all/%d" % (self.project, user_id), {"id": user_id, "access_level": access_level}, status)
+        self.route("GET", "users/%d" % user_id, {"id": user_id, **({} if bot is None else {"bot": bot})})
 
     def entry(self, iid: int, author_id: int, username: str, labels: Sequence[str], title: str, description: str,
-              age: float, idle: Optional[float], bot: Optional[bool]) -> Dict[str, Any]:
-        author: Dict[str, Any] = {"id": author_id, "username": username}
-        if bot is not None:
-            author["bot"] = bot
+              age: float, idle: Optional[float]) -> Dict[str, Any]:
         form = "%Y-%m-%dT%H:%M:%S.000Z"
         return {
             "iid": iid,
             "state": "opened",
             "title": title,
             "description": description,
-            "author": author,
+            "author": {"id": author_id, "username": username},
             "labels": list(labels),
             "created_at": days_ago(age, form),
             "updated_at": days_ago(age if idle is None else idle, form),
         }
 
     def issue(self, iid: int, author_id: int = 1, username: str = "owner", labels: Sequence[str] = (),
-              title: str = "A title", description: str = "A body", age: float = 1.0, idle: Optional[float] = None,
-              bot: Optional[bool] = False) -> None:
-        self.issues.append(self.entry(iid, author_id, username, labels, title, description, age, idle, bot))
+              title: str = "A title", description: str = "A body", age: float = 1.0, idle: Optional[float] = None) -> None:
+        self.issues.append(self.entry(iid, author_id, username, labels, title, description, age, idle))
 
     def merge_request(self, iid: int, author_id: int = 1, username: str = "owner", labels: Sequence[str] = (),
                       title: str = "A title", description: str = "A body", age: float = 1.0,
-                      idle: Optional[float] = None, bot: Optional[bool] = False, source_project: Optional[int] = 7,
+                      idle: Optional[float] = None, source_project: Optional[int] = 7,
                       pipeline: Optional[str] = "success", conflicts: bool = False) -> None:
-        entry = self.entry(iid, author_id, username, labels, title, description, age, idle, bot)
+        entry = self.entry(iid, author_id, username, labels, title, description, age, idle)
         entry.update({"source_project_id": source_project, "target_project_id": 7, "draft": False})
         self.merge_requests.append(entry)
         self.route("GET", "%s/merge_requests/%d" % (self.project, iid), {
@@ -3019,6 +3016,7 @@ class GitLabTest(unittest.TestCase):
             self.member % 1,
             self.member % 2,
             self.member % 3,
+            "GET users/2",
         ]))
 
     def test_writes_are_never_allowed(self) -> None:
@@ -3065,16 +3063,22 @@ class GitLabTest(unittest.TestCase):
         self.assertEqual(item_of(plan, 5)["action"], "report")
         self.assertEqual(world.requested().count(self.member % 4), 1)
 
-    def test_bot_author_is_a_bot_and_an_unknown_one_is_untrusted(self) -> None:
+    def test_whether_an_author_with_write_access_is_a_bot_is_asked_once(self) -> None:
         world = GitLabWorld(self)
-        world.member(6, 40)
-        world.member(7, 40)
-        world.issue(1, author_id=6, username="project_7_bot", bot=True)
-        world.issue(2, author_id=7, username="unknown", bot=None)
-        world.issue(3, author_id=1, username="owner", bot=None)
+        for user_id, bot in ((6, False), (7, True), (8, None)):
+            world.member(user_id, 40, bot=bot)
+        world.member(9, 20)
+        authors = {6: "dev", 7: "project_7_bot", 8: "unknown", 9: "guest", 1: "owner"}
+        for iid, author_id in enumerate((6, 6, 7, 8, 9, 1), start=1):
+            world.issue(iid, author_id=author_id, username=authors[author_id], age=10 - iid)
+        world.merge_request(11, author_id=7, username="project_7_bot", pipeline="failed")
         plan = world.plan()
-        self.assertEqual([item["author_class"] for item in plan["items"]], ["bot", "untrusted", "trusted"])
-        self.assertNotIn(self.member % 6, world.requested())
+        self.assertEqual([item["author_class"] for item in plan["items"]],
+                         ["trusted", "trusted", "bot", "untrusted", "untrusted", "trusted", "bot"])
+        self.assertEqual(item_of(plan, 3)["reason"], "new issue from a bot")
+        self.assertEqual(item_of(plan, 11)["reason"], "1 check failed")
+        self.assertEqual([call for call in world.requested() if call.startswith("GET users/")],
+                         ["GET users/6", "GET users/7", "GET users/8"])
         self.assertEqual(len([note for note in plan["notes"] if "bot" in note]), 1)
 
     def test_fork_merge_request_goes_to_triage_without_further_calls(self) -> None:
@@ -3102,7 +3106,8 @@ class GitLabTest(unittest.TestCase):
         world.merge_request(12, labels=["agent"], conflicts=True)
         world.merge_request(13, pipeline="running", age=40, idle=20)
         world.merge_request(14, author_id=3, username="guest")
-        world.merge_request(15, author_id=8, username="project_7_bot", bot=True, pipeline="failed")
+        world.member(8, 30, bot=True)
+        world.merge_request(15, author_id=8, username="project_7_bot", pipeline="failed")
         world.merge_request(16, author_id=3, username="guest", labels=["needs-triage"])
         self.assertEqual(decided(world.plan()), [
             (11, "none", PullRowsTest.unread),

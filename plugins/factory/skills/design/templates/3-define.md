@@ -1,8 +1,12 @@
+---
+confirmed:
+---
+
 # Define: <the work>
 
 ## Requirements
 
-<!-- What a person can do or see. Priority: must, should, could or out. Done when: a result someone can observe in the running product. -->
+<!-- What a person can do or see. Priority: must, should, could or out. Done when: a result someone can observe in the running product; for `out`, "Not built" and the reason. `confirmed` holds the date of the owner's yes to this table, as YYYY-MM-DD. -->
 
 | id | Requirement | Priority | Done when | Cites |
 |---|---|---|---|---|

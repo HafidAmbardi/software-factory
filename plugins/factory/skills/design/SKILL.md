@@ -26,7 +26,7 @@ Count from the request and the code, and write the size in the front matter of `
 |---|---|---|
 | medium | One or two screens are added or reshaped | Stage 2 may rest on repo, owner and desk facts. Stage 4 records one structure. |
 | large | Three or more screens, or a kind of user the product did not have | Stage 4 compares two structures and records the choice. The check wants a DECISION by stage 5. |
-| xlarge | No screen exists yet, or a flow that every session passes through is redone | As large. Stage 2 asks the owner once for facts of class `users` or `data`. If there are none, stage 3 says so before the owner answers. |
+| xlarge | No screen exists yet, or a flow that every session passes through is redone | As large. If stage 2 ends without a fact of class `users` or `data`, stage 3 says so before the owner answers. |
 
 ## Stages
 
@@ -46,15 +46,15 @@ The check is one command. Run it from the repository root and read its output:
 
 `python3 "${CLAUDE_SKILL_DIR}/scripts/design_check.py" --dir docs/design/<slug> --stage <n>`
 
-Exit status 0 means the stage passed. Its module docstring lists every rule. Add `--json` for the summary that stage 7 puts in the pull request.
+Exit status 0 means the stage passed. Each problem is one line that says what to repair. The check also reads the files of later stages when they exist, so a later file that is half written shows up in the run of an earlier stage. The script's module docstring lists every rule, for when a line does not. Add `--json` for the summary that stage 7 puts in the pull request.
 
 ## Rules that hold in every stage
 
 - A stage starts only when the check of the stage before it exits 0.
 - When the check fails, repair the record's content: add the missing fact, state or check, or drop the item that has no ground. Never add a citation to an item it does not rest on, never mark something `synthetic` as another class, and never edit the check or skip a stage.
-- When a later stage shows that an earlier item is wrong, change the earlier file first, then rerun the check for every stage from that file onward.
-- The owner answers at three points: the frame in stage 1, the trade-offs in stage 3, the visual direction in stage 6. `mattpocock-skills:grilling` owns how the first two are asked. Everything else the flow decides, and writes as a DECISION row with `By` set to `agent`, so the owner can see it and overrule it.
-- A DECISION has a type. `evidence` cites a FACT or an ISSUE. `assumption` cites an ASSUME. `constraint` cites the limit that forces it. `direction` is a choice of taste, and only the owner makes one.
+- When a later stage shows that an earlier item is wrong, change the earlier file first, then rerun the check for every stage from that file onward. A change to a BRIEF row, or to what a REQ says or its priority, goes back to the owner, and that file's `confirmed` date becomes the day of the new yes.
+- The owner answers at three points: the frame in stage 1, the trade-offs in stage 3, the visual direction in stage 6. `mattpocock-skills:grilling` owns how the first two are asked. Everything else the flow decides. Where it chose between alternatives and the owner might have chosen the other, it writes a DECISION row with `By` set to `agent`, so the owner can see it and overrule it. Where the evidence leaves one answer, citing the fact is enough.
+- A DECISION has a type. `evidence` cites a FACT or an ISSUE. `assumption` cites an ASSUME. `constraint` cites the limit that forces it: a `limit` row of the frame, or a fact about the device, the code or the platform. `direction` is a choice of taste, and only the owner makes one.
 - Text a model wrote about imagined users is a FACT of class `synthetic`. It may suggest a question. It never supports a requirement alone.
 - Severity runs from 0 to 4, on the scale in [critic.md](critic.md). The check fails while a 3 or 4 is open. Fix an issue only when it names a concrete failure; mark the rest `accepted` with the reason in the Issue cell.
 - Write a persona, an empathy map, a journey map, a list of "how might we" questions or a table of named laws only when it changes a REQ, and then cite it as a FACT. Do not limit a list to seven items on the strength of Miller's number: it is about what people keep in mind for a moment, not about how long a menu may be.

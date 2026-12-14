@@ -18,6 +18,7 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-14 | audit | an agent that followed the audit skill word for word met steps that failed or led nowhere: no installed version in a desktop session, an empty range of releases, commits counted that nobody can install, and a verdict the improvement loop ignores | plugins/factory/skills/audit/SKILL.md -> pull request #8
 - 2026-12-14 | evals | four intake cases counted the lane line, which only the plugin prints, so they would always have shown a gain; the second audit found it before any case had run | plugins/factory/evals -> pull request #8
 - 2026-12-14 | full lane | the lane reviewed the work before any step said to commit it, and two of its three reviewers read commits only, so a change to a risk path could pass a security review that had seen none of it; the second audit found it, and a scratch repository with one uncommitted file gave those reviewers an empty diff | plugins/factory/skills/intake/lanes.md -> pull request #8
 - 2026-12-14 | upstreams | four documents said that Anthropic screens the commit of `mattpocock-skills` in its marketplace, and that marketplace says its checks do not cover plugins hosted elsewhere; nobody had read the source before writing it down | docs/adr/0003-depend-on-maintained-upstreams.md -> pull request #8

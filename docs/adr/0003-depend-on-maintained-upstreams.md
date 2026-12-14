@@ -17,7 +17,7 @@ Third-party code that runs with an agent's permissions is a supply-chain risk, s
 
 ## Consequences
 
-- Upstream changes arrive through `/factory:audit`. It reads the difference between the pin and the newest commit and proposes bump, hold or drop.
+- Upstream changes arrive through `/factory:audit`. It reads the difference between the pin and the newest commit and proposes to bump, hold or remove it.
 - Three stages of the full lane are started by the user, because their author allows only the user to start them. The factory keeps that lock and does not work around it.
 - If an upstream removes or renames a skill that the lanes use, the lanes fall back to plain judgement and say which plugin is missing.
 - `toolbox.json` records, for each upstream, exactly what was read before it was trusted. The first review read only part of each. `mattpocock-skills` has since been read in full.

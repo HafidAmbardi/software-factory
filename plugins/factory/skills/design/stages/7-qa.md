@@ -14,7 +14,7 @@ SPEC rows and the built product. The lane's verify step has passed; accessibilit
 4. A `fail` goes back to the build, not to the specification, unless the build showed the specification to be wrong. Then amend `6-surface.md` first.
 5. Run the critic on the `default` state of each screen at both widths, the key screen first and eight screenshots at most: [../critic.md](../critic.md). Write the date as `critiqued` in the front matter. Write what it returns as ISSUE rows; an ISSUE may cite the CHECK whose screenshot shows it. Fix severity 3 and 4 once, take new screenshots under new names, and keep the earlier ones.
 6. Fill the plan for trying the result on people: who, which flows from `4-structure.md`, and which result would change the design. Take the tests from the open ASSUME rows. The plan is the owner's to run. It blocks nothing, and nothing in the record may say it was run unless it was.
-7. If the product could only be run on real data, a screenshot may show a real person's details. Mask them, or show the owner the screenshots and wait for a yes, before anything is committed.
+7. If the product could only be run on real data, replace every detail of a real person in the page with an invented one before the screenshot is taken. A state that cannot be shown without such a detail gets no screenshot, and a test shows it instead.
 8. Write the record's index once more, as `SKILL.md` describes. Put in the pull request body: a link to the index, the screenshots of the `default` state of each screen at both widths, every ISSUE marked `accepted`, and the plan.
 
 ## Limits

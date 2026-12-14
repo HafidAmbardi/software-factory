@@ -24,6 +24,8 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | design | in the same trial the skeleton, after an inspection with 34 issues, still lacked eleven sets of words that the build had to choose, each a variant of data inside a state | plugins/factory/skills/design/stages/5-skeleton.md
 - 2026-12-14 | design | the revised direction is never shown to the critic, and in the trial the built screens then drew two issues of severity 3, one of them the reason the owner had given for turning another direction down | plugins/factory/skills/design/stages/6-surface.md
 - 2026-12-14 | scope | a trial of the design flow led to eight new checker rules and some thirty added sentences in one day, each answering one entry of the trial's log; the owner asked what took so long, and three rules and most of a playbook were cut again | pull request #11
+- 2026-12-14 | design | a design check passes on evidence that is older than the screen's last change: the flow's limit asks for a new screenshot, and only the reader can tell; the worked example had one such row until a review found it | plugins/factory/skills/design/stages/7-qa.md
+- 2026-12-14 | setup | the install command of the language-server row holds two commands and words in brackets, so it cannot be run as shown | toolbox.json
 
 ## Handled
 

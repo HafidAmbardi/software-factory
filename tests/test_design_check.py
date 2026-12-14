@@ -660,7 +660,8 @@ class ItemTableTest(RecordTestCase):
 
     def test_two_tables_without_a_blank_line_between_them(self) -> None:
         self.edit("5-skeleton.md", STATE_3 + "\n\n", STATE_3 + "\n")
-        self.assertEqual(self.assert_passes()["summary"]["items"]["ISSUE"], 1)
+        data = self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| Id | Issue |"), "no table reads it")])
+        self.assertEqual(data["summary"]["items"]["ISSUE"], 1)
 
 
 class RequiredCellTest(RecordTestCase):
@@ -2347,6 +2348,15 @@ class LooseRowTest(RecordTestCase):
         self.files["6-surface.md"] += "\n" + row + "\n"
         self.assert_problems([("6-surface.md", self.line("6-surface.md", row), "no table reads it")])
 
+    def test_row_of_dashes_inside_a_table_hides_no_row(self) -> None:
+        ghost = "| Ghost text | `color.bg.surface` | `color.bg.surface` | |"
+        self.edit("6-surface.md", HINT_PAIR + "\n", "%s\n| - | - | - | - |\n%s\n" % (HINT_PAIR, ghost))
+        self.assert_problems([("6-surface.md", self.hint_line(), "no table reads it")])
+
+    def test_header_right_after_a_line_that_is_no_table_row_is_still_a_header(self) -> None:
+        self.files["7-qa.md"] = QA.replace("# QA\n\n| Id | Check |", "# QA\nChecks, pass | fail:\n| Id | Check |")
+        self.assert_passes("--stage", "7")
+
     def test_rows_in_comments_and_fences_are_still_not_read(self) -> None:
         self.files["7-qa.md"] = QA + "\n<!--\n| CHECK-3 | Order total | fail | x | SPEC-2 |\n-->\n"
         self.assert_passes()
@@ -3286,6 +3296,14 @@ class IndexTest(RecordTestCase):
         self.assertTrue(rows[2].endswith(
             "| STEP-1, STEP-2 | STATE-1, STATE-2, STATE-3 | SPEC-1, SPEC-2 | CHECK-1, CHECK-2 |"
         ), rows[2])
+
+    def test_an_id_with_a_number_of_any_length_does_not_stop_the_index(self) -> None:
+        long_id = "REQ-" + "7" * 5000
+        self.edit("3-define.md", REQ_3, REQ_3.replace("REQ-3", long_id))
+        status, output = self.index()
+        self.assertEqual(status, 0)
+        rows = [line for line in output.splitlines() if line.startswith("| REQ-")]
+        self.assertEqual([row.split(":")[0] for row in rows], ["| REQ-1", "| REQ-2", "| " + long_id])
 
     def test_verdict_counts_the_problems(self) -> None:
         self.files["1-frame.md"] = self.files["1-frame.md"].replace("size: large\n", "")

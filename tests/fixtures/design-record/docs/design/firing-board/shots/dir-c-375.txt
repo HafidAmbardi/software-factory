@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Direction C, Firing curve, the board at 375 px. One curve per view with its band of room.

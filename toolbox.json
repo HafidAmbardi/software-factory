@@ -171,7 +171,7 @@
       "name": "frontend-design",
       "what": "Anthropic's plugin for the look of a user interface and its words, maintained against the models' current defaults. For a repository with a user interface.",
       "jobs": ["visual-direction", "interface-copy"],
-      "install": "claude plugin install frontend-design@claude-plugins-official (only with a user interface)"
+      "install": "claude plugin install frontend-design@claude-plugins-official"
     }
   ],
   "local": [

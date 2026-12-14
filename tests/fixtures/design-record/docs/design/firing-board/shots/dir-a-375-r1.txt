@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Direction A, revised, at 375 px. No top bar; one stack per view, own halves in ink.

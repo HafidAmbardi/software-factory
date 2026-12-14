@@ -58,7 +58,7 @@ Done when `scripts/verify --quick` and `scripts/verify` run real checks and no p
 
 ## 6. Upstream plugins
 
-Run `claude plugin list --json` and compare it with [upstream-plugins.md](upstream-plugins.md). For each plugin that is missing, show its install command and what it is for, and ask before running it. Required plugins come first.
+Run `claude plugin list --json` and compare it with [upstream-plugins.md](upstream-plugins.md). For each plugin that is missing, show its install command and what it is for, and ask before running it. Required plugins come first. Leave out a plugin whose job this repository does not have: `frontend-design` is for a repository with a user interface.
 
 Then tell the user to type `/mattpocock-skills:setup-matt-pocock-skills`. Its author allows only the user to start it. It sets the issue tracker, the triage labels and the layout of the domain docs. Tell them to keep the five default label names, because the sweep and the Queue lane know no others.
 

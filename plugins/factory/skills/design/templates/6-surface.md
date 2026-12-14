@@ -12,7 +12,7 @@ critiqued:
 
 ## Directions
 
-<!-- Only when direction is new. Two or three rows that differ in layout idea, type and colour. Shot: first render, then the revised one. -->
+<!-- Only when direction is new. Two or three rows that differ in layout idea, type and colour. Shot: the first render at the narrowest and the widest width, then the revised ones. -->
 
 | Direction | Layout idea | Type | Colour | Bold element | Wrong for another product because | Shot |
 |---|---|---|---|---|---|---|

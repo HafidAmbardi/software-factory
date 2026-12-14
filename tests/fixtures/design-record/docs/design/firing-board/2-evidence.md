@@ -12,6 +12,8 @@
 | FACT-6 | WCAG 2.2 sets 24 by 24 CSS px as the smallest target and says larger targets help people who cannot point precisely. | desk | https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html |
 | FACT-7 | A member would probably want a message when their firing is unloaded. | synthetic | model |
 | FACT-8 | The tablet has a member picker and the phone has sign-in. No page shows firings; the home page lists one member's pieces. | repo | `src/routes.txt:2` |
+| FACT-9 | The component library's command line lists five components: `Alert`, `Button`, `Heading`, `Sheet`, `Toast`. | repo | `src/components.txt:1` |
+| FACT-10 | The pages that exist use the system typeface in black on white with one blue for links, set in one stylesheet. | repo | `src/app.css:1` |
 
 ## Assumptions
 

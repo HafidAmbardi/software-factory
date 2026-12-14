@@ -1,28 +1,53 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-13T17:19:17Z",
+  "generated_at": "2026-12-14T01:52:10Z",
   "window_days": 30,
   "fingerprint": {
-    "config_hash": "0c61aa99e9ba67cac77db53bef1b13f7d8bad54551041b533d79f5ca8c26eb55",
-    "files": 42,
-    "factory_version": "0.1.0"
+    "config_hash": "5c81c533dffa40ab745215f787b3e85ef3b23663b40dd42ae1ab2a86d17c7e4d",
+    "files": 53,
+    "factory_version": "0.2.0"
   },
-  "pull_requests": null,
+  "pull_requests": {
+    "merged": 0,
+    "agent_merged": 0,
+    "first_pass_ci_rate": null,
+    "median_hours_to_merge": null,
+    "reverts": 0,
+    "revert_rate": null,
+    "lines_added": 0,
+    "lines_deleted": 0
+  },
   "sessions": {
-    "sessions": 4,
-    "user_prompts": 5,
-    "input_tokens": 884,
-    "output_tokens": 1255627,
-    "cache_read_tokens": 59476201,
-    "cache_creation_tokens": 4588516,
+    "sessions": 6,
+    "user_prompts": 20,
+    "input_tokens": 11614,
+    "output_tokens": 14611019,
+    "cache_read_tokens": 1145219732,
+    "cache_creation_tokens": 52391414,
     "by_branch": {
       "HEAD": {
         "sessions": 4,
-        "user_prompts": 5,
-        "input_tokens": 884,
-        "output_tokens": 1255627,
-        "cache_read_tokens": 59476201,
-        "cache_creation_tokens": 4588516
+        "user_prompts": 17,
+        "input_tokens": 11578,
+        "output_tokens": 14569692,
+        "cache_read_tokens": 1140203302,
+        "cache_creation_tokens": 52314679
+      },
+      "factory/design-flow": {
+        "sessions": 1,
+        "user_prompts": 1,
+        "input_tokens": 18,
+        "output_tokens": 19033,
+        "cache_read_tokens": 2622151,
+        "cache_creation_tokens": 43251
+      },
+      "factory/self-setup": {
+        "sessions": 2,
+        "user_prompts": 2,
+        "input_tokens": 18,
+        "output_tokens": 22294,
+        "cache_read_tokens": 2394279,
+        "cache_creation_tokens": 33484
       }
     }
   },
@@ -32,7 +57,6 @@
   },
   "alarms": [],
   "notes": [
-    "Run with --no-network; pull request data was not read.",
-    "No pull request data, so no alarm was evaluated."
+    "Only 0 merged pull requests in the window (alarms need at least 10), so no alarm was evaluated."
   ]
 }

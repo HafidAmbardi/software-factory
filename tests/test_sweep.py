@@ -990,8 +990,8 @@ class IssueRowsTest(unittest.TestCase):
             world.events(number, *events)
         both = "more than one state label: needs-info, ready-for-agent"
         self.assertEqual(decided(world.plan()), [
-            (1, "report", both + "; they were set at the same time"),
-            (2, "report", both + "; they were set at the same time"),
+            (1, "report", both + "; the newest two were set at the same time"),
+            (2, "report", both + "; the newest two were set at the same time"),
             (3, "set-label:ready-for-agent", both + "; the newest stands"),
             (4, "set-label:needs-info", both + "; the newest stands"),
         ])
@@ -2208,6 +2208,7 @@ class OneItemTest(unittest.TestCase):
     ready = "labelled ready by a person with write access"
     stranger = {"author": "carol", "association": "NONE", "title": "zq-title", "body": "zq-body"}
     brief = comment(60, "owner", "## Agent Brief\nDo this.", "OWNER")
+    facts = {"number", "kind", "author", "author_class", "age_days", "labels", "row", "action", "allowed", "reason", "looks"}
 
     def test_whole_plan_holds_the_texts_to_judge_and_not_those_to_build_from(self) -> None:
         world = GitHubWorld(self)
@@ -2241,8 +2242,8 @@ class OneItemTest(unittest.TestCase):
                 plan = world.plan("--item", str(number))
                 self.assertEqual(([item["number"] for item in plan["items"]], plan["counts"]["issues"]), ([number], 1))
                 item = plan["items"][0]
-                self.assertEqual((item["action"], {key: item[key] for key in ("build_from", "title") if key in item}, texts_of(item)),
-                                 (action, {key: expected[key] for key in ("build_from", "title") if key in expected}, texts_of(expected)))
+                self.assertEqual(item["action"], action)
+                self.assertEqual({key: value for key, value in item.items() if key not in self.facts}, expected)
 
     def test_builder_gets_the_texts_that_were_judged(self) -> None:
         colleague = {"author": "alice", "association": "COLLABORATOR"}

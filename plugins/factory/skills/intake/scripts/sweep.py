@@ -3,7 +3,6 @@
 
 Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
-       sweep.py label --repo-dir PATH --item N --set LABEL [--now ISO8601]
        sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       [--body-file PATH] [--now ISO8601]
@@ -21,14 +20,13 @@ have this action and are allowed; counts still covers the whole plan. --format
 report prints Markdown instead: the counts, what allows or stops a write, the
 items in four sections, and the notes.
 
-label reads one open item again, sets the label when the rules still ask for
-exactly that, then removes the other state labels, and prints item, added and
-removed. --all does this for every allowed set-label action of a fresh plan, at
-most 50 in one run, because GitHub limits writes per minute. It prints added (a
-count for each label), refused (a list of item and reason) and left (how many
-wait for another run). A refused item and a failed call leave the exit status at
-0. The run ends early when no write is allowed any more, or at HTTP 403 or 429,
-GitHub's answers to too many requests.
+label --all makes a plan and takes every allowed set-label action in it, at most
+50 in one run, because GitHub limits writes per minute. It reads each item again,
+sets the label when the rules still ask for exactly that, and then removes the
+other state labels. It prints added (a count for each label), refused (a list of
+item and reason) and left (how many wait for another run). A refused item and a
+failed call leave the exit status at 0. The run ends early when no write is
+allowed any more, or at HTTP 403 or 429, GitHub's answers to too many requests.
 
 judge records a verdict on one issue, first in the sweep's one comment there and
 then as the label ready-for-agent, needs-info or ready-for-human. It prints
@@ -1256,22 +1254,11 @@ def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> E
     return entry
 
 
-def apply_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> List[str]:
-    return tracker.set_label(live_entry(tracker, number, SET_LABEL + label, now), label)
-
-
-def run_label(tracker: GitHub, number: int, label: str, now: dt.datetime) -> Dict[str, Any]:
-    if label not in SETTABLE_LABELS:
-        raise Refused("the sweep may not set that label")
-    tracker.sign_in()
-    return {"item": number, "added": label, "removed": apply_label(tracker, number, label, now)}
-
-
 def ends_the_run(problem: Exception) -> bool:
     return isinstance(problem, GateClosed) or (isinstance(problem, ApiFailure) and problem.status in RATE_LIMIT_STATUSES)
 
 
-def run_label_all(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:
+def run_label(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:
     tracker.sign_in()
     require_open_gate(tracker, SET_LABEL)
     items = build_plan(tracker, now)["items"]
@@ -1281,7 +1268,7 @@ def run_label_all(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:
     for item in waiting[:LABEL_LIMIT]:
         label = item["action"][len(SET_LABEL):]
         try:
-            apply_label(tracker, item["number"], label, now)
+            tracker.set_label(live_entry(tracker, item["number"], item["action"], now), label)
         except (Refused, SweepError) as problem:
             refused.append({"item": item["number"], "reason": str(problem)})
             if ends_the_run(problem):
@@ -1356,11 +1343,8 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     plan = commands.add_parser("plan", help="print what the sweep would do; never writes")
     plan.add_argument("--format", choices=("json", "report"), default="json", help="output form (default: json)")
     plan.add_argument("--action", choices=ACTIONS, default=None, help="print only the allowed items with this action")
-    label = commands.add_parser("label", help="set the label the plan proposes, for one item or for all")
-    target = label.add_mutually_exclusive_group(required=True)
-    target.add_argument("--item", type=item_number, help="issue or pull request number; needs --set")
-    target.add_argument("--all", action="store_true", help="every label the plan allows, at most %d in one run" % LABEL_LIMIT)
-    label.add_argument("--set", dest="label", help="the label to set")
+    label = commands.add_parser("label", help="set the labels that the plan allows")
+    label.add_argument("--all", action="store_true", required=True, help="all of them, at most %d in one run" % LABEL_LIMIT)
     judge = commands.add_parser("judge", help="record a readiness verdict for one issue")
     judge.add_argument("--item", type=item_number, required=True, help="issue number")
     judge.add_argument("--verdict", choices=tuple(VERDICT_LABELS), required=True)
@@ -1372,8 +1356,6 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.command == "plan" and args.action and args.format == "report":
         plan.error("--action prints JSON, so it does not go with --format report")
-    if args.command == "label" and args.all == bool(args.label):
-        label.error("--item needs --set, and --all does not take it")
     return args
 
 
@@ -1390,10 +1372,8 @@ def run(args: argparse.Namespace) -> str:
         raise Refused(GITLAB_REFUSAL)
     if args.command == "judge":
         done = run_judge(tracker, args.item, args.verdict, args.body_file, now)
-    elif args.all:
-        done = run_label_all(tracker, now)
     else:
-        done = run_label(tracker, args.item, args.label, now)
+        done = run_label(tracker, now)
     return json.dumps(done) + "\n"
 
 

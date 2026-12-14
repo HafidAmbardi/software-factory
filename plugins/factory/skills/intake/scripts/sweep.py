@@ -217,6 +217,8 @@ class Entry:
     fork: bool = False
     draft: bool = False
     blocked_by: int = 0
+    sub_issues: int = 0
+    closed_sub_issues: int = 0
     vouched: bool = False
 
 
@@ -303,6 +305,12 @@ def counted(count: int, noun: str) -> str:
     return "%d %s%s" % (count, noun, "" if count == 1 else "s")
 
 
+def split_text(total: int, closed: int) -> str:
+    if closed < total:
+        return "split into %s" % counted(total, "sub-issue")
+    return "all %d sub-issues are closed" % total if total > 1 else "its only sub-issue is closed"
+
+
 def days_text(days: Optional[int]) -> str:
     return "an unknown time" if days is None else counted(days, "day")
 
@@ -321,6 +329,10 @@ def is_blank(value: Any) -> bool:
 
 def is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def count_of(value: Any) -> int:
+    return value if is_count(value) else 0
 
 
 def dig(value: Any, *keys: str) -> Any:
@@ -639,7 +651,6 @@ class GitHub(Tracker):
             return None
         labels = row.get("labels") if isinstance(row.get("labels"), list) else []
         names = [label if isinstance(label, str) else dig(label, "name") for label in labels]
-        blocked_by = dig(row, "issue_dependencies_summary", "blocked_by")
         return Entry(
             number=row["number"],
             kind="pull_request" if "pull_request" in row else "issue",
@@ -650,7 +661,9 @@ class GitHub(Tracker):
             created=parse_time(row.get("created_at")),
             updated=parse_time(row.get("updated_at")),
             is_open=row.get("state") == "open",
-            blocked_by=blocked_by if is_count(blocked_by) else 0,
+            blocked_by=count_of(dig(row, "issue_dependencies_summary", "blocked_by")),
+            sub_issues=count_of(dig(row, "sub_issues_summary", "total")),
+            closed_sub_issues=count_of(dig(row, "sub_issues_summary", "completed")),
         )
 
     def entries(self) -> List[Entry]:
@@ -1029,8 +1042,8 @@ def read_marker(body: str) -> Tuple[int, Optional[int]]:
         state = json.loads(marker.group(1)) if marker else None
     except ValueError:
         state = None
-    looks, seen = dig(state, "looks"), dig(state, "last_comment")
-    return looks if is_count(looks) else 0, seen if is_count(seen) else None
+    seen = dig(state, "last_comment")
+    return count_of(dig(state, "looks")), seen if is_count(seen) else None
 
 
 def write_marker(looks: int, seen: Optional[int]) -> str:
@@ -1096,10 +1109,12 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime, 
         return Decision(row_of(entry, "parked"), "report", "labelled %s" % label)
     if entry.kind == "pull_request":
         return decide_pull(tracker, entry, author_class, label, now)
-    if label == "ready-for-agent":
-        return tracker.ready_issue(entry)
     if label == "needs-info":
         return tracker.needs_info_issue(entry)
+    if entry.sub_issues:
+        return Decision("issue-split", "report", split_text(entry.sub_issues, entry.closed_sub_issues))
+    if label == "ready-for-agent":
+        return tracker.ready_issue(entry)
     if author_class == "trusted":
         return tracker.new_issue(entry, room)
     source = "a bot" if author_class == "bot" else "an account without write access"

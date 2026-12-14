@@ -225,6 +225,7 @@ class Entry:
     blocked_by: int = 0
     sub_issues: int = 0
     closed_sub_issues: int = 0
+    asked: Optional[dt.datetime] = None
     vouched: bool = False
 
 
@@ -731,6 +732,8 @@ class GitHub(Tracker):
             raise Unread("more than 100 comments")
         rows = [row for row in nodes(item, "comments") if is_count(row.get("databaseId"))]
         self.threads[entry.number] = list(map(self.comment, rows))
+        asked = map(set_at, label_events(item, "needs-info"))
+        entry.asked = max(asked, default=EPOCH if has_label(entry, "needs-info") else None)
         return item
 
     def newest_label(self, entry: Entry, labels: List[str]) -> Tuple[str, str]:
@@ -752,24 +755,17 @@ class GitHub(Tracker):
                     question, replies = comment, []
             elif same_login(comment.author, entry.author):
                 replies.append(comment)
+        if question is None:
+            replies = [reply for reply in replies if entry.asked is not None and reply.created > entry.asked]
         return question, replies
-
-    def answers(self, question: Optional[Comment], replies: List[Comment]) -> Dict[str, Any]:
-        if not all(map(self.is_vouched, replies)):
-            raise Unread(FOREIGN_REPLY)
-        asked = without_marker(question.body) if question else ""
-        return {"question": without_quotes(asked), "replies": [without_quotes(reply.body) for reply in replies]}
 
     def new_issue(self, entry: Entry, room: bool) -> Decision:
         decision = super().new_issue(entry, room)
-        if not room:
-            return decision
-        self.thread(entry)
-        if not entry.vouched:
-            return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue; %s" % FOREIGN_TEXT)
-        question, replies = self.conversation(entry)
-        answers = self.answers(question, replies) if question and replies else {}
-        decision.extras = {"body": without_quotes(entry.body), **answers}
+        if room:
+            self.thread(entry)
+            if not entry.vouched:
+                return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue; %s" % FOREIGN_TEXT)
+            decision.extras = self.texts(entry)
         return decision
 
     def is_ours(self, row: Any) -> bool:
@@ -844,28 +840,29 @@ class GitHub(Tracker):
         build_from = "the agent brief in comment %d" % brief.id if brief else "the issue body"
         texts = {"brief" if brief else "body": without_quotes(brief.body if brief else entry.body)}
         question, replies = self.conversation(entry)
-        if self.is_trusted(entry.author) and question and replies and (brief is None or question.id > brief.id):
-            texts.update(self.answers(question, replies))
-            ids = ", ".join(str(reply.id) for reply in replies)
-            build_from += " and %s %s" % ("comment" if len(replies) == 1 else "comments", ids)
+        answers = [reply for reply in replies if brief is None or reply.id > brief.id]
+        if answers and self.is_trusted(entry.author):
+            if not all(map(self.is_vouched, answers)):
+                raise Unread(FOREIGN_REPLY)
+            texts["question"] = without_quotes(without_marker(question.body)) if question else ""
+            texts["replies"] = [without_quotes(reply.body) for reply in answers]
+            build_from += " and comment%s %s" % ("" if len(answers) == 1 else "s", ", ".join(str(reply.id) for reply in answers))
         return {"build_from": build_from, **texts}
 
     def needs_info_issue(self, entry: Entry) -> Decision:
         row = "issue-needs-info"
-        asked = max(map(set_at, label_events(self.thread(entry), "needs-info")), default=EPOCH)
+        self.thread(entry)
         question, replies = self.conversation(entry)
         looks, seen = read_marker(question.body) if question else (0, None)
-        new = [reply for reply in replies if reply.id > (seen or 0) and reply.created > asked]
         extras: Dict[str, Any] = {"looks": looks}
-        if not new:
+        if not any(reply.id > (seen or 0) and reply.created > (entry.asked or EPOCH) for reply in replies):
             return Decision(row, "none", "no new reply from the reporter", extras)
         if not entry.vouched:
             return Decision(row, "report", "the reporter replied", extras)
         if looks >= MAX_LOOKS:
             reason = "the reporter replied and the sweep has looked %s" % counted(looks, "time")
             return Decision(row, SET_LABEL + "ready-for-human", reason, extras)
-        extras.update(body=without_quotes(entry.body), **self.answers(question, replies if question else new))
-        return Decision(row, JUDGE, "the reporter replied", extras)
+        return Decision(row, JUDGE, "the reporter replied", {**extras, **self.texts(entry)})
 
     def pull(self, entry: Entry) -> Pull:
         item = self.ask(entry)

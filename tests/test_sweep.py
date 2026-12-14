@@ -2322,7 +2322,7 @@ class PlanOutputTest(unittest.TestCase):
             {"number": 1, "kind": "issue", "author": "owner", "author_class": "trusted", "age_days": 3, "labels": ["agent"],
              "row": "issue-new-trusted", "action": "judge-readiness", "allowed": False,
              "reason": "new issue from a person with write access",
-             "title": "Add dark mode", "body": "Use the system setting."},
+             "title": "Add dark mode", "build_from": "the issue body", "body": "Use the system setting."},
             {"number": 2, "kind": "issue", "author_class": "untrusted", "age_days": 0,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access"},

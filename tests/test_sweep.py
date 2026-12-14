@@ -345,7 +345,7 @@ class GitHubWorld(World):
     config_path = base + "/contents/.factory/config.json"
     listing_path = base + "/issues?state=open&per_page=100&sort=created&direction=asc"
     switch_path = base + "/actions/variables/AGENTS_ENABLED"
-    present_name = "octo/widgets"
+    present = {"full_name": "octo/widgets", "default_branch": "main"}
 
     def __init__(self, case: unittest.TestCase, remote: Optional[str] = "https://github.com/octo/widgets.git",
                  viewer_permission: str = "admin") -> None:
@@ -356,6 +356,7 @@ class GitHubWorld(World):
         self.label_status: Dict[int, int] = {}
         self.per_page = 100
         self.listing_status = 200
+        self.route("GET", self.base, self.present)
         self.route("GET", "user", account("owner"))
         self.permission("owner", viewer_permission)
         self.route("GET", self.switch_path, {"message": "Not Found"}, status=404)
@@ -399,7 +400,7 @@ class GitHubWorld(World):
     def facts(self, number: int, **facts: Any) -> None:
         item = self.items.setdefault(number, {})
         item.update(facts)
-        self.route("QUERY", str(number), {"data": {"repository": {"nameWithOwner": self.present_name, "item": item}}})
+        self.route("QUERY", str(number), {"data": {"repository": {"item": item}}})
 
     def pull(self, number: int, head: Optional[str] = "octo/widgets", merge_state: str = "CLEAN",
              draft: bool = False, **fields: Any) -> int:
@@ -436,9 +437,9 @@ class GitHubWorld(World):
     def verdicts(self, number: int, *verdicts: Dict[str, Any]) -> None:
         self.facts(number, verdicts={"nodes": list(verdicts)})
 
-    def stacked_on(self, number: int, *numbers: int, repo: str = "octo/widgets") -> None:
+    def stacked_on(self, number: int, *numbers: int, repo: str = "octo/widgets", base: str = "main") -> None:
         heads = [{"number": other, "repository": {"nameWithOwner": repo}} for other in numbers]
-        self.facts(number, baseRef={"associatedPullRequests": {"nodes": heads}})
+        self.facts(number, baseRefName=base, baseRef={"associatedPullRequests": {"nodes": heads}})
 
     def changed_since_the_listing(self, number: int, **fields: Any) -> None:
         self.changes[number] = fields
@@ -590,6 +591,33 @@ class RemoteTest(unittest.TestCase):
                 plan = world.plan()
                 self.assertEqual((plan["host"], plan["repo"]), ("github", "octo/widgets"))
                 self.assertEqual({(call["program"], call["hostname"]) for call in world.calls()}, {("gh", "github.com")})
+
+    def test_a_former_name_in_origin_gives_way_to_the_present_one(self) -> None:
+        world = GitHubWorld(self, remote="https://github.com/octo/gadgets.git")
+        world.route("GET", "repos/octo/gadgets", world.present)
+        world.settings(writes="labels")
+        world.issue(1, author="carol", association="NONE")
+        for number, body in (
+            (2, "Blocked by: octo/widgets#20"), (3, "Blocked by: octo/gadgets#20"), (4, "Blocked by: gears/gadgets#20"),
+        ):
+            world.ready_issue(number, body=body)
+        world.ready_issue(5)
+        world.facts(5, closing={"nodes": [closing(30)]})
+        world.stacked_on(world.green_pull(6), 30, base="parent")
+        world.issue(20, labels=["wontfix"])
+        plan = world.plan()
+        self.assertEqual(plan["repo"], "octo/widgets")
+        self.assertEqual(decided(plan)[1:6], [
+            (2, "none", "blocked by 1 open issue"),
+            (3, "none", "blocked by 1 open issue"),
+            (4, "queue", "labelled ready by a person with write access"),
+            (5, "none", "pull request #30 closes it"),
+            (6, "report", "checks passed; only your merge is missing; #30 merges first"),
+        ])
+        self.assertEqual(world.run("label", "--all")[0], 0)
+        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/1/labels"])
+        self.assertEqual({call for call in world.requested() if "gadgets" in call}, {"GET repos/octo/gadgets"})
+        self.assertEqual(world.sent("QUERY 2")["variables"]["name"], "widgets")
 
     def test_subgroup_path_becomes_the_encoded_project_id(self) -> None:
         world = GitLabWorld(self, remote="https://gitlab.com/group/sub/widgets.git")
@@ -1101,17 +1129,6 @@ class IssueRowsTest(unittest.TestCase):
             for number in range(1, 13)
         ])
 
-    def test_pull_requests_are_found_when_origin_holds_a_former_name_of_the_repository(self) -> None:
-        world = GitHubWorld(self)
-        world.present_name = "octo/gadgets"
-        world.ready_issue(1)
-        world.facts(1, closing={"nodes": [closing(30, repo="octo/gadgets")]})
-        world.stacked_on(world.green_pull(2), 30, repo="octo/gadgets")
-        self.assertEqual(decided(world.plan()), [
-            (1, "none", "pull request #30 closes it"),
-            (2, "report", "checks passed; only your merge is missing; #30 merges first"),
-        ])
-
     def test_newest_labelled_event_for_the_label_decides(self) -> None:
         world = GitHubWorld(self)
         world.permission("mallory", "read")
@@ -1513,16 +1530,25 @@ class PullRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         for number in (9, 10, 11, 12, 13):
             world.green_pull(number)
-        world.stacked_on(10, 9)
-        world.stacked_on(11, 12, 10)
-        world.stacked_on(12, 5, repo="carol/widgets")
-        world.stacked_on(13, 13)
+        world.stacked_on(10, 9, base="parent")
+        world.stacked_on(11, 12, 10, base="parent")
+        world.stacked_on(12, 5, repo="carol/widgets", base="parent")
+        world.stacked_on(13, 13, base="parent")
         self.assertEqual(decided(world.plan()), [
             (9, "report", self.ready),
             (10, "report", self.ready + "; #9 merges first"),
             (11, "report", self.ready + "; #10 merges first"),
             (12, "report", self.ready),
             (13, "report", self.ready),
+        ])
+
+    def test_pull_request_from_the_default_branch_goes_before_no_other(self) -> None:
+        world = GitHubWorld(self)
+        world.stacked_on(world.green_pull(9), 12)
+        world.stacked_on(world.green_pull(10), 12, base="release")
+        world.stacked_on(world.green_pull(12), base="release")
+        self.assertEqual(decided(world.plan()), [
+            (9, "report", self.ready), (10, "report", self.ready + "; #12 merges first"), (12, "report", self.ready),
         ])
 
     def test_pull_request_whose_base_branch_is_gone_is_not_a_stack(self) -> None:
@@ -1547,7 +1573,7 @@ class PullRowsTest(unittest.TestCase):
         for number, merge_state in ((1, "CLEAN"), (2, "BLOCKED"), (3, "DIRTY")):
             world.green_pull(number, draft=True, labels=["agent"], merge_state=merge_state)
         world.checks(world.pull(4, draft=True, labels=["agent"]))
-        world.stacked_on(4, 1)
+        world.stacked_on(4, 1, base="parent")
         waits = "an agent's draft that waits for your review"
         self.assertEqual(decided(world.plan()), [
             (1, "report", "checks passed; " + waits),
@@ -2864,7 +2890,13 @@ class ExitStatusTest(unittest.TestCase):
         signed_out.route("GET", "user", {"message": "Bad credentials"}, status=401)
         no_listing = GitHubWorld(self)
         no_listing.listing_status = 500
-        for name, world in (("user", signed_out), ("listing", no_listing)):
+        no_repository = GitHubWorld(self)
+        no_repository.route("GET", GitHubWorld.base, {"message": "Not Found"}, status=404)
+        no_name = GitHubWorld(self)
+        no_name.route("GET", GitHubWorld.base, {"message": "zq-answer"})
+        for name, world in (
+            ("user", signed_out), ("listing", no_listing), ("repository", no_repository), ("name", no_name),
+        ):
             with self.subTest(call=name):
                 status, out, err = world.run("plan")
                 self.assertEqual((status, out), (2, ""))

@@ -27,7 +27,7 @@ NO_FIXTURE = 501
 PLAN_KEYS = {
     "host", "repo", "viewer", "can_write", "enabled", "writes", "generated_at", "limits", "counts", "items", "notes",
 }
-REPORT_SECTIONS = ["Needs you", "Will do", "Ready for the queue", "Deferred"]
+REPORT_SECTIONS = ["Needs you", "Will do", "Ready for the queue", "Deferred", "Waiting"]
 USED_UP = "gh: API rate limit exceeded for user ID 7. If you reach out to GitHub Support for help, include the request ID 1."
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 FAKE_HOST_PROGRAM = r"""#!/bin/sh
@@ -1407,6 +1407,8 @@ class IssueRowsTest(unittest.TestCase):
 
 class PullRowsTest(unittest.TestCase):
     ready = "checks passed; only your merge is missing"
+    running = "its checks are not done"
+    unread = "not all its comments were read"
     authors: Dict[str, Dict[str, Any]] = {
         "the agent": {"labels": ["agent"]},
         "the owner": {},
@@ -1536,7 +1538,8 @@ class PullRowsTest(unittest.TestCase):
         world.comments(11, {**remark, "createdAt": days_ago(3)}, remark, more=True)
         world.comments(12, remark, comment(2, "owner", "Please wait.", "OWNER", age=0.5), more=True)
         self.assertEqual(decided(world.plan()), [
-            (9, "none", None), (10, "none", None), (11, "report", self.ready), (12, "report", "1 comment since the last push"),
+            (9, "none", self.unread), (10, "none", self.unread),
+            (11, "report", self.ready), (12, "report", "1 comment since the last push"),
         ])
 
     def test_change_requests_that_stand_are_counted_by_reviewer(self) -> None:
@@ -1570,15 +1573,15 @@ class PullRowsTest(unittest.TestCase):
                 self.assertNotIn("zq-", world.run("plan", "--format", form)[1])
 
     def test_check_states(self) -> None:
-        cases: Dict[int, Tuple[Tuple[str, ...], Optional[str]]] = {
+        cases: Dict[int, Tuple[Tuple[str, ...], str]] = {
             1: ((), "no checks ran; only your merge is missing"),
             2: (("pass",), self.ready),
             3: (("pass", "skipping"), self.ready),
-            4: (("pass", "pending"), None),
+            4: (("pass", "pending"), self.running),
             5: (("pending", "fail", "pass"), "1 check failed"),
             6: (("pass", "cancel"), "1 check failed"),
             7: (("fail", "cancel", "fail"), "3 checks failed"),
-            8: (("pass", "a bucket of a later version"), None),
+            8: (("pass", "a bucket of a later version"), self.running),
         }
         for status in (200, 308):
             world = GitHubWorld(self)
@@ -1592,13 +1595,13 @@ class PullRowsTest(unittest.TestCase):
 
     def test_what_github_says_about_the_merge_is_the_last_step(self) -> None:
         blocked = "GitHub does not let it merge yet: a required check or review is missing"
-        cases: Tuple[Tuple[str, Tuple[str, ...], Optional[str]], ...] = (
+        cases: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
             ("CLEAN", ("pass",), self.ready),
             ("UNSTABLE", ("pass", "skipping"), self.ready),
             ("CLEAN", (), "no checks ran; only your merge is missing"),
             ("BLOCKED", ("pass",), blocked),
             ("BLOCKED", (), blocked),
-            ("BLOCKED", ("pass", "pending"), None),
+            ("BLOCKED", ("pass", "pending"), self.running),
             ("BLOCKED", ("pass", "fail"), "1 check failed"),
             ("BEHIND", ("pass",), "GitHub does not let it merge yet: its branch is behind the base branch"),
         )
@@ -1606,7 +1609,7 @@ class PullRowsTest(unittest.TestCase):
         for number, (merge_state, buckets, _) in enumerate(cases, start=1):
             world.checks(world.pull(number, merge_state=merge_state), *buckets)
         world.green_pull(9, merge_state="BLOCKED", draft=True)
-        self.assertEqual([item.get("reason") for item in world.plan()["items"]], [reason for _, _, reason in cases] + [None])
+        self.assertEqual([item["reason"] for item in world.plan()["items"]], [reason for _, _, reason in cases] + ["a draft"])
 
     def test_merge_state_still_unknown_is_asked_for_again_within_one_limit_for_the_run(self) -> None:
         world = GitHubWorld(self)
@@ -1666,8 +1669,10 @@ class PullRowsTest(unittest.TestCase):
             world.checks(world.pull(number + 1, age=40, idle=idle), "pending")
             world.checks(world.pull(number + 2, draft=True, labels=["agent"], age=40, idle=idle), "pending")
         stale = "no update for more than 14 days"
-        self.assertEqual(decided(world.plan()),
-                         [(number, "none", None) for number in (1, 2, 3)] + [(number, "report", stale) for number in (4, 5, 6)])
+        self.assertEqual(decided(world.plan()), [
+            (1, "none", "a draft"), (2, "none", self.running), (3, "none", self.running),
+            (4, "report", stale), (5, "report", stale), (6, "report", stale),
+        ])
         world.settings(stale_days=15)
         self.assertEqual({item["action"] for item in world.plan()["items"]}, {"none"})
 
@@ -2032,21 +2037,24 @@ class StageTest(unittest.TestCase):
 
 
 class SwitchTest(unittest.TestCase):
+    unreadable = "The AGENTS_ENABLED switch could not be read, so the queue and every write are off."
+
     def world(self) -> GitHubWorld:
         world = GitHubWorld(self)
         world.settings(writes="judged")
         world.issue(1, author="carol", association="NONE")
         world.issue(2)
         world.issue(3, labels=["needs-triage"], age=40, idle=20)
+        world.ready_issue(4, title="Fix the footer")
         return world
 
     def test_missing_variable_means_enabled(self) -> None:
         plan = self.world().plan()
         self.assertTrue(plan["enabled"])
-        self.assertEqual([item["allowed"] for item in plan["items"]], [True, True, True])
+        self.assertEqual([item["allowed"] for item in plan["items"]], [True, True, True, True])
         self.assertEqual(plan["notes"], [])
 
-    def test_off_values_disable_every_write(self) -> None:
+    def test_off_values_disable_every_write_and_the_queue(self) -> None:
         world = self.world()
         for value in ("false", "0", "off", "no", "FALSE", "Off", " No "):
             world.switch(value)
@@ -2054,9 +2062,23 @@ class SwitchTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertFalse(plan["enabled"])
                 self.assertEqual([item["action"] for item in plan["items"]],
-                                 ["set-label:needs-triage", "judge-readiness", "report"])
-                self.assertEqual([item["allowed"] for item in plan["items"]], [False, False, True])
+                                 ["set-label:needs-triage", "judge-readiness", "report", "queue"])
+                self.assertEqual([item["allowed"] for item in plan["items"]], [False, False, True, False])
                 self.assertEqual(plan["notes"], [])
+        self.assertEqual(world.plan("--action", "queue")["items"], [])
+
+    def test_ready_ticket_waits_in_the_report_while_the_switch_is_off(self) -> None:
+        world = self.world()
+        for value, ready, waiting in (
+            ("on", ['- #4 issue, trusted, 1 day old: build from the issue body ("Fix the footer")'], []),
+            ("off", [], [
+                '- #4 issue, trusted, 1 day old: build from the issue body once the AGENTS_ENABLED switch is on ("Fix the footer")',
+            ]),
+        ):
+            with self.subTest(value=value):
+                world.switch(value)
+                sections = report_sections(world.report())
+                self.assertEqual((sections["Ready for the queue"], sections["Waiting"]), (ready, waiting))
 
     def test_other_values_enable(self) -> None:
         world = self.world()
@@ -2070,8 +2092,8 @@ class SwitchTest(unittest.TestCase):
         world.route("GET", GitHubWorld.switch_path, {"message": "Server Error"}, status=500)
         plan = world.plan()
         self.assertFalse(plan["enabled"])
-        self.assertEqual([item["allowed"] for item in plan["items"]], [False, False, True])
-        self.assertEqual(len([note for note in plan["notes"] if "AGENTS_ENABLED" in note]), 1)
+        self.assertEqual([item["allowed"] for item in plan["items"]], [False, False, True, False])
+        self.assertEqual(plan["notes"], [self.unreadable])
 
     def test_write_commands_refuse_when_the_switch_is_off(self) -> None:
         world = self.world()
@@ -2199,7 +2221,7 @@ class PlanOutputTest(unittest.TestCase):
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access"},
             {"number": 3, "kind": "pull_request", "author": "owner", "author_class": "trusted", "age_days": 1,
-             "row": "pr-open", "action": "none", "allowed": True},
+             "row": "pr-open", "action": "none", "allowed": True, "reason": "a draft"},
             {"number": 4, "kind": "issue", "author_class": "untrusted", "age_days": 1,
              "row": "issue-new-untrusted", "action": "set-label:needs-triage", "allowed": False,
              "reason": "new issue from an account without write access"},
@@ -2270,7 +2292,7 @@ class PlanOutputTest(unittest.TestCase):
         sections = report_sections(report)
         self.assertEqual(list(sections), REPORT_SECTIONS)
         self.assertEqual({name: numbers(lines) for name, lines in sections.items()},
-                         {"Needs you": [2, 4], "Will do": [1], "Ready for the queue": [5], "Deferred": [3]})
+                         {"Needs you": [2, 4], "Will do": [1], "Ready for the queue": [5], "Deferred": [3], "Waiting": [6]})
         summary = report.splitlines()[0]
         self.assertIn("octo/widgets", summary)
         self.assertNotIn("zq-", report)
@@ -2297,7 +2319,7 @@ class PlanOutputTest(unittest.TestCase):
         for number in range(27, 47):
             world.pull(number, author="carol", association="NONE", title="zq-title")
         report = world.report()
-        self.assertIn("; 2 need you, 44 will be done, 0 ready for the queue, 0 deferred.", report.splitlines()[0])
+        self.assertIn("; 2 need you, 44 will be done, 0 ready for the queue, 0 deferred, 0 waiting.", report.splitlines()[0])
         self.assertNotIn("zq-", report)
         judged = "would judge readiness (new issue from a person with write access), but sweep.writes is labels"
         foreign = "set needs-triage (from a fork or from an account without write access)"
@@ -2314,7 +2336,40 @@ class PlanOutputTest(unittest.TestCase):
             ],
             "Ready for the queue": [],
             "Deferred": [],
+            "Waiting": [],
         })
+
+    def test_every_open_item_is_in_the_report_once(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(writes="labels", max_items=1)
+        stranger = {"author": "carol", "association": "NONE"}
+        world.issue(1, labels=["wontfix"], title="zq-title")
+        world.issue(2, labels=["wontfix"], title="zq-title", **stranger)
+        for number in (3, 4):
+            world.issue(number, labels=["needs-info"], title="zq-title", **stranger)
+            world.ready_issue(number + 2, title="zq-title", body="Blocked by: #1")
+        world.facts(world.ready_issue(7)["number"], closing={"nodes": [closing(30)]})
+        for number in (8, 9):
+            world.pull(number, title="zq-title")
+        world.green_pull(10, draft=True)
+        world.green_pull(11)
+        world.issue(12, **stranger)
+        world.issue(13, age=3)
+        world.issue(14, age=2)
+        world.ready_issue(15)
+        report = world.report()
+        sections = report_sections(report)
+        self.assertEqual(sections["Waiting"], [
+            "- 2 issues: labelled wontfix, which the sweep never changes: #1, #2",
+            "- 2 issues, untrusted: no new reply from the reporter: #3, #4",
+            "- 2 issues, trusted: blocked by 1 open issue: #5, #6",
+            "- 1 issue, trusted: pull request #30 closes it: #7",
+            "- 2 pull requests, trusted: its checks are not done: #8, #9",
+            "- 1 pull request, trusted: a draft: #10",
+        ])
+        self.assertEqual(sorted(number for lines in sections.values() for number in numbers(lines)), list(range(1, 16)))
+        self.assertIn("; 2 need you, 1 will be done, 1 ready for the queue, 1 deferred, 10 waiting.", report.splitlines()[0])
+        self.assertNotIn("zq-", report)
 
     def test_a_section_has_at_most_20_lines_and_one_for_the_rest_names_the_numbers(self) -> None:
         for count, last in ((20, '- #20 pull request, trusted, 1 day old: 1 check failed ("Title 20")'),
@@ -2610,7 +2665,6 @@ class LabelCommandTest(unittest.TestCase):
         self.assertEqual(self.labelled(world), [1])
 
     def test_a_switch_that_cannot_be_read_is_not_called_off(self) -> None:
-        unreadable = "The AGENTS_ENABLED switch could not be read, so every write is off."
         world = self.world(3)
 
         def limit_the_calls() -> None:
@@ -2618,9 +2672,9 @@ class LabelCommandTest(unittest.TestCase):
 
         with world.after_each_write(limit_the_calls):
             self.assertEqual(self.label_all(world), {
-                "added": {"needs-triage": 1}, "refused": [{"item": 2, "reason": unreadable}], "left": 1,
+                "added": {"needs-triage": 1}, "refused": [{"item": 2, "reason": SwitchTest.unreadable}], "left": 1,
             })
-        self.assertEqual(world.run("label", "--all"), (1, "", "sweep: %s\n" % unreadable))
+        self.assertEqual(world.run("label", "--all"), (1, "", "sweep: %s\n" % SwitchTest.unreadable))
 
     def test_all_is_refused_before_the_plan_when_no_write_is_allowed(self) -> None:
         switched_off = self.world(2)
@@ -2962,7 +3016,7 @@ class GitLabTest(unittest.TestCase):
         world.merge_request(15, author_id=8, username="project_7_bot", bot=True, pipeline="failed")
         world.merge_request(16, author_id=3, username="guest", labels=["needs-triage"])
         self.assertEqual(decided(world.plan()), [
-            (11, "none", None),
+            (11, "none", PullRowsTest.unread),
             (12, "report", "merge conflict"),
             (13, "report", "no update for more than 14 days"),
             (14, "set-label:needs-triage", "from a fork or from an account without write access"),
@@ -2975,7 +3029,7 @@ class GitLabTest(unittest.TestCase):
         world = GitLabWorld(self)
         for iid, pipeline in ((21, "success"), (22, "created"), (23, None)):
             world.merge_request(iid, labels=["agent"], pipeline=pipeline)
-        self.assertEqual(decided(world.plan()), [(21, "none", None), (22, "none", None), (23, "none", None)])
+        self.assertEqual(decided(world.plan()), [(iid, "none", PullRowsTest.unread) for iid in (21, 22, 23)])
         self.assertEqual([call for call in world.requested() if "/merge_requests/" in call],
                          ["GET projects/group%%2Fsub%%2Fwidgets/merge_requests/%d" % iid for iid in (21, 22, 23)])
 

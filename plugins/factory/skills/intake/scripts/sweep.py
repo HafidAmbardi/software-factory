@@ -107,8 +107,8 @@ GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 OUTSIDE_EDIT = "edited by an account not known to have write access"
 FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
 BOT_SUFFIX = "[bot]"
-MARKER_TEXT = "<!-- factory-sweep"
-MARKER = re.compile(r"<!-- factory-sweep v1 (\{.*?\}) -->")
+# Only the last line counts: a quoted reply and an answer by mail can hold the sweep's whole comment.
+MARKER = re.compile(r"^<!-- factory-sweep v1 (\{.*\}) -->\s*\Z", re.M)
 BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_ \t]*agent brief(?:[ \t]*\([^)\n]*\))?[*_]*:)", re.I | re.M)
 # GitHub writes this line into an issue that somebody makes from a comment or a discussion of another account.
 COPIED_POST = "originally posted by"
@@ -215,11 +215,8 @@ class Comment:
     author: Account
     body: str
     created: dt.datetime
+    marked: bool
     row: Dict[str, Any]
-
-    @property
-    def marked(self) -> bool:
-        return MARKER_TEXT in self.body
 
 
 @dataclass
@@ -688,16 +685,17 @@ class GitHub(Tracker):
     def is_vouched(self, comment: Comment) -> bool:
         return self.is_trusted(comment.author) and self.is_unaltered(comment.row)
 
+    def comment(self, row: Dict[str, Any]) -> Comment:
+        author, body = self.writer(row), text_of(row.get("body"))
+        marked = MARKER.search(body) is not None and self.is_trusted(author)
+        return Comment(row["databaseId"], author, body, parse_time(row.get("createdAt")) or EPOCH, marked, row)
+
     def thread(self, entry: Entry) -> Dict[str, Any]:
         item = self.ask(entry)
         if is_cut(item, "comments"):
             raise Unread("more than 100 comments")
-        self.threads[entry.number] = [
-            Comment(
-                row["databaseId"], self.writer(row), text_of(row.get("body")), parse_time(row.get("createdAt")) or EPOCH, row
-            )
-            for row in nodes(item, "comments") if is_count(row.get("databaseId"))
-        ]
+        rows = [row for row in nodes(item, "comments") if is_count(row.get("databaseId"))]
+        self.threads[entry.number] = list(map(self.comment, rows))
         return item
 
     def newest_label(self, entry: Entry, labels: List[str]) -> str:
@@ -854,7 +852,7 @@ class GitHub(Tracker):
             unread = unread or (is_cut(item, key) and len(newer) == len(rows))
             for row in newer:
                 body, writer = text_of(row.get("body")), self.writer(row)
-                if MARKER_TEXT not in body and self.is_trusted(writer):
+                if not MARKER.search(body) and self.is_trusted(writer):
                     by_author = same_login(writer, author)
                     remarks = [remark for remark in nodes(row, "comments") if not (by_author and remark.get("replyTo"))]
                     waiting += bool(body.strip()) + len(remarks)
@@ -994,19 +992,17 @@ def without_marker(body: str) -> str:
 
 
 def read_marker(body: str) -> Tuple[int, Optional[int]]:
-    looks, seen = 0, None
-    for match in MARKER.finditer(body):
-        try:
-            state = json.loads(match.group(1))
-        except ValueError:
-            continue
-        looks = dig(state, "looks") if is_count(dig(state, "looks")) else 0
-        seen = dig(state, "last_comment") if is_count(dig(state, "last_comment")) else None
-    return looks, seen
+    marker = MARKER.search(body)
+    try:
+        state = json.loads(marker.group(1)) if marker else None
+    except ValueError:
+        state = None
+    looks, seen = dig(state, "looks"), dig(state, "last_comment")
+    return looks if is_count(looks) else 0, seen if is_count(seen) else None
 
 
 def write_marker(looks: int, seen: Optional[int]) -> str:
-    return "%s v1 %s -->" % (MARKER_TEXT, json.dumps({"looks": looks, "last_comment": seen}, separators=(",", ":")))
+    return "<!-- factory-sweep v1 %s -->" % json.dumps({"looks": looks, "last_comment": seen}, separators=(",", ":"))
 
 
 def known_labels(names: List[Any]) -> List[str]:

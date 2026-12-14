@@ -312,24 +312,34 @@ class CommandLineTest(unittest.TestCase):
         previous = collect_metrics.read_previous(self.out, "2000-02-01.json")
         self.assertEqual(previous["pull_requests"]["first_pass_ci_rate"], 1.0)
 
-    def network_snapshot(self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = ()) -> Dict[str, Any]:
+    def network_snapshot(
+        self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = (), states: Any = None
+    ) -> Dict[str, Any]:
         self.calls: List[List[str]] = []
+
+        def commits_of(number: int) -> List[Dict[str, Any]]:
+            if number in broken:
+                raise collect_metrics._GhError("gh exited with status 1")
+            return [
+                {
+                    "oid": "%d-%d" % (number, index),
+                    "message": (messages or {}).get(number, "Do it") if index == 0 else "Go on",
+                    "statusCheckRollup": {"state": state} if state else None,
+                }
+                for index, state in enumerate((states or {}).get(number, ["SUCCESS", None]))
+            ]
 
         def fake_gh(args: List[str]) -> Any:
             self.calls.append(args)
             if args[:2] == ["pr", "list"]:
                 return [{key: value for key, value in entry.items() if key != "commits"} for entry in prs]
-            commits = re.match(r"repos/o/r/pulls/(\d+)/commits\?per_page=100$", args[-1])
-            if commits:
-                number = int(commits.group(1))
-                if number in broken:
-                    raise collect_metrics._GhError("gh exited with status 1")
-                return [
-                    {"sha": "%d-first" % number, "commit": {"message": (messages or {}).get(number, "Do it")}},
-                    {"sha": "%d-second" % number, "commit": {"message": "Fix the first"}},
-                ]
-            if re.match(r"repos/o/r/commits/\d+-first/check-runs\?per_page=100$", args[-1]):
-                return {"check_runs": [{"conclusion": "success"}]}
+            listed = re.match(r"repos/o/r/pulls/(\d+)/commits\?per_page=100$", args[-1])
+            if listed:
+                return [{"sha": c["oid"], "commit": c} for c in commits_of(int(listed.group(1)))]
+            checked = re.match(r"repos/o/r/commits/(\d+)-(\d+)/check-runs\?per_page=100$", args[-1])
+            if checked:
+                rollup = commits_of(int(checked.group(1)))[int(checked.group(2))]["statusCheckRollup"]
+                return {"check_runs": [{"conclusion": rollup["state"].lower()}] if rollup else []}
             raise AssertionError(args)
 
         return collect_metrics.build_snapshot(
@@ -342,6 +352,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 1.0)
         self.assertAlmostEqual(snapshot["per_merged_pr"]["user_prompts"], round(1 / 12, 2))
         self.assertEqual(snapshot["alarms"], [])
+
+    def test_the_first_pass_rate_reads_the_first_push_and_not_the_first_commit(self) -> None:
+        snapshot = self.network_snapshot([pr(1, 1), pr(2, 1), pr(3, 1)], states={
+            1: [None, None, "SUCCESS"],
+            2: [None, "FAILURE", "SUCCESS"],
+            3: [None, None],
+        })
+        self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 0.5)
 
     def test_the_list_call_leaves_out_commits_which_github_refuses_for_more_than_49_pull_requests(self) -> None:
         self.network_snapshot([pr(1, 1)])

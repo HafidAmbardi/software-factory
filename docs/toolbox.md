@@ -18,7 +18,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
-| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy. | start-the-app |
+| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy, and the design flow takes its screenshots there. | start-the-app |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
 | `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |

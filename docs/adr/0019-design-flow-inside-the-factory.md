@@ -25,7 +25,7 @@ The owner asked for a user interface flow that can be used or skipped: "think ab
 - Design skills work during the build, not only before it. The build makes every screen with `frontend-design`, with `DESIGN.md` and the design tokens as its brief. The UI rule file that setup writes loads by itself when an interface file is touched. Stage 7 puts the built screens in front of the critic.
 - Work that is split into tickets runs stage 7 once, as a last ticket that all the others block. A ticket alone cannot pass it, because the check wants every specification shown as built.
 - Small changes and bugs skip the flow. The three sizes are set by counting screens. No source gives those thresholds; they are this factory's choice.
-- The owner answers at three points: the frame, the trade-offs and the visual direction. That fits an owner who wants few questions. It also means every other choice is the flow's, so each is written down with who made it.
+- The owner answers at three points: the frame, the trade-offs and the visual direction. A later stage that changes a row they confirmed goes back to them. That fits an owner who wants few questions. It also means every other choice is the flow's, so each choice between alternatives is written down with who made it.
 - Stage files and templates are read one at a time. A session that never designs a screen loads nothing of the flow. The full lane's file holds one paragraph about it, 620 characters, which is read when that lane is chosen. A repository with a user interface that installs `frontend-design` also carries that plugin's line in the skill list of every session, about 51 tokens.
 
 ## Evidence

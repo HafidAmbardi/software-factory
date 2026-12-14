@@ -1979,7 +1979,7 @@ class RatioFunctionTest(unittest.TestCase):
     def test_hsl_matches_the_same_colour_in_hex(self) -> None:
         pairs = [
             ("hsl(0 100% 50%)", "#ff0000"),
-            ("hsl(120deg, 100%, 25%)", "#008000"),
+            ("hsl(120deg, 100%, 25%)", "rgb(0 127.5 0)"),
             ("hsl(0.6667turn 100% 50%)", "#0000ff"),
             ("hsla(0, 0%, 0%, 0.5)", "rgba(0, 0, 0, 0.5)"),
         ]

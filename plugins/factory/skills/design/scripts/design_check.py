@@ -19,9 +19,10 @@ With --json it prints one object: {"stage", "size", "problems": [{"file",
 "line", "message"}], "summary"}. The summary holds stage, size, items (the
 number of items of each kind), decisions (the number of DECISION items of each
 type), direction (new, inherited or null), open_assumptions,
-unvalidated_requirements (requirements that cite assumptions only),
-open_issues (id and severity) and unchecked (colour pairs whose contrast could
-not be computed).
+unvalidated_requirements (requirements that cite assumptions only) and
+open_issues (id and severity). Every value taken from the record or the token
+file is printed with its control and other non-printable characters escaped,
+so it cannot add lines to the text output.
 
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
 medium, large or xlarge. 6-surface.md starts with one that holds direction:
@@ -113,9 +114,11 @@ Problems reported:
   text outside HTML comments under its ## Direction heading;
 - from stage 6: no table in 6-surface.md with Text and Background columns, a
   token file that is missing or is not a JSON object, a token that is missing,
-  is a group, is an alias cycle or is not a colour, and a pair whose WCAG 2
-  contrast ratio is below 4.5 (Use text, the default) or 3 (Use large-text or
-  ui). The ratio is cut to two decimals, never rounded up;
+  is a group, is an alias cycle or is not a colour, a pair whose contrast
+  cannot be computed, and a pair whose WCAG 2 contrast ratio is below 4.5 (Use
+  text, the default) or 3 (Use large-text or ui). The ratio is cut to two
+  decimals, never rounded up. Exit 0 at stage 6 or 7 means that every pair was
+  computed and meets its ratio;
 - from stage 7 a CHECK whose Result is fail or not-run.
 
 A path is inside a folder when its real path is, so a link that leads out of
@@ -123,11 +126,13 @@ the record folder or the repository root is refused: for a stage file, the
 token file, docs/design/DESIGN.md and every path a cell names.
 
 Token values follow `{dot.path}` aliases. Colours read: #rgb, #rgba, #rrggbb,
-#rrggbbaa, rgb() and rgba(), oklch(), and the Design Tokens object form with
-colorSpace srgb, oklch or oklab. Another colorSpace is read from its hex
-member; without one, and for other CSS colour functions, the pair is listed
-under unchecked and does not fail. Text with alpha below 1 is composited over
-its background in sRGB first; a background with alpha below 1 is unchecked.
+#rrggbbaa, rgb() and rgba(), hsl() and hsla(), oklch(), and the Design Tokens
+object form with colorSpace srgb, oklch or oklab, in any case. Its srgb
+components and its alpha are numbers from 0 to 1, and an oklch chroma is not
+negative. Another colorSpace is read from its hex member. A colour without
+one, another CSS colour function, a number out of range and a background with
+alpha below 1 are problems. Text with alpha below 1 is composited over its
+background in sRGB first.
 
 Tests call two pure functions: contrast_ratio(text, background), which takes
 two colour values as a token file holds them, and format_ratio(ratio).
@@ -136,6 +141,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import colorsys
 import itertools
 import json
 import math
@@ -248,13 +254,14 @@ SECURE_URL = re.compile(r"https://[^\s/?#]", re.IGNORECASE)
 WORD_SEPARATOR = re.compile(r"[\s,]+")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 SECTION_END = re.compile(r"#{1,2}\s")
-LINE_SUFFIX = re.compile(r"(?::\d+(?:-\d+)?)+$")
+LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 ALIAS = re.compile(r"\{([^{}]+)\}")
-HEX = re.compile(r"#((?:[0-9A-Fa-f]{3,4}){1,2})")
+HEX = re.compile(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})")
 CSS_FUNCTION = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\((.*)\)", re.DOTALL)
-CSS_QUANTITY = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(%|[A-Za-z]*)")
+CSS_QUANTITY = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(%|[A-Za-z]*)")
 ANGLE_UNITS: Dict[str, float] = {"": 1.0, "deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
-UNREAD_CSS_FUNCTIONS = ("hsl", "hsla", "hwb", "lab", "lch", "oklab", "color", "color-mix")
+UNREAD_CSS_FUNCTIONS = ("hwb", "lab", "lch", "oklab", "color", "color-mix")
+READ_SPACES = ("srgb", "oklch", "oklab")
 OKLCH_CHROMA_AT_100_PERCENT = 0.4
 
 Rgba = Tuple[float, float, float, float]
@@ -264,7 +271,7 @@ class ColorError(ValueError):
     pass
 
 
-class Uncheckable(Exception):
+class Unreadable(Exception):
     pass
 
 
@@ -661,8 +668,17 @@ def is_path(word: str) -> bool:
     return "/" in word and "://" not in word
 
 
+def without_line_suffix(word: str) -> str:
+    end = len(word)
+    while True:
+        start = word.rfind(":", 0, end)
+        if start <= 0 or not LINE_NUMBERS.fullmatch(word, start + 1, end):
+            return word[:end]
+        end = start
+
+
 def path_problem(word: str, roots: Sequence[str], need: Optional[str]) -> Optional[str]:
-    path = LINE_SUFFIX.sub("", word).rstrip("/")
+    path = without_line_suffix(word).rstrip("/")
     if not path:
         return "it names no path"
     if os.path.isabs(path):
@@ -983,7 +999,7 @@ def css_number(token: str, usage: str, percent_of: Optional[float] = None, units
     if unit == "%" and percent_of is not None:
         return number / 100 * percent_of
     scale = (units or {"": 1.0}).get(unit)
-    if scale is None:
+    if scale is None or not math.isfinite(number * scale):
         raise ColorError(usage)
     return number * scale
 
@@ -1006,6 +1022,15 @@ def color_from_oklch_function(body: str) -> Rgba:
     return (red, green, blue, clamp(css_number(alpha, usage, percent_of=1.0)))
 
 
+def color_from_hsl_function(body: str) -> Rgba:
+    usage = "hsl() takes a hue, a saturation, a lightness and an optional alpha"
+    parts, alpha = css_arguments(body, usage)
+    hue = css_number(parts[0], usage, units=ANGLE_UNITS) % 360 / 360
+    saturation, lightness = (clamp(css_number(part, usage, percent_of=100.0) / 100) for part in parts[1:])
+    red, green, blue = colorsys.hls_to_rgb(hue, lightness, saturation)
+    return (srgb_to_linear(red), srgb_to_linear(green), srgb_to_linear(blue), clamp(css_number(alpha, usage, percent_of=1.0)))
+
+
 def color_from_string(text: str) -> Rgba:
     if text.startswith("#"):
         return color_from_hex(text)
@@ -1015,9 +1040,11 @@ def color_from_string(text: str) -> Rgba:
         return color_from_rgb_function(match.group(2))
     if match and name == "oklch":
         return color_from_oklch_function(match.group(2))
+    if match and name in ("hsl", "hsla"):
+        return color_from_hsl_function(match.group(2))
     if name in UNREAD_CSS_FUNCTIONS:
-        raise Uncheckable("is written as %s(), which this check does not read" % name)
-    raise ColorError("write it as hex, rgb(), oklch() or a Design Tokens colour object")
+        raise Unreadable("it is written as %s()" % name)
+    raise ColorError("write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object")
 
 
 def is_number(value: Any) -> bool:
@@ -1032,30 +1059,39 @@ def component(value: Any) -> float:
     return float(value)
 
 
+def in_range(value: float, low: float, high: float, message: str) -> float:
+    if not low <= value <= high:
+        raise ColorError(message)
+    return value
+
+
 def color_from_object(value: Dict[str, Any]) -> Rgba:
     alpha = value.get("alpha", 1)
     if not is_number(alpha):
         raise ColorError("alpha is a number from 0 to 1")
+    in_range(alpha, 0.0, 1.0, "alpha is a number from 0 to 1")
     space = value.get("colorSpace")
-    if space in ("srgb", "oklch", "oklab"):
+    key = space.lower() if isinstance(space, str) else ""
+    if key in READ_SPACES:
         components = value.get("components")
         if not isinstance(components, list) or len(components) != 3:
             raise ColorError("components holds three numbers")
         first, second, third = (component(entry) for entry in components)
-        if space == "srgb":
-            rgb = (srgb_to_linear(clamp(first)), srgb_to_linear(clamp(second)), srgb_to_linear(clamp(third)))
-        elif space == "oklab":
+        if key == "srgb":
+            channels = (in_range(entry, 0.0, 1.0, "srgb components are numbers from 0 to 1") for entry in (first, second, third))
+            rgb = tuple(srgb_to_linear(channel) for channel in channels)
+        elif key == "oklab":
             rgb = oklab_to_linear(first, second, third)
         else:
-            rgb = oklch_to_linear(first, second, third)
-        return rgb + (clamp(alpha),)
+            rgb = oklch_to_linear(first, in_range(second, 0.0, math.inf, "oklch chroma is not negative"), third)
+        return (rgb[0], rgb[1], rgb[2], float(alpha))
     fallback = value.get("hex")
     if not isinstance(fallback, str):
-        if isinstance(space, str) and space:
-            raise Uncheckable("is in the colour space %s and has no hex" % space)
+        if key:
+            raise Unreadable("it is in the colour space %s and has no hex" % space)
         raise ColorError("a colour object needs a colorSpace")
     red, green, blue, hex_alpha = color_from_hex(fallback.strip())
-    return (red, green, blue, clamp(alpha) if "alpha" in value else hex_alpha)
+    return (red, green, blue, float(alpha) if "alpha" in value else hex_alpha)
 
 
 def parse_color(value: Any) -> Rgba:
@@ -1063,7 +1099,7 @@ def parse_color(value: Any) -> Rgba:
         return color_from_object(value)
     if isinstance(value, str):
         return color_from_string(value.strip())
-    raise ColorError("write it as hex, rgb(), oklch() or a Design Tokens colour object")
+    raise ColorError("write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object")
 
 
 def luminance(red: float, green: float, blue: float) -> float:
@@ -1072,7 +1108,7 @@ def luminance(red: float, green: float, blue: float) -> float:
 
 def ratio_between(text: Rgba, background: Rgba) -> float:
     if background[3] < 1:
-        raise Uncheckable("the background is not opaque")
+        raise Unreadable("the background is not opaque")
     alpha = text[3]
     mixed = [
         front if alpha >= 1 else srgb_to_linear(alpha * linear_to_srgb(front) + (1 - alpha) * linear_to_srgb(back))
@@ -1101,11 +1137,13 @@ def find_token(tokens: Dict[str, Any], path: str) -> Optional[Dict[str, Any]]:
 
 def resolve_token(tokens: Dict[str, Any], path: str) -> Any:
     trail: List[str] = []
+    seen: Set[str] = set()
     current = path
     while True:
-        if current in trail:
+        if current in seen:
             raise _TokenError("is an alias cycle: %s" % " -> ".join(trail + [current]))
         trail.append(current)
+        seen.add(current)
         token = find_token(tokens, current)
         reached = "" if current == path else "leads to {%s}, which " % current
         if token is None:
@@ -1123,17 +1161,24 @@ def shown(value: Any) -> str:
     return quoted(value if isinstance(value, str) else json.dumps(value))
 
 
-def token_color(tokens: Dict[str, Any], label: str, path: str) -> Tuple[Optional[Rgba], str, str]:
+def token_color(tokens: Dict[str, Any], label: str, path: str) -> Tuple[Optional[Rgba], str]:
     try:
         value = resolve_token(tokens, path)
     except _TokenError as exc:
-        return None, "%s token %s %s" % (label, path, exc), ""
+        return None, "%s token %s %s" % (label, path, exc)
     try:
-        return parse_color(value), "", ""
+        return parse_color(value), ""
     except ColorError as exc:
-        return None, "%s token %s has the value %s, which is not a colour: %s" % (label, path, shown(value), exc), ""
-    except Uncheckable as exc:
-        return None, "", "%s token %s %s" % (label, path, exc)
+        reason = str(exc)
+    except (ValueError, OverflowError):
+        reason = "a number in it is out of range"
+    except Unreadable as exc:
+        return None, (
+            "%s token %s has the value %s, which this check cannot read, so the contrast cannot be computed: %s; "
+            "write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object in srgb, oklch or oklab"
+            % (label, path, shown(value), exc)
+        )
+    return None, "%s token %s has the value %s, which is not a colour: %s" % (label, path, shown(value), reason)
 
 
 def token_path(cell: str) -> str:
@@ -1208,7 +1253,7 @@ def check_contrast(
     declared: Optional[Tuple[str, int]],
     tables: List[Table],
     problems: List[Problem],
-) -> List[Dict[str, Any]]:
+) -> None:
     surface = STAGE_FILES[CONTRAST_STAGE]
     contrast_tables = [table for table in tables if "text" in table.columns and "background" in table.columns]
     rows = [row for table in contrast_tables for row in contrast_rows(table)]
@@ -1224,7 +1269,6 @@ def check_contrast(
             "the contrast table names no pair of tokens; give each row a Text and a Background token",
         ))
     tokens = load_tokens(directory, repo, declared, problems)
-    unchecked: List[Dict[str, Any]] = []
     for line, text, background, raw_use in rows:
         if not text or not background:
             named, absent = ("Text", "Background") if text else ("Background", "Text")
@@ -1238,22 +1282,16 @@ def check_contrast(
             continue
         if tokens is None:
             continue
-        front, front_problem, front_skip = token_color(tokens, "Text", text)
-        back, back_problem, back_skip = token_color(tokens, "Background", background)
+        front, front_problem = token_color(tokens, "Text", text)
+        back, back_problem = token_color(tokens, "Background", background)
         broken = [message for message in (front_problem, back_problem) if message]
-        skipped = [message for message in (front_skip, back_skip) if message]
-        if front is not None and back is not None and back[3] < 1:
-            skipped.append("Background token %s is not opaque" % background)
+        if back is not None and back[3] < 1:
+            broken.append(
+                "Background token %s is not opaque, so the contrast cannot be computed; give the pair an opaque "
+                "background" % background
+            )
         if broken:
             problems.extend(Problem(surface, line, message) for message in broken)
-        elif skipped:
-            unchecked.append({
-                "file": surface,
-                "line": line,
-                "text": text,
-                "background": background,
-                "reason": "; ".join(skipped),
-            })
         elif front is not None and back is not None:
             ratio = ratio_between(front, back)
             if ratio + EPSILON < THRESHOLDS[use]:
@@ -1262,7 +1300,6 @@ def check_contrast(
                     "%s on %s has a contrast ratio of %s:1; %s needs at least %g:1"
                     % (text, background, format_ratio(ratio), use, THRESHOLDS[use]),
                 ))
-    return unchecked
 
 
 def read_choice(
@@ -1335,9 +1372,7 @@ def ordered(problems: List[Problem]) -> List[Problem]:
     return sorted(problems, key=lambda problem: (rank.get(problem.file, len(rank) + 1), problem.file, problem.line))
 
 
-def summarise(
-    stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item], unchecked: List[Dict[str, Any]]
-) -> Dict[str, Any]:
+def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item]) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
         "stage": stage,
@@ -1353,7 +1388,6 @@ def summarise(
             item.id for item in items if item.prefix == "REQ" and are_all(item.cites, by_id, is_assumption)
         ],
         "open_issues": [{"id": item.id, "severity": severity_of(item)} for item in items if is_open_issue(item)],
-        "unchecked": unchecked,
     }
 
 
@@ -1406,21 +1440,22 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
-    unchecked: List[Dict[str, Any]] = []
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
-        unchecked = check_contrast(
-            directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems
-        )
+        check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     return {
         "stage": stage,
         "size": size,
         "problems": [problem._asdict() for problem in ordered(problems)],
-        "summary": summarise(stage, size, direction, by_id, unchecked),
+        "summary": summarise(stage, size, direction, by_id),
     }
 
 
 def listed(entries: List[str]) -> str:
     return ", ".join(entries) or "none"
+
+
+def printable(text: str) -> str:
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
 
 
 def text_report(result: Dict[str, Any]) -> List[str]:
@@ -1438,11 +1473,7 @@ def text_report(result: Dict[str, Any]) -> List[str]:
         "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
         for issue in summary["open_issues"]
     ]))
-    lines.append("unchecked colour pairs: %s" % listed([
-        "%s:%d %s on %s (%s)" % (pair["file"], pair["line"], pair["text"], pair["background"], pair["reason"])
-        for pair in summary["unchecked"]
-    ]))
-    return lines
+    return [printable(line) for line in lines]
 
 
 def default_repo(directory: Path) -> Path:

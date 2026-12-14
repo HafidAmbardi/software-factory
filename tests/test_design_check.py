@@ -1381,6 +1381,7 @@ class ScreenStateTest(RecordTestCase):
     def test_not_needed_row_that_puts_the_state_off(self) -> None:
         for reason, shown in (
             ("Not designed yet", "Not designed"),
+            ("Not yet designed", "Not yet designed"),
             ("NOT  DESIGNED in this round", "NOT  DESIGNED"),
             ("TODO", "TODO"),
             ("Loading is TBD.", "TBD"),
@@ -1400,8 +1401,15 @@ class ScreenStateTest(RecordTestCase):
         self.assert_problems([("5-skeleton.md", self.skeleton_line("| TODO |"), '"TODO" as its Reason')], "--stage", "5")
 
     def test_reason_that_mentions_design_or_todos_in_passing(self) -> None:
-        self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | The order is designed into the page; no todo waits |")
-        self.assert_passes()
+        for reason in (
+            "The order is designed into the page; no todo waits",
+            "The page is not designed to wait: the order is already in it",
+            "A kiosk is not designed for a slow line, so the order ships with the page",
+        ):
+            with self.subTest(reason=reason):
+                self.reset()
+                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
+                self.assert_passes()
 
     def test_reason_in_a_second_row_closes_the_gap(self) -> None:
         self.add_row("5-skeleton.md", NO_ERROR, "| Review | loading | |")

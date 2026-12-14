@@ -148,9 +148,9 @@ Problems reported:
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
   needed row that names a screen no STATE has or an unknown kind. A Reason
-  that holds "not designed" in any case, or the word TODO or TBD, puts the
-  state off instead of saying why it cannot occur: the row is a problem and
-  settles nothing;
+  that holds "not designed" or "not yet designed" in any case, unless "to" or
+  "for" follows, or the word TODO or TBD, puts the state off instead of saying
+  why it cannot occur: the row is a problem and settles nothing;
 - an ISSUE of severity 3 or 4 in a file at or below the stage that is open,
   or that is accepted while no DECISION whose By is owner cites it;
 - from stage 6 a missing or invalid direction, direction new without a
@@ -351,7 +351,7 @@ LITERAL_COLOUR = re.compile(
 )
 UNFINISHED_WORDS = r"\b(?:TODO|TBD)\b"
 PLACEHOLDER = re.compile(r"(?i:lorem)|" + UNFINISHED_WORDS)
-PUT_OFF_REASON = re.compile(r"(?i:not\s+designed)|" + UNFINISHED_WORDS)
+PUT_OFF_REASON = re.compile(r"(?i:not\s+(?:yet\s+)?designed(?!\s+(?:to|for)\b))|" + UNFINISHED_WORDS)
 LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 MODEL_WORD = re.compile(r"\bmodel\b", re.IGNORECASE)

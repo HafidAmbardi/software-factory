@@ -13,6 +13,11 @@
 | STEP-7 | Full | Board | Sees that the firing is full and which firing of that kind comes next. | REQ-3 |
 | STEP-8 | Claim | Board | The tablet is offline: sees the last known board and its age, and cannot claim. | REQ-1 |
 
+## Walkthrough
+
+- STEP-4, did it work: first no. The count dropped, and nothing said whose halves they were. The step now marks them as theirs.
+- STEP-7, what next: first no. A full firing left the member with nothing to do. The step now names the next firing of that kind.
+
 ## Decisions
 
 | id | Decision | Type | By | Cites | Rejected |

@@ -128,8 +128,9 @@ Problems reported:
 - from stage 3 an outcome BRIEF that no REQ cites, from stage 4 a must or
   should REQ that no STEP cites, from stage 5 a STEP that no STATE cites, from
   stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
-- from stage 5 a large or xlarge record without a DECISION, and a STEP whose
-  Screen no STATE has;
+- from stage 4 a large or xlarge record without a DECISION in
+  4-structure.md, the choice between two structures;
+- from stage 5 a STEP whose Screen no STATE has;
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
   needed row that names a screen no STATE has or an unknown kind;
@@ -196,7 +197,7 @@ STAGE_FILES: Dict[int, str] = {
 SIZES = ("medium", "large", "xlarge")
 SIZES_THAT_NEED_A_DECISION = ("large", "xlarge")
 DIRECTIONS = ("new", "inherited")
-DECISION_STAGE = 5
+DECISION_STAGE = 4
 SCREEN_STAGE = 5
 DIRECTION_STAGE = 6
 CONTRAST_STAGE = 6
@@ -1040,13 +1041,16 @@ def check_coverage(
             ))
 
 
-def check_decisions(items: List[Item], stage: int, size: Optional[str], problems: List[Problem]) -> None:
-    if stage < DECISION_STAGE or size not in SIZES_THAT_NEED_A_DECISION:
+def check_decisions(
+    items: List[Item], stage: int, size: Optional[str], present: Sequence[int], problems: List[Problem]
+) -> None:
+    if stage < DECISION_STAGE or DECISION_STAGE not in present or size not in SIZES_THAT_NEED_A_DECISION:
         return
-    if not any(item.prefix == "DECISION" for item in items):
+    if not any(item.prefix == "DECISION" and item.stage == DECISION_STAGE for item in items):
         problems.append(Problem(
             STAGE_FILES[DECISION_STAGE], 0,
-            "the record has no DECISION; from stage %d a %s record needs at least one" % (DECISION_STAGE, size),
+            "the file holds no DECISION; a %s record compares two structures in stage %d and records the choice "
+            "there as a DECISION" % (size, DECISION_STAGE),
         ))
 
 
@@ -1743,7 +1747,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_out_steps(items, by_id, stage, problems)
     check_decision_types(items, by_id, problems)
     check_coverage(items, by_id, stage, list(sources), problems)
-    check_decisions(items, stage, size, problems)
+    check_decisions(items, stage, size, list(sources), problems)
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
     check_open_issues(by_id, stage, problems)
     check_results(items, stage, problems)

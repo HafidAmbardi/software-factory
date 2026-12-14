@@ -95,6 +95,10 @@ confirmed: 2026-12-01
 |---|---|---|---|
 | STEP-1 | Enter the delivery address | Address form | REQ-1 |
 | STEP-2 | Review the order and its total | Review | REQ-2, REQ-1 |
+
+| Id | Decision | Type | By | Cites | Rejected |
+|---|---|---|---|---|---|
+| DECISION-9 | Review gets its own screen | evidence | agent | FACT-3, STEP-2 | One long page with the form |
 """,
     "5-skeleton.md": """# Skeleton
 
@@ -362,10 +366,10 @@ class ValidRecordTest(RecordTestCase):
                     "STATE": 3,
                     "SPEC": 2,
                     "CHECK": 0,
-                    "DECISION": 1,
+                    "DECISION": 2,
                     "ISSUE": 1,
                 },
-                "decisions": {"evidence": 1, "direction": 0, "constraint": 0, "assumption": 0},
+                "decisions": {"evidence": 2, "direction": 0, "constraint": 0, "assumption": 0},
                 "direction": "inherited",
                 "open_assumptions": ["ASSUME-1"],
                 "unvalidated_requirements": [],
@@ -638,6 +642,8 @@ class ItemTableTest(RecordTestCase):
             "# Structure\n\nId | Step | Screen | Cites\n---|---|---|---\n"
             "STEP-1 | Enter the delivery address | Address form | REQ-1\n"
             "STEP-2 | Review the order and its total | Review | REQ-2, REQ-1\n"
+            "\nId | Decision | Type | By | Cites | Rejected\n---|---|---|---|---|---\n"
+            "DECISION-9 | Review gets its own screen | evidence | agent | FACT-3, STEP-2 | One long page with the form\n"
         )
         self.assertEqual(self.assert_passes()["summary"]["items"]["STEP"], 2)
 
@@ -837,7 +843,7 @@ class CitationTest(RecordTestCase):
             "| Id | Issue | Severity | Status | Cites |", "| ISSUE-2 | Thin focus ring | 1 | open | SPEC-1 |"
         )
         data = self.assert_passes()
-        self.assertEqual((data["summary"]["items"]["DECISION"], data["summary"]["items"]["ISSUE"]), (2, 2))
+        self.assertEqual((data["summary"]["items"]["DECISION"], data["summary"]["items"]["ISSUE"]), (3, 2))
 
     def test_item_may_cite_an_earlier_file_it_need_not_cite(self) -> None:
         self.edit(
@@ -1013,31 +1019,32 @@ class CoverageTest(RecordTestCase):
 
 
 class DecisionTest(RecordTestCase):
-    def drop_decisions(self) -> None:
-        self.files["3-define.md"] = self.files["3-define.md"].split("| Id | Decision |")[0]
+    def drop_structure_decisions(self) -> None:
+        self.files["4-structure.md"] = self.files["4-structure.md"].split("| Id | Decision |")[0]
 
-    def test_large_record_needs_a_decision_from_stage_5(self) -> None:
+    def test_large_record_needs_a_structure_decision_from_stage_4(self) -> None:
         for size in ("large", "xlarge"):
             with self.subTest(size=size):
                 self.reset()
                 self.edit("1-frame.md", "size: large", "size: %s" % size)
-                self.drop_decisions()
-                expected = [("5-skeleton.md", 0, "no DECISION")]
+                self.drop_structure_decisions()
+                expected = [("4-structure.md", 0, "a %s record compares two structures in stage 4" % size)]
                 self.assert_problems(expected)
-                self.assert_problems(expected, "--stage", "5")
-                self.assert_passes("--stage", "4")
+                self.assert_problems(expected, "--stage", "4")
+                self.assert_passes("--stage", "3")
 
     def test_medium_record_needs_no_decision(self) -> None:
         self.edit("1-frame.md", "size: large", "size: medium")
-        self.drop_decisions()
+        self.drop_structure_decisions()
+        self.files["3-define.md"] = self.files["3-define.md"].split("| Id | Decision |")[0]
         self.assertEqual(self.assert_passes()["summary"]["items"]["DECISION"], 0)
 
-    def test_decision_in_any_stage_file_counts(self) -> None:
-        self.drop_decisions()
-        self.files["6-surface.md"] += table(
-            DECISION_HEADER, "| DECISION-1 | One accent colour | direction | owner | SPEC-1 | Two accents |"
+    def test_decision_in_another_stage_file_does_not_count(self) -> None:
+        self.drop_structure_decisions()
+        self.files["5-skeleton.md"] += table(
+            DECISION_HEADER, "| DECISION-2 | Errors sit by their field | evidence | agent | FACT-2, STATE-2 | A list on top |"
         )
-        self.assert_passes("--stage", "5")
+        self.assert_problems([("4-structure.md", 0, "records the choice there")])
 
 
 class DecisionTypeTest(RecordTestCase):
@@ -1166,12 +1173,12 @@ class DecisionTypeTest(RecordTestCase):
         ]
         self.files["4-structure.md"] += table(DECISION_HEADER, *rows)
         summary = self.assert_passes()["summary"]
-        self.assertEqual(summary["decisions"], {"evidence": 2, "direction": 1, "constraint": 1, "assumption": 1})
-        self.assertEqual(summary["items"]["DECISION"], 5)
+        self.assertEqual(summary["decisions"], {"evidence": 3, "direction": 1, "constraint": 1, "assumption": 1})
+        self.assertEqual(summary["items"]["DECISION"], 6)
         self.files["4-structure.md"] = self.files["4-structure.md"].replace("| constraint |", "| taste |")
         _, data = self.check()
         self.assertEqual(
-            data["summary"]["decisions"], {"evidence": 2, "direction": 1, "constraint": 0, "assumption": 1}
+            data["summary"]["decisions"], {"evidence": 3, "direction": 1, "constraint": 0, "assumption": 1}
         )
 
 
@@ -2069,8 +2076,8 @@ class OutputTest(RecordTestCase):
             output.splitlines(),
             [
                 "stage 6, size large: no problems",
-                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 1, ISSUE 1",
-                "decisions: evidence 1, direction 0, constraint 0, assumption 0",
+                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
+                "decisions: evidence 2, direction 0, constraint 0, assumption 0",
                 "visual direction: inherited",
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: none",
@@ -2105,8 +2112,8 @@ class OutputTest(RecordTestCase):
             lines[3:],
             [
                 "stage 6, size unknown: 3 problems",
-                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 1, ISSUE 1",
-                "decisions: evidence 1, direction 0, constraint 0, assumption 0",
+                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
+                "decisions: evidence 2, direction 0, constraint 0, assumption 0",
                 "visual direction: inherited",
                 "open assumptions: ASSUME-1",
                 "unvalidated requirements: REQ-3",

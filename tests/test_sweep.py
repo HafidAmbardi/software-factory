@@ -28,6 +28,7 @@ PLAN_KEYS = {
     "host", "repo", "viewer", "can_write", "enabled", "writes", "generated_at", "limits", "counts", "items", "notes",
 }
 REPORT_SECTIONS = ["Needs you", "Will do", "Ready for the queue", "Deferred"]
+USED_UP = "gh: API rate limit exceeded for user ID 7. If you reach out to GitHub Support for help, include the request ID 1."
 GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 FAKE_HOST_PROGRAM = r"""#!/bin/sh
 root="${0%/*}/.."
@@ -2431,7 +2432,7 @@ class LabelCommandTest(unittest.TestCase):
                 self.assertEqual(world.requested()[-1], "POST repos/octo/widgets/issues/2/labels")
 
     def test_the_run_stops_when_github_limits_the_second_look_at_an_item(self) -> None:
-        for status in (403, 429):
+        for status, error, why in ((403, None, "HTTP 403"), (429, None, "HTTP 429"), (200, USED_UP, "rate limit")):
             with self.subTest(status=status):
                 world = self.world()
                 world.permission("alice", "write")
@@ -2439,12 +2440,12 @@ class LabelCommandTest(unittest.TestCase):
                     world.pull(number, author="alice", association="COLLABORATOR", head="alice/widgets")
 
                 def limit_the_calls() -> None:
-                    world.route("QUERY", "2", {"message": "Too many requests"}, status=status)
+                    world.route("QUERY", "2", {"message": "Too many requests"}, status=status, error=error)
 
                 with world.after_each_write(limit_the_calls):
                     self.assertEqual(self.label_all(world), {
                         "added": {"needs-triage": 1},
-                        "refused": [{"item": 2, "reason": "POST graphql failed (HTTP %d)" % status}],
+                        "refused": [{"item": 2, "reason": "POST graphql failed (%s)" % why}],
                         "left": 1,
                     })
                 self.assertEqual(world.requested()[-1], "QUERY 2")
@@ -2937,6 +2938,34 @@ class ExitStatusTest(unittest.TestCase):
                     world.route(*call.split(" "), {"message": "Too many requests"}, status=status)
                     self.assertEqual(world.run("plan"), (2, "", "sweep: %s failed (HTTP %d)\n" % (reason, status)))
                     self.assertEqual(world.requested()[-1], call)
+
+    def test_used_up_graphql_limit_ends_the_plan_although_the_status_is_200(self) -> None:
+        for call, error, reason in (
+            ("QUERY 1", USED_UP, "POST graphql"),
+            ("QUERY 1", "gh: You have exceeded a secondary rate limit. Please wait a few minutes.", "POST graphql"),
+            ("CHECKS 1", "GraphQL: API rate limit already exceeded for user ID 7.", "gh pr checks 1"),
+        ):
+            with self.subTest(call=call, error=error):
+                world = GitHubWorld(self)
+                for number in (1, 2):
+                    world.green_pull(number)
+                world.route(*call.split(" "), {"errors": [{"type": "RATE_LIMITED"}]}, error=error)
+                self.assertEqual(world.run("plan"), (2, "", "sweep: %s failed (rate limit)\n" % reason))
+                self.assertEqual(world.requested()[-1], call)
+
+    def test_listing_that_takes_too_long_says_so(self) -> None:
+        world = GitHubWorld(self)
+        run = subprocess.run
+
+        def run_too_long(command: List[str], **options: Any) -> subprocess.CompletedProcess:
+            if "--paginate" in command:
+                raise subprocess.TimeoutExpired(command, options["timeout"])
+            return run(command, **options)
+
+        with mock.patch.object(subprocess, "run", run_too_long):
+            status, out, err = world.run("plan")
+        self.assertEqual((status, out), (2, ""))
+        self.assertTrue(err.endswith(" failed (no answer within 180 seconds)\n"), err)
 
     def test_item_that_does_not_exist_is_2(self) -> None:
         world = GitHubWorld(self)

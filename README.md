@@ -99,15 +99,18 @@ flowchart LR
 
 The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.
 
+**The design flow** is optional. When a change adds or reshapes a screen, the full lane asks once whether to run it. It takes the screen through seven stages, from the problem to built screens that were checked against their specification. Every item cites what it rests on, a script stops the flow when something rests on nothing, and you pick the look from two or three directions that differ. ([decisions 0019](docs/adr/0019-design-flow-inside-the-factory.md) and [0020](docs/adr/0020-every-design-item-cites-its-ground.md))
+
 **The sweep** is not a lane. A script goes through the open issues and pull requests and gives each its next step from labels, permissions, checks and dates. Text by people without write access never reaches the model. A sweep changes no code, and nothing on GitHub until you allow it. On GitLab it only reports. ([decision 0018](docs/adr/0018-sweep-the-tracker-with-a-script.md))
 
 ## What you can type
 
-Intake starts by itself. Only you can start setup and the launch check. The audit and the improvement cycle also start on a plain request or on a schedule.
+Intake starts by itself. Only you can start setup, the design flow and the launch check. The audit and the improvement cycle also start on a plain request or on a schedule.
 
 | You type | What happens |
 |---|---|
 | `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
+| `/factory:design` | Designs a new or reshaped screen in seven checked stages, before and after it is built. The full lane offers it too. |
 | `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a launch. It is not legal advice. |
 | `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
 | `/factory:improve` | Runs one improvement cycle and records the verdict. |

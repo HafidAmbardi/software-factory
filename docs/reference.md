@@ -29,7 +29,8 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 | `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
 | `docs/design/<slug>/1-frame.md` to `7-qa.md` | design | The design record of one piece of user interface work (section 6) |
-| `docs/design/DESIGN.md`, `docs/design/design.tokens.json` | design | The product's visual direction and its design tokens, set by the first design record and inherited by later ones |
+| `docs/design/<slug>/shots/` | design | Screenshots of the directions and of the built screens. They show seed or invented data only |
+| `docs/design/DESIGN.md`, `docs/design/design.tokens.json` | design | The product's visual direction and its design tokens. The first design record sets them, or writes them from the look the product already has, and later records inherit them |
 
 The factory repo adds `toolbox.json` (section 3), `docs/factory/watchlist.md` and `docs/factory/evals/YYYY-MM-DD.json` (section 6), `.claude-plugin/marketplace.json` and `plugins/factory/`.
 
@@ -496,7 +497,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
-**Design record**, `docs/design/<slug>/` (product repo): seven files, one for each stage, copied from `plugins/factory/skills/design/templates/`. `1-frame.md` starts with `size: medium`, `large` or `xlarge`, and `6-surface.md` with `direction: new` or `inherited`. `tests/fixtures/design-record/` holds a complete, invented example, and a test runs the check on it.
+**Design record**, `docs/design/<slug>/` (product repo): seven files, one for each stage, copied from `plugins/factory/skills/design/templates/`. `1-frame.md` starts with `size: medium`, `large` or `xlarge`, and `6-surface.md` with `direction: new` or `inherited`. The folder `shots/` beside them holds the screenshots. Nothing in a record identifies a real person. `tests/fixtures/design-record/` holds a complete, invented example, and a test runs the check on it.
 **Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says whether to launch and that this is not legal advice. Six headings follow: `## Blocks the launch`, `## Can wait`, `## For the owner to decide`, `## Needs a lawyer`, `## Not checked` and `## Checked`. The last one names the commit, the areas that applied and the date the rules were read. A second report on the same day gets a suffix.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.

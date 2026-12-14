@@ -109,7 +109,7 @@ flowchart TD
   classDef lane fill:#e5e7eb,stroke:#6b7280,color:#111827
 ```
 
-The interview comes first and comes back once: about the problem before any evidence exists, and about trade-offs after it does. [Decision 0019](adr/0019-design-flow-inside-the-factory.md) has the reasons and the sources.
+The interview comes first and comes back once: about the problem before any evidence exists, and about trade-offs after it does. The build makes each screen with the same skill that drew the direction. Work that is split into tickets runs stage 7 once, as its last ticket. [Decision 0019](adr/0019-design-flow-inside-the-factory.md) has the reasons and the sources.
 
 ## The improvement loop
 

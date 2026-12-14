@@ -87,8 +87,12 @@ The look the owner picked for a product: its layout idea, its typefaces and what
 _Avoid_: theme, style guide, look and feel, aesthetic
 
 **Critic**:
-A subagent in a fresh context that sees only rendered screenshots and the product's point of view, and returns at most seven findings.
+A subagent in a fresh context that sees only rendered screenshots, the job of each screen and the product's point of view, and returns at most seven **Design issues**.
 _Avoid_: design reviewer, judge, evaluator
+
+**Design issue**:
+A flaw that the inspection of the skeleton or the **Critic** found in a design. It is an `ISSUE` row in the **Design record**, with a severity from 0 to 4.
+_Avoid_: finding (that is a line in the factory's inbox), bug, defect
 ### Before a launch
 
 **Launch check**:

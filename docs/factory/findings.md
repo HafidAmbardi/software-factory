@@ -15,6 +15,8 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | review | the second review round of pull request #3 found six more gaps, one of them made by a fix of the first round: Markdown under `docs/` had dropped out of the list of files to read; the round limit was reached, so the fixes went in without a third round | pull request #3
 - 2026-12-14 | experiments | record 0002 said `adopted` and "no wrong question" before anyone had attacked the new guard; the review then found ways past it and questions it should not have asked, and two counts in the record were wrong | docs/factory/experiments/0002-guard-default-branch-and-merges.md
 - 2026-12-14 | agents | a review agent deleted a scratch folder that other agents were using; it held only copies of public pages, and nothing in the factory says that a parallel agent deletes only what it made | a review of pull request #6
+- 2026-12-14 | review | the second review rounds of pull requests #4, #5 and #6 found 17, seven and six more gaps; the round limit was reached each time, so the fixes went in without a third round | pull requests #4, #5 and #6
+- 2026-12-14 | metrics | a second snapshot on one day overwrites the first, which record 0001 quotes, so that record now names a commit; a second audit report of a day gets a letter, a snapshot does not | plugins/factory/skills/improve/scripts/collect_metrics.py
 
 ## Handled
 

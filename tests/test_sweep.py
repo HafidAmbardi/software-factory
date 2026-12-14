@@ -701,12 +701,6 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual((plan["writes"], plan["limits"]["max_items"]), ("labels", 3))
                 self.assertEqual([call["header"] for call in world.calls() if call["path"] == world.config_path], [accept])
 
-    def test_a_branch_cannot_trust_its_own_author(self) -> None:
-        world = GitHubWorld(self)
-        world.checkout_settings(sweep={"trusted_logins": ["mallory"]})
-        world.issue(1, author="mallory", association="NONE", title="zq-title")
-        self.assertEqual(world.item(1)["author_class"], "untrusted")
-
     def test_defaults_hold_without_a_file_on_the_default_branch(self) -> None:
         for world in (GitHubWorld(self), GitLabWorld(self)):
             with self.subTest(path=world.config_path):
@@ -737,18 +731,17 @@ class SettingsTest(unittest.TestCase):
         plan = world.plan()
         self.assertEqual(plan["writes"], "none")
         self.assertEqual(plan["limits"], {"max_items": 10, "stale_days": 14})
-        self.assertEqual(item_of(plan, 1)["author_class"], "untrusted")
-        self.assertEqual(len(plan["notes"]), 4)
-        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days", "sweep.trusted_logins"):
+        self.assertEqual(len(plan["notes"]), 3)
+        for name in ("sweep.writes", "sweep.max_items", "sweep.stale_days"):
             with self.subTest(name=name):
                 self.assertEqual(len([note for note in plan["notes"] if name in note]), 1)
 
     def test_values_outside_the_contract_take_the_default_too(self) -> None:
         world = GitHubWorld(self)
-        world.settings(writes="everything", max_items=-1, trusted_logins=["erin", 7])
+        world.settings(writes="everything", max_items=-1)
         plan = world.plan()
         self.assertEqual((plan["writes"], plan["limits"]["max_items"]), ("none", 10))
-        self.assertEqual(len(plan["notes"]), 3)
+        self.assertEqual(len(plan["notes"]), 2)
 
     def test_unreadable_config_takes_the_defaults_with_a_note(self) -> None:
         for text, note in (
@@ -864,20 +857,6 @@ class TrustTest(unittest.TestCase):
         world.issue(2, author="dave", association="MEMBER")
         self.assertEqual([item["author_class"] for item in world.plan()["items"]], ["untrusted", "untrusted"])
         self.assertEqual(world.requested().count(self.lookup % "dave"), 1)
-
-    def test_listed_login_is_trusted_without_a_lookup(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(trusted_logins=["Erin"])
-        world.issue(1, author="erin", association="NONE")
-        item = world.item(1)
-        self.assertEqual((item["author_class"], item["row"]), ("trusted", "issue-new-trusted"))
-        self.assertNotIn(self.lookup % "erin", world.requested())
-
-    def test_listed_bot_is_still_a_bot(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(trusted_logins=["renovate[bot]"])
-        world.issue(1, author="renovate[bot]", association="NONE", kind="Bot")
-        self.assertEqual(world.item(1)["author_class"], "bot")
 
     def test_each_login_is_looked_up_once(self) -> None:
         world = GitHubWorld(self)

@@ -4,7 +4,6 @@ import datetime as dt
 import importlib.util
 import io
 import json
-import re
 import sys
 import tempfile
 import unittest
@@ -44,11 +43,10 @@ def pr(number: int, hours: float, title: str = "Change", body: str = "", labels:
         "body": body,
         "createdAt": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mergedAt": merged.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "headRefName": "branch-%d" % number,
         "additions": 10,
         "deletions": 2,
         "labels": labels or [],
-        "commits": commits or [{"oid": "%040d" % number, "message": "Do it"}],
+        "commits": commits or [{"message": "Do it"}],
     }
 
 
@@ -60,7 +58,7 @@ class SummarizePullRequestsTest(unittest.TestCase):
     def test_counts_and_rates(self) -> None:
         prs = [
             pr(1, 2, labels=[{"name": "agent"}]),
-            pr(2, 4, commits=[{"oid": "a", "message": "Fix\n\nBody\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
+            pr(2, 4, commits=[{"message": "Fix\n\nBody\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
             pr(3, 6, title="Revert \"Change\""),
             pr(4, 8, body="This reverts commit abc."),
             pr(5, 10),
@@ -322,7 +320,6 @@ class CommandLineTest(unittest.TestCase):
                 raise collect_metrics._GhError("gh exited with status 1")
             return [
                 {
-                    "oid": "%d-%d" % (number, index),
                     "message": (messages or {}).get(number, "Do it") if index == 0 else "Go on",
                     "statusCheckRollup": {"state": state} if state else None,
                 }
@@ -333,14 +330,12 @@ class CommandLineTest(unittest.TestCase):
             self.calls.append(args)
             if args[:2] == ["pr", "list"]:
                 return [{key: value for key, value in entry.items() if key != "commits"} for entry in prs]
-            listed = re.match(r"repos/o/r/pulls/(\d+)/commits\?per_page=100$", args[-1])
-            if listed:
-                return [{"sha": c["oid"], "commit": c} for c in commits_of(int(listed.group(1)))]
-            checked = re.match(r"repos/o/r/commits/(\d+)-(\d+)/check-runs\?per_page=100$", args[-1])
-            if checked:
-                rollup = commits_of(int(checked.group(1)))[int(checked.group(2))]["statusCheckRollup"]
-                return {"check_runs": [{"conclusion": rollup["state"].lower()}] if rollup else []}
-            raise AssertionError(args)
+            self.assertEqual(args[:2], ["api", "graphql"])
+            self.assertIn("owner=o", args)
+            self.assertIn("name=r", args)
+            number = int(args[-1].replace("number=", ""))
+            nodes = [{"commit": commit} for commit in commits_of(number)]
+            return {"data": {"repository": {"pullRequest": {"commits": {"nodes": nodes}}}}}
 
         return collect_metrics.build_snapshot(
             self.root, "o/r", 30, [self.transcripts], self.out, False, NOW, gh=fake_gh,
@@ -398,7 +393,7 @@ class CommandLineTest(unittest.TestCase):
     def test_commits_and_checks_are_read_for_the_first_hundred_only(self) -> None:
         snapshot = self.network_snapshot([pr(i, 1) for i in range(1, 103)])
         self.assertEqual(snapshot["pull_requests"]["merged"], 102)
-        self.assertEqual(sum(1 for call in self.calls if "/pulls/" in call[-1]), 100)
+        self.assertEqual(sum(1 for call in self.calls if call[0] == "api"), 100)
         self.assertTrue(any("first 100 pull requests only" in note for note in snapshot["notes"]), snapshot["notes"])
 
 

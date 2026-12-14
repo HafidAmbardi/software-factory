@@ -515,7 +515,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 - Only pull requests merged within `window_days` before `generated_at` count.
 - An agent pull request is one labelled `agent`, or with a `Co-Authored-By:` line naming Claude in the message of one of its first 100 commits. The settings template turns that line off, so in a repository the factory set up the label is the only signal.
 - `agent_merged` is null, with a note, when a merged pull request has no such label and its commits were not read, because the lookup failed or was not made. A number that is too low would be worse than none.
-- `first_pass_ci_rate` is the share of merged pull requests whose first commit's check runs all concluded `success`, `neutral` or `skipped`. A null conclusion counts as not passing. Pull requests with no check runs are left out of the rate.
+- `first_pass_ci_rate` is the share of merged pull requests whose first push passed every check. The first push is the oldest of the first 100 commits with a check result, because a lane commits several times before it pushes. A result other than `SUCCESS` counts as not passing. A pull request with no result on those commits is left out of the rate.
 - A revert is a merged pull request whose title starts with `Revert` or whose body contains `This reverts commit`.
 - Rates are null when their denominator is zero. Rates are rounded to 4 decimals; `median_hours_to_merge` and `per_merged_pr` values to 2.
 - In `sessions`, every `*.jsonl` file in the transcript folder and below it is read, so the token counters include what subagents used. Assistant usage counts once per `requestId` (one API response can span several lines), falling back to `message.id`. When several lines share one, the largest value of each counter is kept.

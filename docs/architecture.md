@@ -53,7 +53,6 @@ flowchart TB
 | `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count the text this repository loads into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
 | `design` skill | `plugins/factory/skills/design/` | Take a new or reshaped screen through seven checked stages, when the owner wants it; the full lane reads it, and no session loads it otherwise |
-| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, note overdue maintenance |
 | `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a launch and report whether to launch, what blocks it, what the owner decides and what needs a lawyer; only the owner starts it |
 | Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |

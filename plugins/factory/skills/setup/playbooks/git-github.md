@@ -90,4 +90,4 @@ That mark silences the rule for every trigger in the file. zizmor also passes wh
 ## Local git settings
 
 - `.gitignore` covers `.env` and every local secrets file. If `detect_repo.py` reports a tracked `.env`, stop and tell the user: the secret must be rotated, not just untracked.
-- Agent pull requests carry the `agent` label. The metrics script uses it to tell them apart. The settings template turns Claude's own attribution lines off (`"attribution": {"commit": "", "pr": "", "sessionUrl": false}`), so no `Co-Authored-By:` line is there to rely on. Keep the object form. A Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole settings file, deny rules included.
+- Agent pull requests carry the `agent` label. The metrics script uses it to tell them apart. The settings template turns Claude's own attribution lines off (`"attribution": {"commit": "", "pr": "", "sessionUrl": false}`), so no `Co-Authored-By:` line is there to rely on. Keep the object form; the [reference](https://github.com/HafidAmbardi/software-factory/blob/main/docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo) says why.

@@ -18,6 +18,10 @@ The design flow. An agent followed it once on an invented product, with the auth
 - **Verify.** `scripts/verify` runs the test files of this repository side by side. The quick check had grown to about 120 seconds, which is the time limit of the stop hook. Run by hand, the hook then reported a failure where nothing was broken. On a machine with ten processors the check now takes about 40 seconds.
 - **README.** The quick start says what to do if you have only the desktop app. The app brings no `claude` command to the terminal, so the first step failed.
 
+### Removed
+
+- **Repeated text.** The owner asked: "Can you make sure that everything isn't becoming too bloated, and there isn't a lot of redundancy", and "some are repository specific and can cause bloat instead". Text that stood in two places now stands in one, and the other place links to it: the plugin README, a stale row in the architecture table, a rule stated twice in the coding standards template, and two sentences in the setup playbooks. Two rules that only a repository with a database needs, the schema change rule and the restore drill, no longer go into every repository.
+
 ## 0.2.0 (2026-12-14)
 
 The first release built with the factory's own workflow. It has not run in a live session, and no eval case has run.

@@ -20,7 +20,7 @@ Do not run checks on every prompt. A per-prompt check adds delay and cost to eve
 | Sweep of issues and pull requests | `/factory:intake`, asked for a sweep | daily, once other people or agents open items |
 | Ticket queue | the Queue lane of `/factory:intake` | daily, once tickets exist |
 | Deep security audit | the `security-audit` skill, if installed | monthly or per release |
-| Restore drill | a plain CI job, no agent | nightly |
+| Restore drill, for a repository with a database | a plain CI job, no agent | nightly |
 
 The intervals for the first two also live in `.factory/config.json` under `cadence`, which is what the session-start note reads.
 
@@ -40,7 +40,6 @@ Start it as a desktop scheduled task. It uses the `gh` sign-in that exists on th
 - A cap on attempts per ticket (`queue.max_attempts`), after which the ticket goes to `ready-for-human`.
 - A turn or time limit on the job itself.
 - A concurrency group, so two runs never overlap.
-- One switch that stops everything: a repository variable `AGENTS_ENABLED`, checked first by every job.
 - An end date on anything experimental.
 - For jobs that file issues: a fingerprint hidden in the issue body, so a repeat comments on the existing issue instead of filing another.
 

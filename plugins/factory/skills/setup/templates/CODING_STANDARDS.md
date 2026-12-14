@@ -8,7 +8,7 @@ Delete a comment unless it is one of these five kinds:
 
 1. A legal or licence header.
 2. An explanation of behaviour forced on this code by something it cannot change: an outside dependency, a platform, a vendor or a protocol. A surprise in our own code gets no comment. The code is renamed, extracted, typed or redesigned until the surprise is gone.
-3. A formatter or linter suppression that names the rule and gives the reason. Suppress a rule only when it is wrong for that line, never because it is inconvenient.
+3. A formatter or linter suppression that names the rule and gives the reason. Suppress a rule only when it is wrong for that line, never because it is inconvenient. A suppression that no longer suppresses anything is removed.
 4. A doc comment that defines the contract of a public interface.
 5. A link to an issue or a specification that explains a constraint the code cannot express.
 
@@ -17,11 +17,6 @@ When unsure whether a comment qualifies, delete it. `TODO` comments are not on t
 Before deleting a comment that says "do not change this" or "keep in sync with", turn it into something a machine checks: a type, a test or a lint rule.
 
 This list follows the comment rule in Lauren Tan's pstack. Studies of coding agents back it: a correct comment helps a little, and a wrong or stale one hurts more than no comment at all.
-
-## Suppressions
-
-- Every lint or type suppression names its rule and says why.
-- A suppression that no longer suppresses anything is removed.
 
 ## Architecture
 
@@ -40,5 +35,4 @@ This list follows the comment rule in Lauren Tan's pstack. Studies of coding age
 ## Changes
 
 - One purpose per pull request.
-- A schema change goes expand, migrate, contract, in separate pull requests.
 - A new dependency needs a reason in the pull request.

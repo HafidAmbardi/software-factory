@@ -193,6 +193,11 @@ EVIDENCE_2 = "| `shots/keyboard.txt` shows the focus order |"
 DECISION_HEADER = "| Id | Decision | Type | By | Cites | Rejected |"
 
 
+DIRECTIONS_HEADER = "| Direction | Layout idea | Type | Colour | Bold element | Shot |"
+DIRECTION_A = "| A, Ledger | One column like a till receipt | Plex Mono | Ink on paper white | The running total | `shots/dir-a.png` |"
+DIRECTION_B = "| B, Cards | One card per step | Inter | Navy and sand | The step number | `shots/dir-b.png`, `shots/dir-b-r1.png` |"
+
+
 def load_module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("design_check", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -302,6 +307,9 @@ class RecordTestCase(unittest.TestCase):
         self.record.mkdir(parents=True)
         for name, text in self.files.items():
             write(self.record / name, text)
+        if "6-surface.md" in self.files:
+            for shot in ("dir-a.png", "dir-b.png", "dir-b-r1.png"):
+                write(self.record / "shots" / shot, "image\n")
         if "7-qa.md" in self.files:
             write(self.record / "shots" / "address-form.png", "image\n")
             write(self.record / "shots" / "keyboard.txt", "image\n")
@@ -380,7 +388,7 @@ class ValidRecordTest(RecordTestCase):
             self.files["7-qa.md"] = QA
             if direction == "new":
                 self.edit("6-surface.md", "direction: inherited", "direction: new")
-                self.files["6-surface.md"] += table(
+                self.files["6-surface.md"] += table(DIRECTIONS_HEADER, DIRECTION_A, DIRECTION_B) + table(
                     DECISION_HEADER, "| DECISION-2 | A calm ledger look | direction | owner | BRIEF-1 | A busy look |"
                 )
             for stage in STAGE_NAMES:
@@ -1030,7 +1038,9 @@ class DecisionTypeTest(RecordTestCase):
     def test_decision_table_without_type_and_by_columns(self) -> None:
         self.files["4-structure.md"] += table("| Id | Decision | Cites |", "| DECISION-2 | Steps on one page | STEP-1 |")
         line = self.line("4-structure.md", "| DECISION-2 |")
-        self.assert_problems([("4-structure.md", line, "no Type column"), ("4-structure.md", line, "no By column")])
+        self.assert_problems(
+            [("4-structure.md", line, "no Type column"), ("4-structure.md", line, "no By column"), ("4-structure.md", line, "no Rejected column")]
+        )
 
     def test_each_type_with_the_citation_it_needs(self) -> None:
         cases = [
@@ -1137,6 +1147,8 @@ class DecisionTypeTest(RecordTestCase):
 class VisualDirectionTest(RecordTestCase):
     def set_direction(self, lines: str) -> None:
         self.edit("6-surface.md", "direction: inherited\n", lines)
+        if "new" in lines:
+            self.files["6-surface.md"] += table(DIRECTIONS_HEADER, DIRECTION_A, DIRECTION_B)
 
     def add_decision(self, name: str, item_id: str, cells: str) -> None:
         self.files[name] += table(DECISION_HEADER, "| %s | A calm ledger look | %s | A busy look |" % (item_id, cells))
@@ -2249,7 +2261,8 @@ class BlankCellTest(RecordTestCase):
 
     def test_missing_cells_count_as_blank(self) -> None:
         self.add_row("1-frame.md", BRIEF_1, "| BRIEF-5 |")
-        self.assert_problems([("1-frame.md", self.line("1-frame.md", "| BRIEF-5 |"), "BRIEF-5 has nothing under Statement and Kind")])
+        line = self.line("1-frame.md", "| BRIEF-5 |")
+        self.assert_problems([("1-frame.md", line, "BRIEF-5 has nothing under Statement;"), ("1-frame.md", line, "BRIEF-5 has no Kind")])
 
     def test_many_blank_cells_are_one_problem(self) -> None:
         self.files["2-evidence.md"] += table(
@@ -2505,6 +2518,168 @@ class SlowInputTest(RecordTestCase):
         self.muted("oklch(50% 0.1 1e308turn)")
         data = self.assert_quick()
         self.assertEqual([(p["line"], "not a colour" in p["message"]) for p in data["problems"]], [(self.hint_line(), True)])
+
+
+class BriefKindTest(RecordTestCase):
+    def test_kind_cell(self) -> None:
+        cases = [
+            ("| outcome |", "| |", "BRIEF-1 has no Kind; use one of problem, people, outcome, limit, out-of-scope"),
+            ("| outcome |", "| goal |", 'BRIEF-1 has Kind "goal"'),
+        ]
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.reset()
+                self.keep_stages(1)
+                self.edit("1-frame.md", BRIEF_1, BRIEF_1.replace(old, new))
+                _, data = self.check()
+                self.assertIn(fragment, [p["message"][:len(fragment)] for p in data["problems"]])
+
+    def test_each_kind_is_accepted(self) -> None:
+        for kind in ("limit", "out-of-scope", "`Out-of-scope`"):
+            with self.subTest(kind=kind):
+                self.reset()
+                self.edit("1-frame.md", "| limit |", "| %s |" % kind)
+                self.assert_passes()
+
+    def test_frame_needs_a_problem_people_and_an_outcome(self) -> None:
+        for kind, row in (("problem", "| BRIEF-3 |"), ("people", "| BRIEF-4 |")):
+            with self.subTest(kind=kind):
+                self.reset()
+                self.keep_stages(1)
+                self.files["1-frame.md"] = "\n".join(
+                    line.replace("| %s |" % kind, "| limit |") if line.startswith(row) else line
+                    for line in self.files["1-frame.md"].split("\n")
+                )
+                self.assert_problems([("1-frame.md", 0, "no BRIEF of kind %s; stage 1 needs at least one each" % kind)])
+        self.reset()
+        self.keep_stages(1)
+        self.edit("1-frame.md", BRIEF_1, BRIEF_1.replace("| outcome |", "| problem |"))
+        self.assert_problems([("1-frame.md", 0, "no BRIEF of kind outcome")])
+
+
+class OutcomeCoverageTest(RecordTestCase):
+    def test_outcome_that_no_requirement_cites(self) -> None:
+        self.add_row("1-frame.md", BRIEF_1, "| BRIEF-5 | Orders arrive when promised | outcome |")
+        expected = [("1-frame.md", self.line("1-frame.md", "| BRIEF-5 |"), "BRIEF-5 (outcome) is not cited by any REQ; from stage 3")]
+        self.assert_problems(expected)
+        self.assert_problems(expected, "--stage", "3")
+        self.assert_passes("--stage", "2")
+        self.edit("3-define.md", REQ_3, REQ_3.replace("ASSUME-1, FACT-3", "ASSUME-1, FACT-3, BRIEF-5"))
+        self.assert_passes()
+
+    def test_other_kinds_need_no_requirement(self) -> None:
+        self.add_row("1-frame.md", BRIEF_1, "| BRIEF-5 | No chat support | out-of-scope |")
+        self.assert_passes()
+
+
+class RejectedTest(RecordTestCase):
+    def test_decision_names_the_alternative_that_lost(self) -> None:
+        for cell in ("| |", "| — |"):
+            with self.subTest(cell=cell):
+                self.reset()
+                self.edit("3-define.md", DECISION_1, DECISION_1.replace("| account first \\| a login wall |", cell))
+                self.assert_problems([("3-define.md", self.line("3-define.md", "| DECISION-1 |"), "DECISION-1 has no Rejected")])
+
+
+class DirectionsTableTest(RecordTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.edit("6-surface.md", "direction: inherited", "direction: new")
+        self.files["6-surface.md"] += table(DECISION_HEADER, "| DECISION-2 | Direction A | direction | owner | BRIEF-1 | B |")
+
+    def directions(self, *rows: str) -> None:
+        self.files["6-surface.md"] += table(DIRECTIONS_HEADER, *rows)
+
+    def test_two_directions_pass(self) -> None:
+        self.directions(DIRECTION_A, DIRECTION_B)
+        self.assert_passes()
+
+    def test_new_direction_needs_the_table(self) -> None:
+        self.assert_problems([("6-surface.md", 0, "no table has the columns Direction, Layout idea, Type, Colour, Bold element and Shot")])
+        self.assert_passes("--stage", "5")
+
+    def test_new_direction_needs_two_rows(self) -> None:
+        self.directions(DIRECTION_A, "| | | | | | |")
+        self.assert_problems([("6-surface.md", self.line("6-surface.md", DIRECTIONS_HEADER), "needs at least two")])
+
+    def test_blank_cell(self) -> None:
+        self.directions(DIRECTION_A, DIRECTION_B.replace("| The step number |", "| |"))
+        self.assert_problems([("6-surface.md", self.line("6-surface.md", "| B, Cards |"), "nothing under Bold element")])
+
+    def test_directions_differ_in_layout_type_and_colour(self) -> None:
+        for column, old, new in (
+            ("Layout idea", "| One card per step |", "| one column like a  till receipt |"),
+            ("Type", "| Inter |", "| plex mono |"),
+            ("Colour", "| Navy and sand |", "| `Ink on paper white` |"),
+        ):
+            with self.subTest(column=column):
+                self.reset()
+                self.setUp()
+                self.directions(DIRECTION_A, DIRECTION_B.replace(old, new))
+                self.assert_problems(
+                    [("6-surface.md", self.line("6-surface.md", "| B, Cards |"), "the same %s as the direction on line" % column)]
+                )
+
+    def test_shot_names_files_that_exist(self) -> None:
+        cases = [
+            ("`shots/dir-b.png`, `shots/dir-b-r1.png`", "`shots/dir-b.png`, `shots/missing.png`", '"shots/missing.png" does not exist'),
+            ("`shots/dir-b.png`, `shots/dir-b-r1.png`", "first render, then revised", "names no file"),
+            ("`shots/dir-b.png`, `shots/dir-b-r1.png`", "`shots/`", "is a folder, not a file"),
+        ]
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.reset()
+                self.setUp()
+                self.directions(DIRECTION_A, DIRECTION_B.replace(old, new))
+                self.assert_problems([("6-surface.md", self.line("6-surface.md", "| B, Cards |"), fragment)])
+
+    def test_inherited_direction_does_not_read_the_table(self) -> None:
+        self.reset()
+        self.files["6-surface.md"] += table(DIRECTIONS_HEADER, "| A | | | | | `shots/none.png` |")
+        self.assert_passes()
+
+
+class ExampleDirectionsTest(ExampleTestCase):
+    def test_missing_direction_shot_fails(self) -> None:
+        (self.record / "shots" / "dir-b.txt").unlink()
+        self.assert_problem(6, "6-surface.md", self.line("6-surface.md", "| B, Sign-up sheet |"), '"shots/dir-b.txt" does not exist')
+
+
+class SpecColourTest(RecordTestCase):
+    def test_spec_names_colours_by_token(self) -> None:
+        for rule in ("Ink #1B3A9B on white", "#fff text", "Border rgb(0 0 0)", "OKLCH(0.5 0 0) ground", "hsla(0, 0%, 0%, 1)", "oklab(0.5 0 0)", "(#ABCD)"):
+            with self.subTest(rule=rule):
+                self.reset()
+                self.edit("6-surface.md", SPEC_2, SPEC_2.replace("| Review panel |", "| %s |" % rule))
+                self.assert_problems([("6-surface.md", self.line("6-surface.md", "| SPEC-2 |"), "SPEC-2 holds the literal colour")])
+
+    def test_words_that_are_not_colours(self) -> None:
+        for rule in ("See issue #12345", "Grid #1", "Colour color.ink", "the #fffff mark", "background-rgb is a name"):
+            with self.subTest(rule=rule):
+                self.reset()
+                self.edit("6-surface.md", SPEC_2, SPEC_2.replace("| Review panel |", "| %s |" % rule))
+                self.assert_passes()
+
+
+class PlaceholderTest(RecordTestCase):
+    def add_state(self, shows: str) -> str:
+        row = "| STATE-4 | Review | success | %s | STEP-2 |" % shows
+        self.files["5-skeleton.md"] += table("| Id | Screen | Kind | Shows | Cites |", row)
+        return row
+
+    def test_shows_holds_no_placeholder(self) -> None:
+        for shows in ("Lorem ipsum dolor", "A LOREM line", "TODO", "Total: TBD", "Thanks, TODO."):
+            with self.subTest(shows=shows):
+                self.reset()
+                row = self.add_state(shows)
+                self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", row), "STATE-4 shows placeholder text")], "--stage", "5")
+
+    def test_real_words_pass(self) -> None:
+        for shows in ("Your order is placed", "A todo list", "TODOS", "Paid by TBDX"):
+            with self.subTest(shows=shows):
+                self.reset()
+                self.add_state(shows)
+                self.assert_passes("--stage", "5")
 
 
 if __name__ == "__main__":

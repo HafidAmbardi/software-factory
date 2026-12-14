@@ -1191,10 +1191,34 @@ class VisualDirectionTest(RecordTestCase):
         self.add_decision("6-surface.md", "DECISION-2", "direction | agent | BRIEF-1")
         self.assert_problems([("6-surface.md", self.line("6-surface.md", "| DECISION-2 |"), "its By must be owner")])
 
-    def test_new_direction_needs_no_product_design_file(self) -> None:
-        self.product_design.unlink()
-        self.set_direction("direction: new\n")
-        self.add_decision("6-surface.md", "DECISION-2", "direction | owner | BRIEF-1")
+    def test_both_directions_need_a_chosen_look_in_the_product_design_file(self) -> None:
+        template = (TEMPLATES / "DESIGN.md").read_text(encoding="utf-8")
+        cases = {
+            "missing": (None, "does not exist"),
+            "empty": ("", "holds no text under its ## Direction heading"),
+            "untouched template": (template, "holds no text under its ## Direction heading"),
+            "comment only": ("# Design\n\n## Direction\n\n<!-- later\nstill later -->\n\n## Set by\n\nDECISION-2\n", "holds no text"),
+            "no Direction heading": ("# Design\n\nA calm ledger look.\n", "holds no text under its ## Direction heading"),
+        }
+        for direction in ("inherited", "new"):
+            for label, (text, fragment) in cases.items():
+                with self.subTest(direction=direction, case=label):
+                    self.reset()
+                    if direction == "new":
+                        self.set_direction("direction: new\n")
+                        self.add_decision("6-surface.md", "DECISION-2", "direction | owner | BRIEF-1")
+                    if text is None:
+                        self.product_design.unlink()
+                    else:
+                        write(self.product_design, text)
+                    expected = [("6-surface.md", 2, "direction is %s, but docs/design/DESIGN.md %s" % (direction, fragment))]
+                    self.assert_problems(expected)
+                    self.assert_passes("--stage", "5")
+                    write(self.product_design, "# Design\n\n## Direction\n\nA calm ledger look.\n")
+                    self.assert_passes()
+
+    def test_direction_text_may_sit_under_a_lower_heading(self) -> None:
+        write(self.product_design, "## Direction\n<!-- note -->\n### Type\n\nOne sans serif.\n## Set by\n")
         self.assert_passes()
 
     def test_inherited_direction_needs_the_product_design_file(self) -> None:
@@ -1473,7 +1497,10 @@ class QaCheckTest(RecordTestCase):
             "` shots/address-form.png `",
             "./shots/address-form.png",
             "shots/address-form.png at 320 px",
-            "shots/",
+            "(shots/address-form.png).",
+            "`shots/address-form.png`, `shots/keyboard.txt`",
+            "shots/address-form.png,shots/keyboard.txt",
+            "shots/address-form.png and shots/keyboard.txt.",
         ]
         for value in values:
             with self.subTest(value=value):
@@ -1508,7 +1535,7 @@ class QaCheckTest(RecordTestCase):
                 self.set_evidence(value)
                 expected = [("7-qa.md", self.qa_line("| CHECK-2 |"), '"shots/review.png" does not exist')]
                 data = self.assert_problems(expected)
-                self.assertIn("CHECK-2 has Evidence whose first word holds a /", data["problems"][0]["message"])
+                self.assertIn("CHECK-2 has Evidence whose first word must be a file", data["problems"][0]["message"])
                 self.assert_problems(expected, "--stage", "6")
 
     def test_evidence_path_that_leaves_the_repository(self) -> None:
@@ -1533,20 +1560,43 @@ class QaCheckTest(RecordTestCase):
         self.set_evidence("src/checkout/form.py")
         self.assert_passes()
 
-    def test_evidence_that_is_not_a_path(self) -> None:
-        values = [
-            "https://ci.example.com/runs/812",
-            "`https://ci.example.com/runs/812`",
-            "[run 812](https://ci.example.com/runs/812)",
-            "Focus follows the reading order",
-            "Reads well in light/dark mode, see shots/missing.png",
-            "4.54:1",
-        ]
-        for value in values:
+    def test_evidence_that_is_a_url(self) -> None:
+        for value in ("https://ci.example.com/runs/812", "`https://ci.example.com/runs/812`", "<https://ci.example.com/runs/812>"):
             with self.subTest(value=value):
                 self.reset()
                 self.set_evidence(value)
                 self.assert_passes()
+
+    def test_evidence_that_does_not_start_with_a_file(self) -> None:
+        values = {
+            "TODO": '"TODO" does not exist',
+            "shots/": '"shots" is a folder, not a file',
+            "shots": '"shots" is a folder, not a file',
+            "missing.png": '"missing.png" does not exist',
+            "Focus follows the reading order": '"Focus" does not exist',
+            "4.54:1": '"4.54" does not exist',
+            "[run 812](https://ci.example.com/runs/812)": '"run" does not exist',
+            "http://ci.example.com/runs/812": "does not exist",
+        }
+        for value, fragment in values.items():
+            with self.subTest(value=value):
+                self.reset()
+                self.set_evidence(value)
+                data = self.assert_problems([("7-qa.md", self.qa_line("| CHECK-2 |"), fragment)])
+                self.assertIn("CHECK-2 has Evidence whose first word must be a file", data["problems"][0]["message"])
+
+    def test_every_path_in_the_evidence_must_exist(self) -> None:
+        cases = {
+            "shots/address-form.png and shots/missing.png": '"shots/missing.png" does not exist',
+            "shots/address-form.png, see light/dark": '"light/dark" does not exist',
+            "`shots/address-form.png` with `shots/`": '"shots" is a folder, not a file',
+        }
+        for value, fragment in cases.items():
+            with self.subTest(value=value):
+                self.reset()
+                self.set_evidence(value)
+                data = self.assert_problems([("7-qa.md", self.qa_line("| CHECK-2 |"), fragment)])
+                self.assertIn("CHECK-2 has Evidence that names a path", data["problems"][0]["message"])
 
     def test_spec_without_a_check(self) -> None:
         self.edit("7-qa.md", CHECK_2 + "\n", "")
@@ -2258,6 +2308,104 @@ class TemplateTest(ExampleTestCase):
             (self.record / STAGE_NAMES[later]).unlink()
         shutil.copyfile(str(TEMPLATES / "1-frame.md"), str(self.record / "1-frame.md"))
         self.assert_problem(1, "1-frame.md", 11, "BRIEF-1 has nothing under")
+
+
+class BuildMovesFilesTest(RecordTestCase):
+    def test_repo_fact_path_need_not_exist_once_the_qa_file_does(self) -> None:
+        (self.repo / "src" / "checkout" / "form.py").unlink()
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"), "does not exist")])
+        self.files["7-qa.md"] = QA
+        for stage in range(2, 8):
+            with self.subTest(stage=stage):
+                self.assert_passes("--stage", str(stage))
+
+    def test_repo_fact_path_must_still_stay_in_the_repository(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.edit("2-evidence.md", FACT_3, FACT_3.replace("`src/checkout/form.py:1`", "../outside.py"))
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"), "outside the repository root")])
+
+    def test_check_evidence_must_still_exist(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.build()
+        (self.record / "shots" / "keyboard.txt").unlink()
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertEqual(status, 1)
+        self.assertIn('"shots/keyboard.txt" does not exist', json.loads(output)["problems"][0]["message"])
+
+
+class ExampleBuildTest(ExampleTestCase):
+    def test_renamed_source_file_after_qa_keeps_the_record_passing(self) -> None:
+        (self.repo / "src" / "routes.txt").rename(self.repo / "src" / "routes.md")
+        for stage in range(1, 8):
+            with self.subTest(stage=stage):
+                self.assert_passes(stage)
+
+
+class SymlinkTest(RecordTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.outside = self.base / "outside"
+        write(self.outside / "shot.png", "image\n")
+        write(self.outside / "form.py", "pass\n")
+        write(self.outside / "tokens.json", json.dumps(TOKENS))
+        write(self.outside / "DESIGN.md", "# Design\n\n## Direction\n\nA calm ledger look.\n")
+
+    def run_record(self) -> Tuple[int, Dict[str, Any]]:
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertNotIn(str(self.base), output)
+        return status, json.loads(output)
+
+    def assert_refused(self, name: str, line: int, fragment: str) -> None:
+        status, data = self.run_record()
+        self.assertEqual(status, 1)
+        self.assertIn((name, line), [(p["file"], p["line"]) for p in data["problems"] if fragment in p["message"]], data["problems"])
+
+    def test_evidence_that_leaves_through_a_link(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.build()
+        (self.record / "shots" / "keyboard.txt").unlink()
+        (self.record / "shots" / "keyboard.txt").symlink_to(self.outside / "shot.png")
+        self.assert_refused("7-qa.md", self.line("7-qa.md", "| CHECK-2 |"), "leads outside the repository root through a link")
+
+    def test_link_that_stays_inside_is_accepted(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.build()
+        (self.record / "shots" / "keyboard.txt").unlink()
+        (self.record / "shots" / "keyboard.txt").symlink_to(self.record / "shots" / "address-form.png")
+        status, data = self.run_record()
+        self.assertEqual((status, data["problems"]), (0, []))
+
+    def test_fact_source_that_leaves_through_a_link(self) -> None:
+        self.build()
+        (self.repo / "src" / "checkout" / "form.py").unlink()
+        (self.repo / "src" / "checkout" / "form.py").symlink_to(self.outside / "form.py")
+        self.assert_refused("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |"), "leads outside the repository root through a link")
+
+    def test_named_token_file_that_leaves_through_a_link(self) -> None:
+        self.add_tokens_key("tokens: tokens/brand.json")
+        self.build()
+        (self.repo / "tokens").mkdir()
+        (self.repo / "tokens" / "brand.json").symlink_to(self.outside / "tokens.json")
+        self.assert_refused("6-surface.md", 2, "under the repository root")
+
+    def test_default_token_file_that_leaves_through_a_link(self) -> None:
+        self.build()
+        (self.record / "design.tokens.json").unlink()
+        (self.record / "design.tokens.json").symlink_to(self.outside / "tokens.json")
+        self.assert_refused("design.tokens.json", 0, "leads outside")
+
+    def test_stage_file_that_leaves_through_a_link(self) -> None:
+        self.build()
+        write(self.outside / "3-define.md", self.files["3-define.md"])
+        (self.record / "3-define.md").unlink()
+        (self.record / "3-define.md").symlink_to(self.outside / "3-define.md")
+        self.assert_refused("3-define.md", 0, "leads outside the record folder")
+
+    def test_product_design_file_that_leaves_through_a_link(self) -> None:
+        self.build()
+        self.product_design.unlink()
+        self.product_design.symlink_to(self.outside / "DESIGN.md")
+        self.assert_refused("6-surface.md", 2, "leads outside the repository root")
 
 
 if __name__ == "__main__":

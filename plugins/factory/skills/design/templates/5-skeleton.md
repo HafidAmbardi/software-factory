@@ -1,3 +1,7 @@
+---
+inspected:
+---
+
 # Skeleton: <the work>
 
 ## States
@@ -26,7 +30,7 @@
 
 ## Inspection
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. -->
+<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the inspection goes in the front matter as inspected. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|

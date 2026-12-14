@@ -24,6 +24,7 @@ NOW_TEXT = "2026-12-14T12:00:00Z"
 REAL_GIT = shutil.which("git") or "git"
 ISOLATED_GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 NO_FIXTURE = 501
+JUDGE_READY = ("judge", "--verdict", "ready", "--generated-at", NOW_TEXT)
 PLAN_KEYS = {
     "host", "repo", "viewer", "can_write", "enabled", "writes", "generated_at", "limits", "counts", "items", "notes",
 }
@@ -1695,7 +1696,7 @@ class PullRowsTest(unittest.TestCase):
         world.settings(writes="judged")
         world.green_pull(9)
         self.assertEqual(json.loads(world.run("label", "--all")[1])["added"], {})
-        self.assertEqual(world.run("judge", "--item", "9", "--verdict", "ready")[0], 1)
+        self.assertEqual(world.run(*JUDGE_READY, "--item", "9")[0], 1)
         self.assertEqual(world.written(), [])
 
 
@@ -2099,7 +2100,7 @@ class SwitchTest(unittest.TestCase):
         world = self.world()
         world.switch("false")
         world.comments(2)
-        for arguments in (("label", "--all"), ("judge", "--item", "2", "--verdict", "ready")):
+        for arguments in (("label", "--all"), (*JUDGE_READY, "--item", "2")):
             with self.subTest(command=arguments[0]):
                 status, out, err = world.run(*arguments)
                 self.assertEqual((status, out), (1, ""))
@@ -2702,7 +2703,7 @@ class JudgeCommandTest(unittest.TestCase):
         return world
 
     def judge(self, world: GitHubWorld, number: int, verdict: str, body: Optional[str] = None) -> Tuple[int, str, str]:
-        arguments = ["--item", str(number), "--verdict", verdict]
+        arguments = ["--item", str(number), "--verdict", verdict, "--generated-at", NOW_TEXT]
         if body is not None:
             path = world.root / "body.md"
             path.write_text(body, encoding="utf-8")
@@ -2857,7 +2858,7 @@ class JudgeCommandTest(unittest.TestCase):
             ("--item", "3", "--verdict", "needs-info", "--body-file", str(world.root / "absent.md")),
         ):
             with self.subTest(arguments=arguments):
-                status, out, err = world.run("judge", *arguments)
+                status, out, err = world.run("judge", "--generated-at", NOW_TEXT, *arguments)
                 self.assertEqual((status, out), (2, ""))
                 self.assertNotIn(str(world.root), err)
         status, out, _ = self.judge(world, 3, "ready", "No body goes with ready.")
@@ -2883,6 +2884,18 @@ class JudgeCommandTest(unittest.TestCase):
                 self.assertEqual(len(err.splitlines()), 1)
         self.assertEqual(world.written(), [])
         self.assertEqual(json.loads(world.run("label", "--all")[1])["added"], {"needs-triage": 1, "ready-for-human": 1})
+
+    def test_issue_that_changed_after_the_plan_is_refused(self) -> None:
+        changed = "sweep: the issue changed after that plan; plan it again\n"
+        for seconds, expected in ((-1, (0, "")), (0, (1, changed)), (1, (1, changed)), (None, (1, changed))):
+            for verdict, body in (("ready", None), ("needs-info", "And which browser?")):
+                with self.subTest(seconds=seconds, verdict=verdict):
+                    world = self.world()
+                    self.replied_after_one_look(world)
+                    world.changed_since_the_listing(5, updated_at=None if seconds is None else days_ago(-seconds / 86400))
+                    status, _, err = self.judge(world, 5, verdict, body)
+                    self.assertEqual((status, err), expected)
+                    self.assertEqual(world.written() == [], status == 1)
 
     def test_judging_needs_the_judged_stage(self) -> None:
         for writes in ("none", "labels"):
@@ -2951,7 +2964,7 @@ class GitLabTest(unittest.TestCase):
         world.member(3, 20)
         world.issue(1)
         world.issue(2, author_id=3, username="guest")
-        for arguments in (("label", "--all"), ("judge", "--item", "1", "--verdict", "ready")):
+        for arguments in (("label", "--all"), (*JUDGE_READY, "--item", "1")):
             with self.subTest(arguments=arguments):
                 status, out, err = world.run(*arguments)
                 self.assertEqual((status, out), (1, ""))
@@ -3194,7 +3207,7 @@ class ExitStatusTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.settings(writes="judged")
         world.route("GET", "repos/octo/widgets/issues/404", {"message": "Not Found"}, status=404)
-        status, out, _ = world.run("judge", "--item", "404", "--verdict", "ready")
+        status, out, _ = world.run(*JUDGE_READY, "--item", "404")
         self.assertEqual((status, out), (2, ""))
         self.assertEqual(world.written(), [])
 
@@ -3204,9 +3217,11 @@ class ExitStatusTest(unittest.TestCase):
             ("plan", "--format", "yaml"),
             ("label",),
             ("label", "--item", "1", "--set", "needs-triage"),
-            ("judge", "--item", "1", "--verdict", "maybe"),
-            ("judge", "--item", "zero", "--verdict", "ready"),
-            ("judge", "--item", "0", "--verdict", "ready"),
+            ("judge", "--item", "1", "--verdict", "maybe", "--generated-at", NOW_TEXT),
+            ("judge", "--item", "1", "--verdict", "ready"),
+            ("judge", "--item", "1", "--verdict", "ready", "--generated-at", "yesterday"),
+            (*JUDGE_READY, "--item", "zero"),
+            (*JUDGE_READY, "--item", "0"),
         ):
             with self.subTest(arguments=arguments):
                 status, out, _ = world.run(*arguments)

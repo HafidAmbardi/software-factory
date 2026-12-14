@@ -1,50 +1,42 @@
 #!/usr/bin/env python3
 """Plan and carry out one sweep of a repository's issue tracker.
 
-Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
-       sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
-       sweep.py plan --repo-dir PATH --item N [--now ISO8601]
-       sweep.py label --repo-dir PATH --all [--now ISO8601]
+Usage: sweep.py plan --repo-dir PATH [--format json|report]
+       sweep.py plan --repo-dir PATH [--action NAME] [--item N]
+       sweep.py label --repo-dir PATH --all
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
-                      --generated-at ISO8601 [--body-file PATH] [--now ISO8601]
-Every command also takes --host github|gitlab. The rules that give an item its
-action, and those that say which text it may show, are in docs/reference.md of
-the factory's repository.
+                      --generated-at ISO8601 [--body-file PATH]
+Every command also takes --host github|gitlab, and --now ISO8601 for tests.
+docs/reference.md of the factory's repository has the rules: which action an item
+gets, which text may be shown, and when a write is refused.
 
-plan never writes. It prints one object: host, repo, viewer, can_write,
-enabled, writes, generated_at, limits, counts, notes, and items with one item on
-each line. An item has number, kind, author_class, row, action, allowed and
-reason; and where they apply author, age_days, labels, title, looks, deferred and
-build_from. What is empty is left out, except allowed. An issue to judge also has
-its texts: body, question and replies. --action NAME keeps the items that have
-this action and are allowed; counts still covers the whole plan. --item N looks at
-that open item only, and gives for any issue the texts that a builder may read:
-brief or body, with question and replies. --format report prints Markdown instead:
-the counts, what allows or stops a write, every item in one of five sections, and
-the notes.
+plan never writes. It prints one object: host, repo, viewer, can_write, enabled,
+writes, generated_at, limits, counts, notes, and items with one item on each line.
+An item has number, kind, author_class, row, action, allowed and reason; and where
+they apply author, age_days, labels, title, looks, deferred and build_from. What is
+empty is left out, except allowed. An issue to judge also has its texts: body or
+brief, question and replies. --item N looks at that open item only and prints the
+texts of any issue. --action NAME keeps the items that have this action and are
+allowed; counts still covers the whole plan. --format report prints Markdown
+instead: the counts, what allows or stops a write, every item in one of five
+sections, and the notes.
 
-label --all makes a plan and takes every allowed set-label action in it, at most
-50 in one run, because GitHub limits writes per minute. It reads each item again,
-sets the label when the rules still ask for exactly that, and then removes the
-other state labels. It prints added (a count for each label), refused (a list of
-item and reason) and left (how many wait for another run). A refused item and a
-failed call leave the exit status at 0. The run ends early when no write is
-allowed any more, or when GitHub says that there were too many requests: by HTTP
-403 or 429, or by the words "rate limit" whatever the status.
+label --all takes every allowed set-label action of a fresh plan, at most 50 in one
+run. It prints added (a count for each label), refused (a list of item and reason)
+and left (how many wait for another run). A refused item and a failed call leave
+the exit status at 0.
 
 judge records a verdict on one issue, first in the sweep's one comment there and
-then as the label ready-for-agent, needs-info or ready-for-human. It prints
-item, verdict, label and comment_id. --generated-at takes generated_at of the plan
-that the verdict rests on, and an issue that changed after it is refused. The text
-is 1 to 2,000 characters and holds no mention and no "<!--"; needs-info and
-handback need one and ready takes none.
+then as the label ready-for-agent, needs-info or ready-for-human. It prints item,
+verdict, label and comment_id. --generated-at takes generated_at of the plan that
+the verdict rests on. The text is 1 to 2,000 characters and holds no mention and no
+"<!--"; needs-info and handback need one and ready takes none.
 
 Exit status: 0 done; 1 refused by a guard, with one line on stderr and nothing
 written; 2 usage or environment error (not a git repository, no origin remote,
-unsupported host, host program missing, or a failed call). In a plan, a failed
-call about one item only makes that item a report, unless the host answers that
-there were too many requests. --now exists for tests; the default is the current
-time.
+unsupported host, host program missing, no open item with that number, or a failed
+call). In a plan, a failed call about one item only makes that item a report,
+unless the host answers that there were too many requests.
 
 Host: the origin remote, as https://host/owner/name(.git),
 git@host:owner/name(.git) or ssh://git@host/owner/name(.git). github.com is read

@@ -19,9 +19,10 @@ With --json it prints one object: {"stage", "size", "problems": [{"file",
 "line", "message"}], "summary"}. The summary holds stage, size, items (the
 number of items of each kind), decisions (the number of DECISION items of each
 type), direction (new, inherited or null), open_assumptions,
-unvalidated_requirements (requirements that cite assumptions only),
-open_issues (id and severity) and unchecked (colour pairs whose contrast could
-not be computed).
+unvalidated_requirements (requirements that cite assumptions only) and
+open_issues (id and severity). Every value taken from the record or the token
+file is printed with its control and other non-printable characters escaped,
+so it cannot add lines to the text output.
 
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
 medium, large or xlarge. 6-surface.md starts with one that holds direction:
@@ -31,32 +32,39 @@ record folder.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
-Kind, Result, Evidence, Type and By are read. Cites holds ids separated by
+Kind, Result, Evidence, Type, By, Rejected and Shows are read in item tables,
+Screen, Not needed and Reason in the Not needed table, Text, Background and
+Use in the contrast table, and Direction, Layout idea, Type, Colour, Bold
+element and Shot in the directions table. Cites holds ids separated by
 commas or spaces. Emphasis and code marks around an id or a value are ignored,
-and a cell that holds only dashes counts as empty. Rows inside fenced code and
-inside comment blocks are not read, and `\\|` does not split a cell.
+and a cell that holds only dashes counts as empty. Every cell of an item row
+must hold something, except Cites, whose rules are below; a cell missing at
+the end of the row counts as empty. Rows inside fenced code and inside comment
+blocks are not read, and `\\|` does not split a cell. A fully blank row is
+skipped.
 
-  BRIEF     1-frame.md                   must cite nothing
+  BRIEF     1-frame.md                   must cite nothing; Kind
   FACT      2-evidence.md                must cite nothing; Class, Source
   ASSUME    2-evidence.md                must cite nothing; Test, and Status
-                                         if given
+                                         if its table has the column
   REQ       3-define.md                  BRIEF, FACT or ASSUME; Priority
-  STEP      4-structure.md               REQ
+  STEP      4-structure.md               REQ; Screen
   STATE     5-skeleton.md                STEP; Screen, Kind
   SPEC      6-surface.md                 STATE
   CHECK     7-qa.md                      SPEC; Result, Evidence
-  DECISION  3-define.md to 6-surface.md  any other item; Type, By
+  DECISION  3-define.md to 6-surface.md  any other item; Type, By, Rejected
   ISSUE     5-skeleton.md to 7-qa.md     STATE, STEP or SPEC, or in 7-qa.md a
                                          CHECK; Severity, Status
 
 Each row gives the prefix, the files where it may be defined, the kinds of
 which it must cite at least one, and its required cells.
 
-Class is users, data, owner, desk, repo or synthetic. Priority is must,
-should, could or out. An ASSUME status is open, confirmed or refuted; an ISSUE
-status is open, fixed or accepted, and its severity is 0 to 4. Kind is
-default, loading, empty, error, partial, success, offline, no-access or
-first-use. Result is pass, fail or not-run. Type is what a decision rests on:
+A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
+users, data, owner, desk, repo or synthetic. Priority is must, should, could
+or out. An ASSUME status is open, confirmed or refuted; an ISSUE status is
+open, fixed or accepted, and its severity is 0 to 4. A STATE Kind is default,
+loading, empty, error, partial, success, offline, no-access or first-use.
+Result is pass, fail or not-run. Type is what a decision rests on:
 evidence, direction (a choice of taste), constraint or assumption. By is owner
 or agent.
 
@@ -67,49 +75,79 @@ A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
-- in a table with a Cites column, a first cell that starts like an id but has
-  an unknown prefix or is malformed; an item in a file that does not allow its
-  prefix; an id defined twice; an item row with more cells than its table has
-  columns; a code fence or comment block left open;
-- a missing or invalid required cell;
+- a 1-frame.md without a BRIEF of each of the kinds problem, people and
+  outcome;
+- a file at or below the stage without an item of the kind its stage
+  produces: BRIEF, FACT, REQ, STEP, STATE, SPEC and CHECK, in stage order;
+- in a table with an Id or Cites column, a row that is not blank and whose
+  first cell is not an id of a known prefix; an item in a file that does not
+  allow its prefix; an id defined twice; an item row with more cells than its
+  table has columns; a code fence or comment block left open;
+- a line whose first cell holds an id of a known prefix, or a line that starts
+  with a pipe, that no table reads, such as a row after a blank line, a
+  comment or a heading, or a row followed by a row of dashes;
+- a missing or invalid required cell, and an empty cell in an item row;
 - a Cites entry that is not an id or is not defined; an item that cites none
   of the kinds it must cite; a citation of a later stage file, or of the
   item's own file unless the item is a DECISION or an ISSUE;
 - a desk FACT whose Source holds no http:// or https:// URL, and a repo FACT
   whose Source does not start with a path that exists under the repository
-  root (backticks and a trailing :line are dropped);
-- a CHECK whose Evidence starts with a path that does not exist relative to
-  the record folder or the repository root, that is absolute or that lies
-  outside both folders (the first word is a path when it holds a / and no ://;
-  backticks and a trailing :line are dropped);
+  root (backticks and a trailing :line are dropped). Once 7-qa.md exists, the
+  path only has to stay under the repository root, since the build may move
+  files after the facts were written;
+- a CHECK whose Evidence does not start with a file relative to the record
+  folder or the repository root, or with an https:// URL, and a CHECK whose
+  Evidence names a further path, a word that holds a / and no ://, that is not
+  such a file. Words are split at spaces and commas, and backticks, a trailing
+  :line and surrounding brackets, quotes and punctuation are dropped. A folder
+  is not evidence, and a path may not be absolute or leave both folders;
 - a REQ whose citations are all synthetic FACT items;
+- a SPEC row that holds a literal colour: # and 3, 4, 6 or 8 hex digits as a
+  word, or rgb(, rgba(, hsl(, hsla(, oklch( or oklab( in any case;
+- a STATE whose Shows holds lorem in any case, or the word TODO or TBD;
 - an evidence DECISION that cites no FACT or ISSUE, or none but synthetic FACT
   items; an assumption DECISION that cites no ASSUME; a direction DECISION
   whose By is agent;
-- from stage 4 a must or should REQ that no STEP cites, from stage 5 a STEP
-  that no STATE cites, from stage 6 a STATE that no SPEC cites, from stage 7 a
-  SPEC that no CHECK cites;
-- from stage 5 a large or xlarge record without a DECISION;
+- from stage 3 an outcome BRIEF that no REQ cites, from stage 4 a must or
+  should REQ that no STEP cites, from stage 5 a STEP that no STATE cites, from
+  stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
+- from stage 5 a large or xlarge record without a DECISION, and a STEP whose
+  Screen no STATE has;
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
   needed row that names a screen no STATE has or an unknown kind;
 - an open ISSUE of severity 3 or 4 in a file at or below the stage;
 - from stage 6 a missing or invalid direction, direction new without a
-  DECISION of type direction in 6-surface.md, and direction inherited without
-  docs/design/DESIGN.md under the repository root;
+  DECISION of type direction in 6-surface.md, and, for either direction, a
+  docs/design/DESIGN.md under the repository root that is missing or holds no
+  text outside HTML comments under its ## Direction heading;
+- from stage 6 with direction new: 6-surface.md without a table that has the
+  directions columns, fewer than two rows in it that are not blank, a blank
+  cell in those columns, two rows with the same Layout idea, Type or Colour
+  (compared as screens are), and a Shot that names no path or a path that is
+  not a file, by the rules for further paths in Evidence. With direction
+  inherited the table is not read;
 - from stage 6: no table in 6-surface.md with Text and Background columns, a
   token file that is missing or is not a JSON object, a token that is missing,
-  is a group, is an alias cycle or is not a colour, and a pair whose WCAG 2
-  contrast ratio is below 4.5 (Use text, the default) or 3 (Use large-text or
-  ui). The ratio is cut to two decimals, never rounded up;
+  is a group, is an alias cycle or is not a colour, a pair whose contrast
+  cannot be computed, and a pair whose WCAG 2 contrast ratio is below 4.5 (Use
+  text, the default) or 3 (Use large-text or ui). The ratio is cut to two
+  decimals, never rounded up. Exit 0 at stage 6 or 7 means that every pair was
+  computed and meets its ratio;
 - from stage 7 a CHECK whose Result is fail or not-run.
 
+A path is inside a folder when its real path is, so a link that leads out of
+the record folder or the repository root is refused: for a stage file, the
+token file, docs/design/DESIGN.md and every path a cell names.
+
 Token values follow `{dot.path}` aliases. Colours read: #rgb, #rgba, #rrggbb,
-#rrggbbaa, rgb() and rgba(), oklch(), and the Design Tokens object form with
-colorSpace srgb, oklch or oklab. Another colorSpace is read from its hex
-member; without one, and for other CSS colour functions, the pair is listed
-under unchecked and does not fail. Text with alpha below 1 is composited over
-its background in sRGB first; a background with alpha below 1 is unchecked.
+#rrggbbaa, rgb() and rgba(), hsl() and hsla(), oklch(), and the Design Tokens
+object form with colorSpace srgb, oklch or oklab, in any case. Its srgb
+components and its alpha are numbers from 0 to 1, and an oklch chroma is not
+negative. Another colorSpace is read from its hex member. A colour without
+one, another CSS colour function, a number out of range and a background with
+alpha below 1 are problems. Text with alpha below 1 is composited over its
+background in sRGB first.
 
 Tests call two pure functions: contrast_ratio(text, background), which takes
 two colour values as a token file holds them, and format_ratio(ratio).
@@ -117,6 +155,8 @@ two colour values as a token file holds them, and format_ratio(ratio).
 from __future__ import annotations
 
 import argparse
+import bisect
+import colorsys
 import itertools
 import json
 import math
@@ -168,7 +208,9 @@ KINDS: Dict[str, Kind] = {
     "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 7-qa.md a CHECK"),
 }
 KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
+PRODUCED: Dict[int, str] = {1: "BRIEF", 2: "FACT", 3: "REQ", 4: "STEP", 5: "STATE", 6: "SPEC", 7: "CHECK"}
 COVERAGE = (
+    ("BRIEF", "REQ", 3, "outcome BRIEF"),
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
     ("STATE", "SPEC", 6, "STATE"),
@@ -177,8 +219,10 @@ COVERAGE = (
 
 ITEM_COLUMNS = (
     "cites", "class", "source", "priority", "test", "severity", "status",
-    "type", "by", "screen", "kind", "result", "evidence",
+    "type", "by", "screen", "kind", "result", "evidence", "rejected", "shows",
 )
+BRIEF_KINDS = ("problem", "people", "outcome", "limit", "out-of-scope")
+FRAME_KINDS = ("problem", "people", "outcome")
 FACT_CLASSES = ("users", "data", "owner", "desk", "repo", "synthetic")
 PRIORITIES = ("must", "should", "could", "out")
 PRIORITIES_THAT_NEED_A_STEP = ("must", "should")
@@ -196,6 +240,7 @@ NOT_NEEDED_COLUMNS = ("screen", "not needed", "reason")
 RESULTS = ("pass", "fail", "not-run")
 BLOCKING_RESULTS = ("fail", "not-run")
 CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
+    "BRIEF": (("kind", BRIEF_KINDS, True),),
     "FACT": (("class", FACT_CLASSES, True),),
     "ASSUME": (("status", ASSUME_STATUSES, False),),
     "REQ": (("priority", PRIORITIES, True),),
@@ -207,9 +252,13 @@ CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
 TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "FACT": (("source", "say where the fact was observed"),),
     "ASSUME": (("test", "say how the assumption will be tested"),),
+    "STEP": (("screen", "name the screen the step happens on"),),
     "STATE": (("screen", "name the screen that the state belongs to"),),
-    "CHECK": (("evidence", "give a path, a URL or a sentence that shows the result"),),
+    "CHECK": (("evidence", "start with the path of the screenshot or test, or with an https:// URL"),),
+    "DECISION": (("rejected", "name the alternative that lost and why it lost"),),
 }
+DIRECTION_COLUMNS = ("Direction", "Layout idea", "Type", "Colour", "Bold element", "Shot")
+DISTINCT_DIRECTION_COLUMNS = ("Layout idea", "Type", "Colour")
 THRESHOLDS: Dict[str, float] = {"text": 4.5, "large-text": 3.0, "ui": 3.0}
 DEFAULT_USE = "text"
 EPSILON = 1e-9
@@ -220,17 +269,26 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DELIMITER_CELL = re.compile(r":?-+:?")
 ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
-ID_START = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d")
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
-LINE_SUFFIX = re.compile(r"(?::\d+(?:-\d+)?)+$")
+SECURE_URL = re.compile(r"https://[^\s/?#]", re.IGNORECASE)
+WORD_SEPARATOR = re.compile(r"[\s,]+")
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+SECTION_END = re.compile(r"#{1,2}\s")
+LITERAL_COLOUR = re.compile(
+    r"(?<![\w#])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})(?!\w)|\b(?:rgba?|hsla?|oklch|oklab)\(",
+    re.IGNORECASE,
+)
+PLACEHOLDER = re.compile(r"(?i:lorem)|\b(?:TODO|TBD)\b")
+LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 ALIAS = re.compile(r"\{([^{}]+)\}")
-HEX = re.compile(r"#((?:[0-9A-Fa-f]{3,4}){1,2})")
+HEX = re.compile(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})")
 CSS_FUNCTION = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\((.*)\)", re.DOTALL)
-CSS_QUANTITY = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(%|[A-Za-z]*)")
+CSS_QUANTITY = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(%|[A-Za-z]*)")
 ANGLE_UNITS: Dict[str, float] = {"": 1.0, "deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
-UNREAD_CSS_FUNCTIONS = ("hsl", "hsla", "hwb", "lab", "lch", "oklab", "color", "color-mix")
+UNREAD_CSS_FUNCTIONS = ("hwb", "lab", "lch", "oklab", "color", "color-mix")
+READ_SPACES = ("srgb", "oklch", "oklab")
 OKLCH_CHROMA_AT_100_PERCENT = 0.4
 
 Rgba = Tuple[float, float, float, float]
@@ -240,7 +298,7 @@ class ColorError(ValueError):
     pass
 
 
-class Uncheckable(Exception):
+class Unreadable(Exception):
     pass
 
 
@@ -258,6 +316,8 @@ class Table(NamedTuple):
     line: int
     columns: List[str]
     rows: List[Tuple[int, List[str]]]
+    titles: List[str]
+    positions: Dict[str, int]
 
 
 class Item(NamedTuple):
@@ -267,6 +327,7 @@ class Item(NamedTuple):
     line: int
     cells: Dict[str, str]
     cites: Tuple[str, ...]
+    text: str
 
 
 def plain(text: str) -> str:
@@ -285,10 +346,14 @@ def article(prefix: str) -> str:
     return "an" if prefix[:1] in "AEIOU" else "a"
 
 
-def any_of(values: Sequence[str]) -> str:
+def joined(values: Sequence[str], word: str) -> str:
     if len(values) < 2:
         return "".join(values)
-    return "%s or %s" % (", ".join(values[:-1]), values[-1])
+    return "%s %s %s" % (", ".join(values[:-1]), word, values[-1])
+
+
+def any_of(values: Sequence[str]) -> str:
+    return joined(values, "or")
 
 
 def file_of(item: Item) -> str:
@@ -384,9 +449,36 @@ def find_tables(visible: List[Optional[str]]) -> List[Table]:
                 break
             rows.append((cursor + 1, split_row(visible[cursor] or "")))
             cursor += 1
-        tables.append(Table(index + 1, [plain(cell).lower() for cell in split_row(header or "")], rows))
+        titles = [plain(cell) for cell in split_row(header or "")]
+        columns = [title.lower() for title in titles]
+        positions: Dict[str, int] = {}
+        for position, column in enumerate(columns):
+            positions.setdefault(column, position)
+        tables.append(Table(index + 1, columns, rows, titles, positions))
         index = cursor
     return tables
+
+
+def check_loose_rows(
+    stage: int, visible: List[Optional[str]], tables: List[Table], problems: List[Problem]
+) -> None:
+    rows = {line for table in tables for line, _ in table.rows}
+    headers = {line for table in tables for line in (table.line, table.line + 1)}
+    for number, line in enumerate(visible, start=1):
+        if number in rows or not is_table_row(line):
+            continue
+        match = ID.fullmatch(plain(split_row(line or "")[0]))
+        if match and match.group(1) in KINDS:
+            subject = "%s looks like an item row" % match.group(0)
+        elif number not in headers and (line or "").lstrip().startswith("|"):
+            subject = "the line looks like a table row"
+        else:
+            continue
+        problems.append(Problem(
+            STAGE_FILES[stage], number,
+            "%s, but no table reads it; a table is a header row, a row of dashes and its rows, "
+            "with no blank line, comment or heading between them" % subject,
+        ))
 
 
 def cell_at(cells: List[str], position: int) -> str:
@@ -410,39 +502,76 @@ def read_cites(item_id: str, cell: str, name: str, line: int, problems: List[Pro
     return tuple(cited)
 
 
+def blank_cells(table: Table, checked: List[int], skipped: Set[int], row: List[str]) -> Tuple[List[str], int]:
+    end = bisect.bisect_left(checked, len(row))
+    inside = [position for position in checked[:end] if position not in skipped and is_blank(row[position])]
+    beyond = (position for position in checked[end:] if position not in skipped)
+    shown = inside[:3] + list(itertools.islice(beyond, max(0, 3 - len(inside))))
+    count = len(inside) + len(checked) - end - sum(1 for position in skipped if position >= len(row))
+    return [table.titles[position] for position in shown], count
+
+
+def blank_problem(item_id: str, titles: List[str], count: int) -> str:
+    if count > len(titles):
+        names = "%s and %d more columns" % (", ".join(titles), count - len(titles))
+    else:
+        names = joined(titles, "and")
+    return "%s has nothing under %s; every cell of an item row holds something" % (item_id, names)
+
+
+def id_problem(first: str, match: Optional[Any]) -> str:
+    if match:
+        return "%s has an unknown prefix; an id starts with %s" % (first, any_of(PREFIXES))
+    if is_blank(first):
+        return "the row has no id in its first cell; each row of a table with an Id or Cites column starts with one"
+    return "%s is not an id; an id is a prefix, a hyphen and a number, such as REQ-4" % quoted(first)
+
+
 def read_items(stage: int, tables: List[Table], problems: List[Problem]) -> List[Item]:
     name = STAGE_FILES[stage]
     items: List[Item] = []
     for table in tables:
+        holds_ids = "id" in table.positions or "cites" in table.positions
+        read = [(column, position) for column, position in table.positions.items() if column in ITEM_COLUMNS]
+        checked = [position for position, column in enumerate(table.columns) if column and column != "cites"]
         for line, row in table.rows:
             first = plain(row[0])
             match = ID.fullmatch(first)
-            if match and match.group(1) in KINDS:
-                cells: Dict[str, str] = {}
-                for position, column in enumerate(table.columns):
-                    if column in ITEM_COLUMNS and column not in cells:
-                        cells[column] = cell_at(row, position)
-                filled = len(row) - sum(1 for _ in itertools.takewhile(is_blank, reversed(row)))
-                if filled > len(table.columns):
-                    problems.append(Problem(
-                        name, line,
-                        "%s has %d cells but its table has %d columns; write a pipe inside a cell as \\|"
-                        % (first, filled, len(table.columns)),
-                    ))
-                cites = read_cites(first, cells.get("cites", ""), name, line, problems)
-                items.append(Item(first, match.group(1), stage, line, cells, cites))
-            elif "cites" not in table.columns:
+            if not (match and match.group(1) in KINDS):
+                if holds_ids and not all(is_blank(cell) for cell in row):
+                    problems.append(Problem(name, line, id_problem(first, match)))
                 continue
-            elif match:
-                problems.append(Problem(
-                    name, line, "%s has an unknown prefix; an id starts with %s" % (first, any_of(PREFIXES)),
-                ))
-            elif ID_START.match(first):
+            prefix = match.group(1)
+            cells = {column: cell_at(row, position) for column, position in read}
+            filled = len(row) - sum(1 for _ in itertools.takewhile(is_blank, reversed(row)))
+            if filled > len(table.columns):
                 problems.append(Problem(
                     name, line,
-                    "%s is not an id; an id is a prefix, a hyphen and a number, such as REQ-4" % quoted(first),
+                    "%s has %d cells but its table has %d columns; write a pipe inside a cell as \\|"
+                    % (first, filled, len(table.columns)),
                 ))
+            skipped = {table.positions[column] for column in own_cells(prefix) if column in table.positions}
+            titles, count = blank_cells(table, checked, skipped, row)
+            if count:
+                problems.append(Problem(name, line, blank_problem(first, titles, count)))
+            cites = read_cites(first, cells.get("cites", ""), name, line, problems)
+            items.append(Item(first, prefix, stage, line, cells, cites, " | ".join(row)))
     return items
+
+
+def own_cells(prefix: str) -> List[str]:
+    required = [column for column, _, needed in CHOICE_CELLS.get(prefix, ()) if needed]
+    return required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+
+
+def check_stage_items(items: List[Item], stage: int, present: Sequence[int], problems: List[Problem]) -> None:
+    for number in present:
+        prefix = PRODUCED[number]
+        if number <= stage and not any(item.stage == number and item.prefix == prefix for item in items):
+            problems.append(Problem(
+                STAGE_FILES[number], 0,
+                "the file holds no %s; stage %d exists to produce them, so it needs at least one" % (prefix, number),
+            ))
 
 
 def choice(item: Item, column: str, choices: Sequence[str]) -> Optional[str]:
@@ -511,6 +640,33 @@ def check_cells(items: List[Item], problems: List[Problem]) -> None:
                 problems.append(missing_cell(item, column, hint))
 
 
+def check_frame(items: List[Item], problems: List[Problem]) -> None:
+    kinds = {choice(item, "kind", BRIEF_KINDS) for item in items if item.prefix == "BRIEF" and item.stage == 1}
+    for kind in FRAME_KINDS:
+        if kind not in kinds:
+            problems.append(Problem(
+                STAGE_FILES[1], 0,
+                "the frame has no BRIEF of kind %s; stage 1 needs at least one each of %s"
+                % (kind, joined(FRAME_KINDS, "and")),
+            ))
+
+
+def check_texts(items: List[Item], problems: List[Problem]) -> None:
+    for item in items:
+        colour = LITERAL_COLOUR.search(item.text) if item.prefix == "SPEC" else None
+        if colour:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s holds the literal colour %s; a SPEC names each colour by its token" % (item.id, quoted(colour.group(0))),
+            ))
+        placeholder = PLACEHOLDER.search(item.cells.get("shows", "")) if item.prefix == "STATE" else None
+        if placeholder:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s shows placeholder text (%s); write the words the person will read" % (item.id, quoted(placeholder.group(0))),
+            ))
+
+
 def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Problem]) -> None:
     for item in items:
         name = file_of(item)
@@ -545,8 +701,12 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
         problems.append(Problem(name, item.line, message))
 
 
-def is_inside(target: str, root: str) -> bool:
+def is_within(target: str, root: str) -> bool:
     return target == root or target.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def is_inside(target: str, root: str) -> bool:
+    return is_within(os.path.realpath(target), os.path.realpath(root))
 
 
 def first_word(text: str) -> str:
@@ -554,22 +714,57 @@ def first_word(text: str) -> str:
     return words[0] if words else ""
 
 
-def path_problem(word: str, roots: Sequence[str]) -> Optional[str]:
-    path = LINE_SUFFIX.sub("", word)
+def cited_words(text: str) -> List[str]:
+    words = (word.lstrip("([{<'\"").rstrip(")]}>'\".,;:!?") for word in WORD_SEPARATOR.split(text.replace("`", " ")))
+    return [word for word in words if word]
+
+
+def is_path(word: str) -> bool:
+    return "/" in word and "://" not in word
+
+
+def without_line_suffix(word: str) -> str:
+    end = len(word)
+    while True:
+        start = word.rfind(":", 0, end)
+        if start <= 0 or not LINE_NUMBERS.fullmatch(word, start + 1, end):
+            return word[:end]
+        end = start
+
+
+def path_problem(word: str, roots: Sequence[str], need: Optional[str]) -> Optional[str]:
+    path = without_line_suffix(word).rstrip("/")
     if not path:
         return "it names no path"
     if os.path.isabs(path):
         return "it starts with an absolute path"
     targets = [os.path.normpath(os.path.join(root, path)) for root in roots]
-    inside = [target for target in targets if any(is_inside(target, root) for root in roots)]
-    if not inside:
+    named = [target for target in targets if any(is_within(target, root) for root in roots)]
+    if not named:
         return "%s is outside the repository root" % quoted(path)
-    if not any(os.path.exists(target) for target in inside):
-        return "%s does not exist" % quoted(path)
-    return None
+    inside = [target for target in named if any(is_inside(target, root) for root in roots)]
+    found = [target for target in inside if (os.path.isfile if need == "file" else os.path.exists)(target)]
+    if found:
+        return None
+    if any(os.path.lexists(target) for target in named if target not in inside):
+        return "%s leads outside the repository root through a link" % quoted(path)
+    if need is None:
+        return None
+    if any(os.path.isdir(target) for target in inside):
+        return "%s is a folder, not a file" % quoted(path)
+    return "%s does not exist" % quoted(path)
 
 
-def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -> None:
+def file_problems(text: str, roots: Sequence[str], first_may_be_url: bool) -> Tuple[Optional[str], List[str]]:
+    words = cited_words(text)
+    first: Optional[str] = None
+    if words and not (first_may_be_url and SECURE_URL.match(words[0])):
+        first = path_problem(words[0], roots, "file")
+    later = [path_problem(word, roots, "file") for word in words[1:] if is_path(word)]
+    return first, [problem for problem in later if problem]
+
+
+def check_fact_sources(items: List[Item], repo: Path, built: bool, problems: List[Problem]) -> None:
     for item in items:
         source = item.cells.get("source", "")
         if item.prefix != "FACT" or is_blank(source):
@@ -581,7 +776,7 @@ def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -
                 "%s has class desk, so its Source must hold an http:// or https:// URL" % item.id,
             ))
         elif fact_class == "repo":
-            problem = path_problem(first_word(source), (str(repo),))
+            problem = path_problem(first_word(source), (str(repo),), None if built else "exists")
             if problem:
                 problems.append(Problem(
                     file_of(item), item.line,
@@ -592,16 +787,24 @@ def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -
 
 def check_evidence(items: List[Item], directory: Path, repo: Path, problems: List[Problem]) -> None:
     for item in items:
-        word = first_word(item.cells.get("evidence", "")) if item.prefix == "CHECK" else ""
-        if "/" not in word or "://" in word:
+        evidence = item.cells.get("evidence", "")
+        if item.prefix != "CHECK" or is_blank(evidence):
             continue
-        problem = path_problem(word, (str(directory), str(repo)))
-        if problem:
+        first, later = file_problems(evidence, (str(directory), str(repo)), True)
+        if first:
             problems.append(Problem(
                 file_of(item), item.line,
-                "%s has Evidence whose first word holds a /, so that word must be a path that exists relative to "
-                "the record folder or the repository root; %s" % (item.id, problem),
+                "%s has Evidence whose first word must be a file relative to the record folder or the repository "
+                "root, or an https:// URL; %s" % (item.id, first),
             ))
+        problems.extend(
+            Problem(
+                file_of(item), item.line,
+                "%s has Evidence that names a path, so it must be a file relative to the record folder or the "
+                "repository root; %s" % (item.id, problem),
+            )
+            for problem in later
+        )
 
 
 def is_synthetic_fact(item: Item) -> bool:
@@ -664,6 +867,10 @@ def check_coverage(
             if item.prefix != cited_prefix or item.id in covered:
                 continue
             label = item.id
+            if cited_prefix == "BRIEF":
+                if choice(item, "kind", BRIEF_KINDS) != "outcome":
+                    continue
+                label = "%s (outcome)" % item.id
             if cited_prefix == "REQ":
                 priority = choice(item, "priority", PRIORITIES)
                 if priority not in PRIORITIES_THAT_NEED_A_STEP:
@@ -714,6 +921,14 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
             key = screen_key(item.cells["screen"])
             first_states.setdefault(key, item)
             settled.add((key, choice(item, "kind", STATE_KINDS) or ""))
+    for item in items:
+        screen = item.cells.get("screen", "")
+        if item.prefix == "STEP" and not is_blank(screen) and screen_key(screen) not in first_states:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s is on the screen %s, which no STATE has; from stage %d every screen a STEP names needs its states"
+                % (item.id, quoted(plain(screen)), SCREEN_STAGE),
+            ))
     unexplained: Dict[Tuple[str, str], int] = {}
     for line, screen, kind, reason in not_needed_rows(tables):
         need = (screen_key(screen), kind.lower())
@@ -843,7 +1058,7 @@ def css_number(token: str, usage: str, percent_of: Optional[float] = None, units
     if unit == "%" and percent_of is not None:
         return number / 100 * percent_of
     scale = (units or {"": 1.0}).get(unit)
-    if scale is None:
+    if scale is None or not math.isfinite(number * scale):
         raise ColorError(usage)
     return number * scale
 
@@ -866,6 +1081,15 @@ def color_from_oklch_function(body: str) -> Rgba:
     return (red, green, blue, clamp(css_number(alpha, usage, percent_of=1.0)))
 
 
+def color_from_hsl_function(body: str) -> Rgba:
+    usage = "hsl() takes a hue, a saturation, a lightness and an optional alpha"
+    parts, alpha = css_arguments(body, usage)
+    hue = css_number(parts[0], usage, units=ANGLE_UNITS) % 360 / 360
+    saturation, lightness = (clamp(css_number(part, usage, percent_of=100.0) / 100) for part in parts[1:])
+    red, green, blue = colorsys.hls_to_rgb(hue, lightness, saturation)
+    return (srgb_to_linear(red), srgb_to_linear(green), srgb_to_linear(blue), clamp(css_number(alpha, usage, percent_of=1.0)))
+
+
 def color_from_string(text: str) -> Rgba:
     if text.startswith("#"):
         return color_from_hex(text)
@@ -875,9 +1099,11 @@ def color_from_string(text: str) -> Rgba:
         return color_from_rgb_function(match.group(2))
     if match and name == "oklch":
         return color_from_oklch_function(match.group(2))
+    if match and name in ("hsl", "hsla"):
+        return color_from_hsl_function(match.group(2))
     if name in UNREAD_CSS_FUNCTIONS:
-        raise Uncheckable("is written as %s(), which this check does not read" % name)
-    raise ColorError("write it as hex, rgb(), oklch() or a Design Tokens colour object")
+        raise Unreadable("it is written as %s()" % name)
+    raise ColorError("write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object")
 
 
 def is_number(value: Any) -> bool:
@@ -892,30 +1118,39 @@ def component(value: Any) -> float:
     return float(value)
 
 
+def in_range(value: float, low: float, high: float, message: str) -> float:
+    if not low <= value <= high:
+        raise ColorError(message)
+    return value
+
+
 def color_from_object(value: Dict[str, Any]) -> Rgba:
     alpha = value.get("alpha", 1)
     if not is_number(alpha):
         raise ColorError("alpha is a number from 0 to 1")
+    in_range(alpha, 0.0, 1.0, "alpha is a number from 0 to 1")
     space = value.get("colorSpace")
-    if space in ("srgb", "oklch", "oklab"):
+    key = space.lower() if isinstance(space, str) else ""
+    if key in READ_SPACES:
         components = value.get("components")
         if not isinstance(components, list) or len(components) != 3:
             raise ColorError("components holds three numbers")
         first, second, third = (component(entry) for entry in components)
-        if space == "srgb":
-            rgb = (srgb_to_linear(clamp(first)), srgb_to_linear(clamp(second)), srgb_to_linear(clamp(third)))
-        elif space == "oklab":
+        if key == "srgb":
+            channels = (in_range(entry, 0.0, 1.0, "srgb components are numbers from 0 to 1") for entry in (first, second, third))
+            rgb = tuple(srgb_to_linear(channel) for channel in channels)
+        elif key == "oklab":
             rgb = oklab_to_linear(first, second, third)
         else:
-            rgb = oklch_to_linear(first, second, third)
-        return rgb + (clamp(alpha),)
+            rgb = oklch_to_linear(first, in_range(second, 0.0, math.inf, "oklch chroma is not negative"), third)
+        return (rgb[0], rgb[1], rgb[2], float(alpha))
     fallback = value.get("hex")
     if not isinstance(fallback, str):
-        if isinstance(space, str) and space:
-            raise Uncheckable("is in the colour space %s and has no hex" % space)
+        if key:
+            raise Unreadable("it is in the colour space %s and has no hex" % space)
         raise ColorError("a colour object needs a colorSpace")
     red, green, blue, hex_alpha = color_from_hex(fallback.strip())
-    return (red, green, blue, clamp(alpha) if "alpha" in value else hex_alpha)
+    return (red, green, blue, float(alpha) if "alpha" in value else hex_alpha)
 
 
 def parse_color(value: Any) -> Rgba:
@@ -923,7 +1158,7 @@ def parse_color(value: Any) -> Rgba:
         return color_from_object(value)
     if isinstance(value, str):
         return color_from_string(value.strip())
-    raise ColorError("write it as hex, rgb(), oklch() or a Design Tokens colour object")
+    raise ColorError("write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object")
 
 
 def luminance(red: float, green: float, blue: float) -> float:
@@ -932,7 +1167,7 @@ def luminance(red: float, green: float, blue: float) -> float:
 
 def ratio_between(text: Rgba, background: Rgba) -> float:
     if background[3] < 1:
-        raise Uncheckable("the background is not opaque")
+        raise Unreadable("the background is not opaque")
     alpha = text[3]
     mixed = [
         front if alpha >= 1 else srgb_to_linear(alpha * linear_to_srgb(front) + (1 - alpha) * linear_to_srgb(back))
@@ -961,11 +1196,13 @@ def find_token(tokens: Dict[str, Any], path: str) -> Optional[Dict[str, Any]]:
 
 def resolve_token(tokens: Dict[str, Any], path: str) -> Any:
     trail: List[str] = []
+    seen: Set[str] = set()
     current = path
     while True:
-        if current in trail:
+        if current in seen:
             raise _TokenError("is an alias cycle: %s" % " -> ".join(trail + [current]))
         trail.append(current)
+        seen.add(current)
         token = find_token(tokens, current)
         reached = "" if current == path else "leads to {%s}, which " % current
         if token is None:
@@ -983,17 +1220,24 @@ def shown(value: Any) -> str:
     return quoted(value if isinstance(value, str) else json.dumps(value))
 
 
-def token_color(tokens: Dict[str, Any], label: str, path: str) -> Tuple[Optional[Rgba], str, str]:
+def token_color(tokens: Dict[str, Any], label: str, path: str) -> Tuple[Optional[Rgba], str]:
     try:
         value = resolve_token(tokens, path)
     except _TokenError as exc:
-        return None, "%s token %s %s" % (label, path, exc), ""
+        return None, "%s token %s %s" % (label, path, exc)
     try:
-        return parse_color(value), "", ""
+        return parse_color(value), ""
     except ColorError as exc:
-        return None, "%s token %s has the value %s, which is not a colour: %s" % (label, path, shown(value), exc), ""
-    except Uncheckable as exc:
-        return None, "", "%s token %s %s" % (label, path, exc)
+        reason = str(exc)
+    except (ValueError, OverflowError):
+        reason = "a number in it is out of range"
+    except Unreadable as exc:
+        return None, (
+            "%s token %s has the value %s, which this check cannot read, so the contrast cannot be computed: %s; "
+            "write it as hex, rgb(), hsl(), oklch() or a Design Tokens colour object in srgb, oklch or oklab"
+            % (label, path, shown(value), exc)
+        )
+    return None, "%s token %s has the value %s, which is not a colour: %s" % (label, path, shown(value), reason)
 
 
 def token_path(cell: str) -> str:
@@ -1045,6 +1289,9 @@ def load_tokens(
             % surface,
         ))
         return None
+    elif not (is_inside(str(path), str(directory)) or is_inside(str(path), str(repo))):
+        problems.append(Problem(label, 0, "token file leads outside the record folder and the repository root"))
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
@@ -1065,7 +1312,7 @@ def check_contrast(
     declared: Optional[Tuple[str, int]],
     tables: List[Table],
     problems: List[Problem],
-) -> List[Dict[str, Any]]:
+) -> None:
     surface = STAGE_FILES[CONTRAST_STAGE]
     contrast_tables = [table for table in tables if "text" in table.columns and "background" in table.columns]
     rows = [row for table in contrast_tables for row in contrast_rows(table)]
@@ -1081,7 +1328,6 @@ def check_contrast(
             "the contrast table names no pair of tokens; give each row a Text and a Background token",
         ))
     tokens = load_tokens(directory, repo, declared, problems)
-    unchecked: List[Dict[str, Any]] = []
     for line, text, background, raw_use in rows:
         if not text or not background:
             named, absent = ("Text", "Background") if text else ("Background", "Text")
@@ -1095,22 +1341,16 @@ def check_contrast(
             continue
         if tokens is None:
             continue
-        front, front_problem, front_skip = token_color(tokens, "Text", text)
-        back, back_problem, back_skip = token_color(tokens, "Background", background)
+        front, front_problem = token_color(tokens, "Text", text)
+        back, back_problem = token_color(tokens, "Background", background)
         broken = [message for message in (front_problem, back_problem) if message]
-        skipped = [message for message in (front_skip, back_skip) if message]
-        if front is not None and back is not None and back[3] < 1:
-            skipped.append("Background token %s is not opaque" % background)
+        if back is not None and back[3] < 1:
+            broken.append(
+                "Background token %s is not opaque, so the contrast cannot be computed; give the pair an opaque "
+                "background" % background
+            )
         if broken:
             problems.extend(Problem(surface, line, message) for message in broken)
-        elif skipped:
-            unchecked.append({
-                "file": surface,
-                "line": line,
-                "text": text,
-                "background": background,
-                "reason": "; ".join(skipped),
-            })
         elif front is not None and back is not None:
             ratio = ratio_between(front, back)
             if ratio + EPSILON < THRESHOLDS[use]:
@@ -1119,7 +1359,6 @@ def check_contrast(
                     "%s on %s has a contrast ratio of %s:1; %s needs at least %g:1"
                     % (text, background, format_ratio(ratio), use, THRESHOLDS[use]),
                 ))
-    return unchecked
 
 
 def read_choice(
@@ -1140,6 +1379,87 @@ def read_choice(
     return value.lower()
 
 
+def direction_rows(tables: List[Table]) -> Tuple[Optional[Table], List[Tuple[int, Dict[str, str]]]]:
+    keys = [column.lower() for column in DIRECTION_COLUMNS]
+    found = [table for table in tables if all(key in table.positions for key in keys)]
+    rows = [
+        (line, {column: cell_at(cells, table.positions[key]) for column, key in zip(DIRECTION_COLUMNS, keys)})
+        for table in found
+        for line, cells in table.rows
+        if not all(is_blank(cell) for cell in cells)
+    ]
+    return (found[0] if found else None), rows
+
+
+def check_directions(tables: List[Table], directory: Path, repo: Path, problems: List[Problem]) -> None:
+    name = STAGE_FILES[DIRECTION_STAGE]
+    table, rows = direction_rows(tables)
+    if table is None:
+        problems.append(Problem(
+            name, 0,
+            "direction is new, but no table has the columns %s; show at least two directions in one"
+            % joined(DIRECTION_COLUMNS, "and"),
+        ))
+        return
+    if len(rows) < 2:
+        problems.append(Problem(
+            name, table.line,
+            "the directions table has %d direction, and direction new needs at least two" % len(rows),
+        ))
+    seen: Dict[Tuple[str, str], int] = {}
+    for line, cells in rows:
+        label = "direction %s" % quoted(plain(cells["Direction"]))
+        blank = [column for column in DIRECTION_COLUMNS if is_blank(cells[column])]
+        if blank:
+            problems.append(Problem(name, line, "the %s has nothing under %s" % (label, joined(blank, "and"))))
+        for column in DISTINCT_DIRECTION_COLUMNS:
+            key = (column, screen_key(cells[column]))
+            if not is_blank(cells[column]) and key in seen:
+                problems.append(Problem(
+                    name, line,
+                    "the %s has the same %s as the direction on line %d; directions differ in layout idea, type "
+                    "and colour" % (label, column, seen[key]),
+                ))
+            seen.setdefault(key, line)
+        paths = [word for word in cited_words(cells["Shot"]) if is_path(word)]
+        if not paths and not is_blank(cells["Shot"]):
+            problems.append(Problem(name, line, "the %s names no file under Shot; give each screenshot by its path" % label))
+        for word in paths:
+            problem = path_problem(word, (str(directory), str(repo)), "file")
+            if problem:
+                problems.append(Problem(
+                    name, line,
+                    "the %s names a Shot that must be a file relative to the record folder or the repository root; %s"
+                    % (label, problem),
+                ))
+
+
+def has_direction_text(lines: List[str]) -> bool:
+    inside = False
+    for line in LINE_BREAK.split(COMMENT.sub("", "\n".join(lines))):
+        if line.strip().lower() == "## direction":
+            inside = True
+        elif SECTION_END.match(line):
+            inside = False
+        elif inside and line.strip():
+            return True
+    return False
+
+
+def design_file_problem(repo: Path) -> Optional[str]:
+    path = repo / PRODUCT_DESIGN_FILE
+    if not path.is_file():
+        return "%s does not exist under the repository root" % PRODUCT_DESIGN_FILE
+    if not is_inside(str(path), str(repo)):
+        return "%s leads outside the repository root through a link" % PRODUCT_DESIGN_FILE
+    lines = read_lines(path)
+    if lines is None:
+        return "%s cannot be read" % PRODUCT_DESIGN_FILE
+    if not has_direction_text(lines):
+        return "%s holds no text under its ## Direction heading; write the chosen look there" % PRODUCT_DESIGN_FILE
+    return None
+
+
 def read_direction(
     fields: Dict[str, Tuple[str, int]], items: List[Item], stage: int, repo: Path, problems: List[Problem]
 ) -> Optional[str]:
@@ -1153,11 +1473,9 @@ def read_direction(
             name, fields["direction"][1],
             "direction is new, but this file holds no DECISION of type direction; record the owner's choice as one",
         ))
-    if direction == "inherited" and not (repo / PRODUCT_DESIGN_FILE).is_file():
-        found.append(Problem(
-            name, fields["direction"][1],
-            "direction is inherited, but %s does not exist under the repository root" % PRODUCT_DESIGN_FILE,
-        ))
+    design_problem = design_file_problem(repo) if direction else None
+    if design_problem:
+        found.append(Problem(name, fields["direction"][1], "direction is %s, but %s" % (direction, design_problem)))
     if stage >= DIRECTION_STAGE:
         problems.extend(found)
     return direction
@@ -1168,9 +1486,7 @@ def ordered(problems: List[Problem]) -> List[Problem]:
     return sorted(problems, key=lambda problem: (rank.get(problem.file, len(rank) + 1), problem.file, problem.line))
 
 
-def summarise(
-    stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item], unchecked: List[Dict[str, Any]]
-) -> Dict[str, Any]:
+def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item]) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
         "stage": stage,
@@ -1186,7 +1502,6 @@ def summarise(
             item.id for item in items if item.prefix == "REQ" and are_all(item.cites, by_id, is_assumption)
         ],
         "open_issues": [{"id": item.id, "severity": severity_of(item)} for item in items if is_open_issue(item)],
-        "unchecked": unchecked,
     }
 
 
@@ -1196,6 +1511,10 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     for number, name in STAGE_FILES.items():
         path = directory / name
         if not path.is_file():
+            continue
+        if not is_inside(str(path), str(directory)):
+            problems.append(Problem(name, 0, "file leads outside the record folder through a link, so it is not read"))
+            sources[number] = []
             continue
         lines = read_lines(path)
         if lines is None:
@@ -1216,12 +1535,17 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         visible, unclosed = visible_lines(lines)
         problems.extend(Problem(STAGE_FILES[number], line, message) for line, message in unclosed)
         tables[number] = find_tables(visible)
+        check_loose_rows(number, visible, tables[number], problems)
         items.extend(read_items(number, tables[number], problems))
     size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
     by_id = check_placement(items, problems)
+    check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
+    if 1 in sources:
+        check_frame(items, problems)
+    check_texts(items, problems)
     check_citations(items, by_id, problems)
-    check_fact_sources(items, repo, problems)
+    check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
     check_synthetic_evidence(items, by_id, problems)
     check_decision_types(items, by_id, problems)
@@ -1233,21 +1557,24 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
-    unchecked: List[Dict[str, Any]] = []
+        if direction == "new" and stage >= DIRECTION_STAGE:
+            check_directions(tables[DIRECTION_STAGE], directory, repo, problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
-        unchecked = check_contrast(
-            directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems
-        )
+        check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     return {
         "stage": stage,
         "size": size,
         "problems": [problem._asdict() for problem in ordered(problems)],
-        "summary": summarise(stage, size, direction, by_id, unchecked),
+        "summary": summarise(stage, size, direction, by_id),
     }
 
 
 def listed(entries: List[str]) -> str:
     return ", ".join(entries) or "none"
+
+
+def printable(text: str) -> str:
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
 
 
 def text_report(result: Dict[str, Any]) -> List[str]:
@@ -1265,11 +1592,7 @@ def text_report(result: Dict[str, Any]) -> List[str]:
         "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
         for issue in summary["open_issues"]
     ]))
-    lines.append("unchecked colour pairs: %s" % listed([
-        "%s:%d %s on %s (%s)" % (pair["file"], pair["line"], pair["text"], pair["background"], pair["reason"])
-        for pair in summary["unchecked"]
-    ]))
-    return lines
+    return [printable(line) for line in lines]
 
 
 def default_repo(directory: Path) -> Path:

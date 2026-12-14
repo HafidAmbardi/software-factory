@@ -1898,6 +1898,9 @@ class EditedTextTest(unittest.TestCase):
         changed = {**comment(11, "owner", "## Agent Brief\nzq-brief", "OWNER", age=3), **edited("owner", "mallory")}
         world = self.world("ready-for-agent", **edited("mallory"))
         world.comments(2, older, changed)
+        self.assertIn("1 comment since it was labelled ready", world.item(2)["reason"])
+        self.assertNotIn("zq-", self.outputs(world))
+        world.events(2, labeled("ready-for-agent", "owner", 1))
         self.assertEqual(world.item(2)["build_from"], "the agent brief in comment 10")
         self.assertNotIn("zq-", self.outputs(world))
         world.comments(2, changed)
@@ -1915,9 +1918,10 @@ class EditedTextTest(unittest.TestCase):
     def test_answer_that_an_outsider_edited_is_reported_and_not_shown(self) -> None:
         question = comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4)
         answer = {**comment(30, "owner", "zq-reply", "OWNER", age=1), **edited("owner", "mallory")}
-        for label in ("needs-info", "ready-for-agent"):
+        for label, age in (("needs-info", 6), ("ready-for-agent", 0.5)):
             with self.subTest(label=label):
                 world = self.world(label)
+                world.events(2, labeled(label, "owner", age))
                 world.comments(2, question, answer)
                 item = world.item(2)
                 self.assertEqual((item["row"], item["action"], item["reason"]), ("issue-unread", "report", self.foreign_reply))

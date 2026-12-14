@@ -108,6 +108,7 @@ GITLAB_REFUSAL = "writes are not supported on GitLab yet"
 OUTSIDE_EDIT = "edited by an account not known to have write access"
 FOREIGN_TEXT = "its text is copied from another post, or %s" % OUTSIDE_EDIT
 FOREIGN_REPLY = "a reply came by mail, or was %s" % OUTSIDE_EDIT
+RELEASE = "to release it, set the label again or write a new brief"
 QUOTE = re.compile(r"(?:^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*>.*\n?)+", re.M)
 QUOTE_LEFT_OUT = "[quoted text left out]\n"
 BOT_SUFFIX = "[bot]"
@@ -796,7 +797,8 @@ class GitHub(Tracker):
         if entry.blocked_by:
             return Decision(row, "none", "blocked by %s" % counted(entry.blocked_by, "open issue"))
         item = self.thread(entry)
-        if not self.set_by_trusted(label_events(item, "ready-for-agent")):
+        labelings = label_events(item, "ready-for-agent")
+        if not self.set_by_trusted(labelings):
             return Decision(row, "report", "the label was applied by an account without write access")
         pull = self.closing_pull(entry, item)
         if pull is not None:
@@ -814,6 +816,13 @@ class GitHub(Tracker):
         blockers = self.open_blockers(text)
         if blockers:
             return Decision(row, "none", "blocked by %s" % counted(blockers, "open issue"))
+        since = max([set_at(labelings[-1])] + [brief.created for brief in briefs])
+        later = sum(
+            1 for comment in self.threads[entry.number]
+            if comment.created > since and not comment.marked and self.is_trusted(comment.author)
+        )
+        if later:
+            return Decision(row, "report", "%s since it was labelled ready; %s" % (counted(later, "comment"), RELEASE))
         build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
         question, replies = self.conversation(entry)
         if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):

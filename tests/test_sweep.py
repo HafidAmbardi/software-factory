@@ -1189,7 +1189,7 @@ class IssueRowsTest(unittest.TestCase):
             (1, "report", "split into 3 sub-issues"),
             (2, "report", "split into 1 sub-issue"),
             (3, "report", "all 3 sub-issues are closed"),
-            (4, "report", "its only sub-issue is closed"),
+            (4, "report", "the only sub-issue is closed"),
             (5, "report", "split into 2 sub-issues"),
             (6, "report", "split into 2 sub-issues"),
             (7, "none", "no new reply from the reporter"),
@@ -1407,8 +1407,8 @@ class IssueRowsTest(unittest.TestCase):
 
 class PullRowsTest(unittest.TestCase):
     ready = "checks passed; only your merge is missing"
-    running = "its checks are not done"
-    unread = "not all its comments were read"
+    running = "checks are not done"
+    unread = "not all comments were read"
     authors: Dict[str, Dict[str, Any]] = {
         "the agent": {"labels": ["agent"]},
         "the owner": {},
@@ -2364,7 +2364,7 @@ class PlanOutputTest(unittest.TestCase):
             "- 2 issues, untrusted: no new reply from the reporter: #3, #4",
             "- 2 issues, trusted: blocked by 1 open issue: #5, #6",
             "- 1 issue, trusted: pull request #30 closes it: #7",
-            "- 2 pull requests, trusted: its checks are not done: #8, #9",
+            "- 2 pull requests, trusted: checks are not done: #8, #9",
             "- 1 pull request, trusted: a draft: #10",
         ])
         self.assertEqual(sorted(number for lines in sections.values() for number in numbers(lines)), list(range(1, 16)))

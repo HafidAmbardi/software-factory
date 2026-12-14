@@ -17,8 +17,8 @@ reason; where they apply author, age_days, labels, title, looks, deferred and
 build_from; and the texts that a step reads: body, brief, question and replies.
 What is empty is left out, except allowed. --action NAME keeps the items that
 have this action and are allowed; counts still covers the whole plan. --format
-report prints Markdown instead: the counts, what allows or stops a write, the
-items in four sections, and the notes.
+report prints Markdown instead: the counts, what allows or stops a write, every
+item in one of five sections, and the notes.
 
 label --all makes a plan and takes every allowed set-label action in it, at most
 50 in one run, because GitHub limits writes per minute. It reads each item again,
@@ -133,7 +133,7 @@ SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
 HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?")
 PATH_SEGMENT = re.compile(r"(?!\.+\Z)[A-Za-z0-9_.-]+")
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
-REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred")
+REPORT_SECTIONS = ("Needs you", "Will do", "Ready for the queue", "Deferred", "Waiting")
 WHO = "{ login type: __typename }"
 SAID = "body authorAssociation author %s" % WHO
 EDITS = """createdViaEmail lastEditedAt includesCreatedEdit
@@ -270,7 +270,7 @@ class Gate:
         return [reason for holds, reason in reasons if holds]
 
     def blocker(self, action: str) -> Optional[str]:
-        if action in READ_ACTIONS:
+        if action in READ_ACTIONS and (self.enabled or action != "queue"):
             return None
         closed = self.closed()
         if closed:
@@ -309,7 +309,7 @@ def counted(count: int, noun: str) -> str:
 def split_text(total: int, closed: int) -> str:
     if closed < total:
         return "split into %s" % counted(total, "sub-issue")
-    return "all %d sub-issues are closed" % total if total > 1 else "its only sub-issue is closed"
+    return "all %d sub-issues are closed" % total if total > 1 else "the only sub-issue is closed"
 
 
 def days_text(days: Optional[int]) -> str:
@@ -638,7 +638,7 @@ class GitHub(Tracker):
         return dig(answer, "permission") in WRITE_PERMISSIONS
 
     def switch(self) -> Tuple[bool, Optional[str]]:
-        unreadable = "The AGENTS_ENABLED switch could not be read, so every write is off."
+        unreadable = "The AGENTS_ENABLED switch could not be read, so the queue and every write are off."
         try:
             value = dig(self.api.get("%s/actions/variables/AGENTS_ENABLED" % self.base), "value")
         except ApiFailure as failure:
@@ -1087,18 +1087,21 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
         return Decision(row, "report", "%s since the last push" % counted(pull.comments, "comment"))
     if pull.objections:
         return Decision(row, "report", "changes requested by %s" % counted(pull.objections, "reviewer"))
-    reasons: List[str] = []
-    stale_days = tracker.settings.stale_days
-    finished = pull.comments is not None and set(pull.checks) <= {"pass", "skipping"}
-    if finished and (not pull.draft or has_label(entry, "agent")):
+    if not set(pull.checks) <= {"pass", "skipping"}:
+        waits = "checks are not done"
+    elif pull.comments is None:
+        waits = "not all comments were read"
+    elif pull.draft and not has_label(entry, "agent"):
+        waits = "a draft"
+    else:
         passed = "checks passed" if pull.checks else "no checks ran"
         merge = NOT_MERGEABLE_YET.get(pull.merge_state, "%s; only your merge is missing" % passed)
-        reasons.append("%s; an agent's draft that waits for your review" % passed if pull.draft else merge)
-        if pull.merges_after:
-            reasons.append("#%d merges first" % pull.merges_after)
-    elif entry.updated is not None and now - entry.updated > dt.timedelta(days=stale_days):
-        reasons.append("no update for more than %s" % counted(stale_days, "day"))
-    return Decision(row, "report" if reasons else "none", "; ".join(reasons))
+        reason = "%s; an agent's draft that waits for your review" % passed if pull.draft else merge
+        return Decision(row, "report", reason + ("; #%d merges first" % pull.merges_after if pull.merges_after else ""))
+    stale_days = tracker.settings.stale_days
+    if entry.updated is not None and now - entry.updated > dt.timedelta(days=stale_days):
+        return Decision(row, "report", "no update for more than %s" % counted(stale_days, "day"))
+    return Decision(row, "none", waits)
 
 
 def row_of(entry: Entry, name: str) -> str:
@@ -1208,26 +1211,24 @@ def render_json(plan: Dict[str, Any]) -> str:
     return '%s, "items": [\n%s\n]}\n' % (facts[:-1], ",\n".join(map(json.dumps, plan["items"])))
 
 
-def report_section(item: Dict[str, Any]) -> Optional[str]:
+def report_section(item: Dict[str, Any]) -> str:
     if "deferred" in item:
         return "Deferred"
     if item["action"] == "queue":
-        return "Ready for the queue"
+        return "Ready for the queue" if item["allowed"] else "Waiting"
     if item["action"] == "none":
-        return None
-    if item["action"] == "report" or not item["allowed"]:
-        return "Needs you"
-    return "Will do"
+        return "Waiting"
+    return "Needs you" if item["action"] == "report" or not item["allowed"] else "Will do"
 
 
 def report_text(item: Dict[str, Any], gate: Gate) -> str:
     action = item["action"]
     if "deferred" in item:
         return "beyond sweep.max_items for one sweep"
-    if action == "report":
+    if action in ("report", "none"):
         return item["reason"]
     if action == "queue":
-        return "build from %s" % item["build_from"]
+        return "build from %s%s" % (item["build_from"], "" if item["allowed"] else " once the AGENTS_ENABLED switch is on")
     text = "%s (%s)" % ("judge readiness" if action == JUDGE else "set " + action[len(SET_LABEL):], item["reason"])
     if item["allowed"]:
         return text
@@ -1266,12 +1267,10 @@ def render_report(plan: Dict[str, Any]) -> str:
     gate = Gate(plan["writes"], plan["can_write"], plan["enabled"], plan["host"] == GitHub.kind)
     sections: Dict[str, List[Dict[str, Any]]] = {name: [] for name in REPORT_SECTIONS}
     for item in plan["items"]:
-        section = report_section(item)
-        if section is not None:
-            sections[section].append(item)
+        sections[report_section(item)].append(item)
     counts, closed = plan["counts"], gate.closed()
     lines = [
-        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred."
+        "Sweep of %s on %s as %s: %s and %s; %d need you, %d will be done, %d ready for the queue, %d deferred, %d waiting."
         % (
             plan["repo"], plan["host"], plan["viewer"],
             counted(counts["issues"], "open issue"), counted(counts["pull_requests"], "open pull request"),

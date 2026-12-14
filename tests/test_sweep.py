@@ -1038,7 +1038,7 @@ class IssueRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.permission("alice", "write")
         world.issue(2, author="carol", association="NONE", labels=["ready-for-agent"])
-        world.events(2, labeled("ready-for-agent", "owner"))
+        world.events(2, labeled("ready-for-agent", "owner", age=1.5))
         world.comments(
             2,
             comment(11, "owner", "## Agent Brief\nThe first plan.", "OWNER", age=5),
@@ -1120,6 +1120,29 @@ class IssueRowsTest(unittest.TestCase):
             (8, "queue", self.ready),
         ])
         self.assertNotIn("QUERY 1", world.requested())
+
+    def test_word_of_a_trusted_account_after_the_label_and_the_brief_holds_the_ticket(self) -> None:
+        brief, late_brief = (comment(number, "owner", "## Agent Brief\nDo this.", "OWNER", age=age) for number, age in ((10, 5), (40, 1)))
+        hold = comment(20, "alice", "Hold this.", "COLLABORATOR", age=3)
+        again = comment(21, "owner", "Yes, wait for the new design.", "OWNER", age=2)
+        stranger = comment(22, "carol", "Hold this.", "NONE", age=2)
+        bot = comment(23, "renovate[bot]", "Hold this.", "NONE", age=2)
+        own = comment(24, "owner", "Which version?\n\n" + marker(1), "OWNER", age=2)
+        release = " since it was labelled ready; to release it, set the label again or write a new brief"
+        one, two = ("report", "1 comment" + release), ("report", "2 comments" + release)
+        queue = ("queue", self.ready)
+        world = GitHubWorld(self)
+        world.permission("alice", "write")
+        cases: Tuple[Tuple[float, List[Dict[str, Any]], Tuple[str, str]], ...] = (
+            (6, [hold], one), (6, [brief, hold, again], two), (3.5, [brief, hold], one), (2.5, [brief, hold], queue),
+            (6, [brief, hold, late_brief], queue), (6, [brief, stranger, bot], queue), (6, [own], queue), (1, [hold, again], queue),
+        )
+        for number, (label_age, thread, _) in enumerate(cases, start=1):
+            world.ready_issue(number)
+            world.events(number, labeled("ready-for-agent", "owner", 9), labeled("ready-for-agent", "owner", label_age))
+            world.comments(number, *thread)
+        self.assertEqual([(item["action"], item["reason"]) for item in world.plan()["items"]], [case[2] for case in cases])
+        self.assertNotIn("Hold this.", json.dumps(world.plan()))
 
     def test_forms_in_which_a_text_names_what_blocks_it(self) -> None:
         forms = {

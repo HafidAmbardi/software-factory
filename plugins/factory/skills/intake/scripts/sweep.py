@@ -75,6 +75,7 @@ MERGE_PAUSES = 10
 MERGE_TRIES = 3
 SCAN_LIMIT = 300
 LABEL_LIMIT = 50
+SAME_TIME = dt.timedelta(seconds=60)
 BODY_LIMIT = 2000
 MAX_LOOKS = 2
 NAMED_ITEMS = 20
@@ -559,8 +560,8 @@ class Tracker:
     def entries(self) -> List[Entry]:
         raise NotImplementedError
 
-    def newest_label(self, entry: Entry, labels: List[str]) -> str:
-        return ""
+    def newest_label(self, entry: Entry, labels: List[str]) -> Tuple[str, str]:
+        return "", ""
 
     def new_issue(self, entry: Entry, room: bool) -> Decision:
         return Decision("issue-new-trusted", JUDGE, "new issue from a person with write access")
@@ -710,9 +711,12 @@ class GitHub(Tracker):
         self.threads[entry.number] = list(map(self.comment, rows))
         return item
 
-    def newest_label(self, entry: Entry, labels: List[str]) -> str:
-        events = [event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels]
-        return label_name(events[-1]) if self.set_by_trusted(events) else ""
+    def newest_label(self, entry: Entry, labels: List[str]) -> Tuple[str, str]:
+        last = {label_name(event): event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels}
+        events = sorted(last.values(), key=set_at)
+        if len(events) > 1 and set_at(events[-1]) - set_at(events[-2]) <= SAME_TIME:
+            return "", "; they were set at the same time"
+        return (label_name(events[-1]), "; the newest stands") if self.set_by_trusted(events) else ("", "")
 
     def set_by_trusted(self, labelings: List[Dict[str, Any]]) -> bool:
         return bool(labelings) and self.is_trusted(self.account(labelings[-1].get("actor"), lookup=True))
@@ -807,8 +811,7 @@ class GitHub(Tracker):
 
     def needs_info_issue(self, entry: Entry) -> Decision:
         row = "issue-needs-info"
-        labelings = label_events(self.thread(entry), "needs-info")
-        asked = max((parse_time(event.get("createdAt")) or EPOCH for event in labelings), default=EPOCH)
+        asked = max(map(set_at, label_events(self.thread(entry), "needs-info")), default=EPOCH)
         question, replies = self.conversation(entry)
         looks, seen = read_marker(question.body) if question else (0, None)
         new = [reply for reply in replies if reply.id > (seen or 0) and reply.created > asked]
@@ -996,6 +999,10 @@ def label_name(event: Dict[str, Any]) -> str:
     return text_of(dig(event, "label", "name")).lower()
 
 
+def set_at(event: Dict[str, Any]) -> dt.datetime:
+    return parse_time(event.get("createdAt")) or EPOCH
+
+
 def label_events(item: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
     return [event for event in nodes(item, "labelings") if label_name(event) == label]
 
@@ -1080,9 +1087,9 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime, 
     labels = sorted({name for name in lowered_labels(entry) if name in STATE_LABELS})
     label = labels[0] if labels else ""
     if len(labels) > 1:
-        row, reason = row_of(entry, "conflict"), "more than one state label: %s" % ", ".join(labels)
-        newest = "" if "wontfix" in labels else tracker.newest_label(entry, labels)
-        return Decision(row, SET_LABEL + newest, reason + "; the newest stands") if newest else Decision(row, "report", reason)
+        newest, why = ("", "") if "wontfix" in labels else tracker.newest_label(entry, labels)
+        reason = "more than one state label: %s%s" % (", ".join(labels), why)
+        return Decision(row_of(entry, "conflict"), SET_LABEL + newest if newest else "report", reason)
     if label == "wontfix":
         return Decision(row_of(entry, "parked"), "none", "labelled wontfix, which the sweep never changes")
     if label in OWNER_LABELS:

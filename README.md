@@ -122,7 +122,7 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 - **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
 - **Left to you.** The skills tell Claude to leave merging, closing issues and answering strangers to you, and to ask before it installs a plugin or changes a GitHub setting. The guard enforces only the part about merges and pushes to the default branch.
 - **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts, and write the totals and the branch names to a file in your repository. The dependency audit that setup adds to CI sends the names of your packages to OSV.dev. There is no telemetry.
-- **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
+- **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The same works for `mattpocock-skills@software-factory`. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
 
 ## Status and evidence
 

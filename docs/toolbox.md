@@ -18,7 +18,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
-| `/run` | built-in | Claude Code's own way to start a project's app and see a change working. The launch check runs its page checks on that local copy. | start-the-app |
+| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy. | start-the-app |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
 | `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
@@ -62,12 +62,9 @@ Ideas and kinds of tool that were decided against. Each row says what would chan
 | Tool or idea | Why it is left out | What would bring it in |
 |---|---|---|
 | A session-memory tool | In the one outside test found, typing the rule again did as well for about half the tokens. Claude Code's built-in memory and written rules cover the rest. | Recorded findings that built-in memory and written rules failed to prevent |
-| A code-graph tool | Plain search answered as well in the published tests, up to about 400,000 lines. A graph was cheaper only on hard questions about what a change affects. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
+| A code-graph tool | Plain search answers simple questions as well. In the published tests a graph was cheaper, and no more accurate, on hard questions about what a change affects. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
 | An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
 | Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |
-| Claude Code's `/simplify` | No lane calls it. The reviewer for spec and standards already looks for needless code. | Findings that show needless code passing review |
-| Claude Code's `/ship` | It commits, opens a pull request, reviews it and watches it. Only a typed command starts it, so a lane cannot. | A version that a lane may start |
-| The upstream `triage` skill | It reads the text of any issue. The sweep gives each issue its next step and keeps strangers' text away from the model. | Nothing foreseen |
 | A reviewer from another model vendor | The owner's plan covers Claude models only. | A plan change |
 | UI and UX skills | Deferred by the owner. | The owner's decision |
 | A separate template repository | It would drift from the plugin and cannot update a project made from it. | Nothing foreseen |

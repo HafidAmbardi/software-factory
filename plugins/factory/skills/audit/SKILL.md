@@ -11,7 +11,7 @@ An audit proposes. It writes its report and the scouting step's lines in `docs/f
 
 Run `python3 "${CLAUDE_SKILL_DIR}/scripts/audit_facts.py" --repo .` and read the JSON, then the findings of the last report (`last_audit.file`). One that still holds is a finding again, and the report names the others as settled.
 
-Every finding needs evidence: the output of a script or command named here, a changelog entry, a page of Claude Code's documentation, an upstream issue, a candidate's scorecard, or a line of a file or a diff at a recorded commit.
+Every finding needs evidence: the output of a script or command named here, a changelog entry, a page of Claude Code's documentation, a candidate's scorecard, or a line of a file or a diff at a recorded commit.
 
 ## 2. Platform changes
 
@@ -21,7 +21,7 @@ Keep only what touches this setup: plugins, skills, hooks, subagents, evals, ins
 
 ## 3. Upstream changes
 
-For each entry in `upstreams` with `behind` above zero, read the diff of the files this setup uses (`gh api repos/<repo>/compare/<pinned_sha>...<head_sha>`). With `tracking` `playbook`, the tag of the newest release (`gh api repos/<repo>/releases/latest`) is the head, because nobody can install later commits. Report renamed or removed skills, a changed licence and, as high risk, an added hook, MCP server, network call or downloaded script. Propose `bump`, `hold` or `remove`.
+For each entry in `upstreams` with `behind` above zero, read the diff of the files this setup uses (`gh api repos/<repo>/compare/<pinned_sha>...<head_sha>`). With `tracking` `playbook`, the tag of the newest release (`gh api repos/<repo>/releases/latest --jq .tag_name`) is the head, because nobody can install later commits. Report renamed or removed skills, a changed licence and, as high risk, an added hook, MCP server, network call or downloaded script. Propose `bump`, `hold` or `remove`.
 
 A `pin_mismatch` is always a finding. So is a call in `error` that fails again on a second run, because the repository or its licence may be gone.
 
@@ -57,6 +57,6 @@ Run `python3 "${CLAUDE_SKILL_DIR}/scripts/scout_facts.py" --repo .` and follow [
 
 Copy [report-template.md](report-template.md) to `docs/factory/audits/<today>.md`, or to `<today>b.md` when today has a report, and fill it in, also without findings. Rank findings by risk, then by effort saved. At most ten; say how many were left out.
 
-Each gets one verdict. `/factory:improve` acts on `remove`, `replace` and `bump`. An `update` enters a lane as a defect fix, or when the user asks for it. `hold` waits for what the finding names, such as a measurement. `keep` needs nothing.
+Each gets one verdict. `/factory:improve` acts on `remove`, `replace` and `bump`. An `update` enters a lane as a defect fix, or when the user asks for it. `hold` waits for what the finding names, such as a measurement.
 
 Tell the user the three findings that matter most and where the report is.

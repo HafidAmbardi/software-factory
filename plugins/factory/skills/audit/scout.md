@@ -82,7 +82,7 @@ A script parses the lines of `docs/factory/watchlist.md`. Each has six fields:
 - job: a job id from `toolbox.json`, or a short new id in the same style.
 - verdict: its stage.
 - look again: `never`, a date, or a date followed by `, or when <condition>`. The audit goes by the date and checks the condition then.
-- why: one short sentence with the deciding fact, such as a failed check. One link to its source may follow when the candidate's own repository does not show it. No star or install count, and no `|` in any field.
+- why: one short sentence with the deciding fact, such as a failed check. One link to its source may follow when the candidate's own repository does not show it; open such a link only while the user is present. No star or install count, and no `|` in any field.
 
 ## How a run updates the watchlist
 

@@ -147,7 +147,7 @@
   "builtin": [
     { "name": "code-review", "what": "Claude Code's built-in diff review for bugs, with effort levels.", "jobs": ["review-bugs"] },
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
-    { "name": "/run", "what": "Claude Code's own way to start a project's app and see a change working. The launch check runs its page checks on that local copy.", "jobs": ["start-the-app"] },
+    { "name": "/run", "what": "Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy.", "jobs": ["start-the-app"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
     { "name": "/steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch.", "jobs": ["keep-pull-request-green"] },
     { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },

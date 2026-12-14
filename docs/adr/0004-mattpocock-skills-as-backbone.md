@@ -5,7 +5,7 @@ date: 2026-12-13
 
 # Use mattpocock-skills as the engineering backbone
 
-One upstream should own the chain from clarifying questions to review, so that its skills share conventions. `mattpocock-skills` covers that chain with small skills that combine, keeps its conventions in plain files (`GLOSSARY.md`, `docs/adr/`, issue labels), and is pinned to one commit in this repository's marketplace. The lanes call the skills that a model may start: `grilling`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `code-review` and `pr`.
+One upstream should own the chain from clarifying questions to review, so that its skills share conventions. `mattpocock-skills` covers that chain with small skills that combine, keeps its conventions in plain files (`GLOSSARY.md`, `docs/adr/`, issue labels), and is listed in Anthropic's official marketplace at a screened commit. The lanes call the skills that a model may start: `grilling`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `code-review` and `pr`.
 
 ## Considered options
 
@@ -18,3 +18,4 @@ One upstream should own the chain from clarifying questions to review, so that i
 - The author locks `to-spec`, `to-tickets`, `implement-spec` and `wayfinder` to the user. Work too large for one session therefore needs three typed commands.
 - The factory's file layout follows this upstream: decision records in `docs/adr/`, the glossary at the root, and its triage label names.
 - Help with system design comes from this upstream too: `codebase-design` for module shape, `improve-codebase-architecture` for a survey of an existing codebase, `wayfinder` for work too unclear to plan.
+- Corrected on 14 December 2026: the commit is not screened by Anthropic, and the plugin now installs from this repository's marketplace ([decision 0022](0022-list-every-upstream-plugin-here.md)).

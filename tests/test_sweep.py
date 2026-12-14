@@ -1396,6 +1396,7 @@ class PullRowsTest(unittest.TestCase):
             comment(3, "carol", "zq-drive-by", "NONE", age=0.5),
             comment(4, "reviewdog[bot]", "zq-bot", "NONE", age=0.5),
             comment(5, "owner", "Noted.\n\n" + marker(1), "OWNER", age=0.5),
+            comment(6, "owner", "> Noted.\n> " + marker(1) + "\n\nNot yet.", "OWNER", age=0.5),
         )
         unsent = {**review("owner", "OWNER", body="Not sent yet.", remarks=1), "submittedAt": None}
         world.reviews(
@@ -1406,7 +1407,7 @@ class PullRowsTest(unittest.TestCase):
             review("carol", "NONE", age=0.5, body="zq-review", remarks=5),
             unsent,
         )
-        self.assertEqual(decided(world.plan()), [(9, "report", "4 comments since the last push")])
+        self.assertEqual(decided(world.plan()), [(9, "report", "5 comments since the last push")])
 
     def test_answers_by_the_author_inside_a_review_thread_do_not_wait(self) -> None:
         world = GitHubWorld(self)
@@ -1654,12 +1655,12 @@ class SecurityTest(unittest.TestCase):
                 self.assertEqual(items[0], items[1])
                 self.assertEqual((items[1]["action"], items[1]["looks"]), (action, looks))
 
-    def test_marker_in_a_reply_keeps_it_from_counting_as_a_reply(self) -> None:
+    def test_marker_in_a_strangers_reply_does_not_hide_the_reply(self) -> None:
         world = GitHubWorld(self)
         world.issue(4, author="carol", association="NONE", labels=["needs-info"])
-        world.comments(4, comment(30, "carol", "Here you go.\n\n" + marker(0), "NONE"))
+        world.comments(4, comment(30, "carol", "Here you go.\n\n" + marker(2), "NONE"))
         item = world.item(4)
-        self.assertEqual((item["row"], item["action"], item["looks"]), ("issue-needs-info", "none", 0))
+        self.assertEqual((item["action"], item["reason"], item["looks"]), ("report", "the reporter replied", 0))
 
     def test_ready_label_applied_by_an_untrusted_actor_is_not_queued(self) -> None:
         world = GitHubWorld(self)
@@ -2561,6 +2562,26 @@ class JudgeCommandTest(unittest.TestCase):
         patch = "PATCH repos/octo/widgets/issues/comments/20"
         self.assertEqual(world.written(), [patch])
         self.assertEqual(world.sent(patch), {"body": "And which browser?\n\n" + marker(2, 30)})
+
+    def test_reply_that_holds_the_sweeps_comment_is_a_reply_and_is_not_overwritten(self) -> None:
+        asked = "Which version?\r\n\r\n%s\r\n" % marker(1, 10)
+        for reply in (
+            "> Which version?\n>\n> %s\n\nIt is version 2." % marker(1, 10),
+            "It is version 2.\n\n> Which version?\n>\n> %s" % marker(1, 10),
+            "You asked:\nWhich version?\n\n%s\n\nIt is version 2." % marker(1, 10),
+        ):
+            with self.subTest(reply=reply):
+                world = self.world()
+                world.issue(5, author="alice", association="COLLABORATOR", labels=["needs-info"])
+                world.comments(
+                    5, comment(20, "owner", asked, "OWNER", age=4), comment(30, "alice", reply, "COLLABORATOR", age=1)
+                )
+                item = world.item(5)
+                self.assertEqual((item["action"], item["looks"], item["question"]), ("judge-readiness", 1, "Which version?"))
+                self.assertEqual(self.judge(world, 5, "needs-info", "And which browser?")[0], 0)
+                self.assertEqual(world.written(), ["PATCH repos/octo/widgets/issues/comments/20"])
+                self.assertEqual(world.sent("PATCH repos/octo/widgets/issues/comments/20"),
+                                 {"body": "And which browser?\n\n" + marker(2, 30)})
 
     def test_ready_after_a_reply_keeps_the_comment_text_and_swaps_the_label(self) -> None:
         world = self.world()

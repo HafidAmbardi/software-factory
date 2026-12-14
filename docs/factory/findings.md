@@ -18,6 +18,7 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | review | the second review rounds of pull requests #4, #5 and #6 found 17, seven and six more gaps; the round limit was reached each time, so the fixes went in without a third round | pull requests #4, #5 and #6
 - 2026-12-14 | metrics | a second snapshot on one day overwrites the first, which record 0001 quotes, so that record now names a commit; a second audit report of a day gets a letter, a snapshot does not | plugins/factory/skills/improve/scripts/collect_metrics.py
 - 2026-12-14 | review | the first look at pull requests #1 to #8 as one result found eleven places where two texts, or a text and the code, contradict each other; each part had passed its own review rounds, and in most cases the same rule stood in several places | pull request #8
+- 2026-12-14 | verify | nothing measures how long `verify.quick` takes; here it had grown to the stop hook's limit of 120 seconds, and the hook reported a failure where nothing was broken; a product can drift the same way | .factory/config.json
 
 ## Handled
 

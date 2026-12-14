@@ -2,6 +2,12 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+### Changed
+
+- **Verify.** `scripts/verify` runs the test files of this repository side by side. The quick check had grown to 120 seconds, which is the time limit of the stop hook, so the hook reported a failure where nothing was broken. It now takes about 40 seconds.
+
 ## 0.2.0 (2026-12-14)
 
 The first release built with the factory's own workflow. It has not run in a live session, and no eval case has run.

@@ -1,3 +1,7 @@
+---
+critiqued: 2026-12-09
+---
+
 # QA: room in the next firing
 
 ## Checks

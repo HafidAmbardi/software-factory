@@ -29,10 +29,14 @@ so it cannot add lines to the text output.
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
 medium, large or xlarge, and confirmed: the date of the owner's yes to the
 frame, as YYYY-MM-DD. 3-define.md starts with one that holds confirmed, the
-date of the owner's yes to the requirements. 6-surface.md starts with one
-that holds direction: new or inherited. It may name its token file there
-with tokens: a path relative to the repository root. The default is
-design.tokens.json in the record folder.
+date of the owner's yes to the requirements. 5-skeleton.md starts with one
+that holds inspected, the date a subagent in a fresh context inspected the
+skeleton. 6-surface.md starts with one that holds direction: new or
+inherited, and with direction new, critiqued: the date the critic looked at
+the rendered directions. It may name its token file there with tokens: a
+path relative to the repository root. The default is design.tokens.json in
+the record folder. 7-qa.md starts with one that holds critiqued, the date
+the critic looked at the built screens.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
@@ -79,8 +83,11 @@ A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
-- a confirmed in 1-frame.md, and from stage 3 one in 3-define.md, that is
-  missing, empty or not a real calendar date written YYYY-MM-DD;
+- a confirmed in 1-frame.md, from stage 3 one in 3-define.md, from stage 5
+  an inspected in 5-skeleton.md, from stage 6 with direction new a critiqued
+  in 6-surface.md, and from stage 7 a critiqued in 7-qa.md, that is missing,
+  empty or not a real calendar date written YYYY-MM-DD. With direction
+  inherited, missing or invalid, the critiqued of 6-surface.md is not read;
 - a 1-frame.md without a BRIEF of each of the kinds problem, people and
   outcome;
 - a file at or below the stage without an item of the kind its stage
@@ -215,11 +222,33 @@ CONTRAST_STAGE = 6
 RESULT_STAGE = 7
 ASSUMED_MUST_STAGE = 3
 OUT_STEP_STAGE = 4
-CONFIRMATIONS = ((1, "confirmed the frame"), (3, "agreed to the requirements"))
 DEFAULT_TOKEN_FILE = "design.tokens.json"
 PRODUCT_DESIGN_FILE = "docs/design/DESIGN.md"
 
 PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
+
+
+class DatedStep(NamedTuple):
+    stage: int
+    key: str
+    missing: str
+    after: str
+    day: str
+    direction: Optional[str]
+
+
+DATED_STEPS = (
+    DatedStep(1, "confirmed", "the owner has not confirmed the frame", "after their yes, write its date",
+              "the day of the owner's yes", None),
+    DatedStep(3, "confirmed", "the owner has not agreed to the requirements", "after their yes, write its date",
+              "the day of the owner's yes", None),
+    DatedStep(5, "inspected", "the skeleton has not been inspected",
+              "after a subagent in a fresh context has inspected it, write the date", "the day of the inspection", None),
+    DatedStep(6, "critiqued", "the directions have not been shown to the critic",
+              "after the critic has looked at the rendered directions, write the date", "the day of the critique", "new"),
+    DatedStep(7, "critiqued", "the built screens have not been shown to the critic",
+              "after the critic has looked at them, write the date", "the day of the critique", None),
+)
 
 
 class Kind(NamedTuple):
@@ -1629,25 +1658,28 @@ def is_date(value: str) -> bool:
     return True
 
 
-def check_confirmed(
-    fields: Dict[int, Dict[str, Tuple[str, int]]], stage: int, present: Sequence[int], problems: List[Problem]
+def check_dates(
+    fields: Dict[int, Dict[str, Tuple[str, int]]],
+    stage: int,
+    present: Sequence[int],
+    direction: Optional[str],
+    problems: List[Problem],
 ) -> None:
-    for number, deed in CONFIRMATIONS:
-        if number > stage or number not in present:
+    for step in DATED_STEPS:
+        if step.stage > stage or step.stage not in present or step.direction not in (None, direction):
             continue
-        name = STAGE_FILES[number]
-        value, line = fields[number].get("confirmed", ("", 0))
+        name = STAGE_FILES[step.stage]
+        value, line = fields[step.stage].get(step.key, ("", 0))
         if not value:
             problems.append(Problem(
                 name, line,
-                "the owner has not %s: after their yes, write its date as `confirmed: YYYY-MM-DD` in the front "
-                "matter" % deed,
+                "%s: %s as `%s: YYYY-MM-DD` in the front matter" % (step.missing, step.after, step.key),
             ))
         elif not is_date(value):
             problems.append(Problem(
                 name, line,
-                "confirmed is %s, which is not a date; write the day of the owner's yes as "
-                "`confirmed: YYYY-MM-DD`" % quoted(value),
+                "%s is %s, which is not a date; write %s as `%s: YYYY-MM-DD`"
+                % (step.key, quoted(value), step.day, step.key),
             ))
 
 
@@ -1834,7 +1866,6 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         check_loose_rows(number, visible[number], tables[number], problems)
         items.extend(read_items(number, tables[number], problems))
     size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
-    check_confirmed(fields, stage, list(sources), problems)
     by_id = check_placement(items, problems)
     check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
@@ -1861,6 +1892,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
         if direction == "new" and stage >= DIRECTION_STAGE:
             check_directions(tables[DIRECTION_STAGE], directory, repo, problems)
+    check_dates(fields, stage, list(sources), direction, problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     return {

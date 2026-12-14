@@ -1,6 +1,7 @@
 ---
 direction: new
 tokens: docs/design/design.tokens.json
+critiqued: 2026-12-05
 ---
 
 # Surface: room in the next firing

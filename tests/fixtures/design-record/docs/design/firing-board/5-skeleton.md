@@ -1,3 +1,7 @@
+---
+inspected: 2026-12-03
+---
+
 # Skeleton: room in the next firing
 
 ## States

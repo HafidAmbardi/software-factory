@@ -1,6 +1,7 @@
 ---
 direction: <new or inherited>
 tokens: docs/design/design.tokens.json
+critiqued:
 ---
 
 # Surface: <the work>
@@ -19,7 +20,7 @@ tokens: docs/design/design.tokens.json
 
 ## Critique
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. -->
+<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. With direction new, the date of the critique goes in the front matter as critiqued. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|

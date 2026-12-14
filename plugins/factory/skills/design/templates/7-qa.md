@@ -1,3 +1,7 @@
+---
+critiqued:
+---
+
 # QA: <the work>
 
 ## Checks
@@ -10,7 +14,7 @@
 
 ## Critique of the built screens
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. -->
+<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the critique goes in the front matter as critiqued. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|

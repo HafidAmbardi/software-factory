@@ -100,7 +100,10 @@ confirmed: 2026-12-01
 |---|---|---|---|---|---|
 | DECISION-9 | Review gets its own screen | evidence | agent | FACT-3, STEP-2 | One long page with the form |
 """,
-    "5-skeleton.md": """# Skeleton
+    "5-skeleton.md": """---
+inspected: 2026-12-03
+---
+# Skeleton
 
 | Id | State | Screen | Kind | Cites |
 |---|---|---|---|---|
@@ -122,6 +125,7 @@ confirmed: 2026-12-01
 """,
     "6-surface.md": """---
 direction: inherited
+critiqued: 2026-12-05
 ---
 # Surface
 
@@ -137,7 +141,10 @@ direction: inherited
 """,
 }
 
-QA = """# QA
+QA = """---
+critiqued: 2026-12-09
+---
+# QA
 
 | Id | Check | Result | Evidence | Cites |
 |---|---|---|---|---|
@@ -1199,7 +1206,7 @@ class VisualDirectionTest(RecordTestCase):
         cases = {
             "another key": ("direction: inherited\n", "owner: Dana\n"),
             "no key": ("direction: inherited\n", ""),
-            "no front matter": ("---\ndirection: inherited\n---\n", ""),
+            "no front matter": ("---\ndirection: inherited\ncritiqued: 2026-12-05\n---\n", ""),
         }
         for label, (old, new) in cases.items():
             with self.subTest(label):
@@ -2943,6 +2950,94 @@ class ConfirmedTest(RecordTestCase):
     def test_requirements_with_an_empty_confirmed(self) -> None:
         self.edit("3-define.md", "confirmed: 2026-12-01", "confirmed:")
         self.assert_problems([("3-define.md", 2, self.DEFINE)])
+
+
+class DatedStepTest(RecordTestCase):
+    SKELETON = (
+        "the skeleton has not been inspected: after a subagent in a fresh context has inspected it, write the date "
+        "as `inspected: YYYY-MM-DD` in the front matter"
+    )
+    DIRECTIONS = (
+        "the directions have not been shown to the critic: after the critic has looked at the rendered directions, "
+        "write the date as `critiqued: YYYY-MM-DD` in the front matter"
+    )
+    BUILT = (
+        "the built screens have not been shown to the critic: after the critic has looked at them, write the date "
+        "as `critiqued: YYYY-MM-DD` in the front matter"
+    )
+
+    def go_new(self) -> None:
+        self.edit("6-surface.md", "direction: inherited", "direction: new")
+        self.files["6-surface.md"] += table(DIRECTIONS_HEADER, DIRECTION_A, DIRECTION_B) + table(
+            DECISION_HEADER, "| DECISION-2 | A calm ledger look | direction | owner | BRIEF-1 | A busy look |"
+        )
+
+    def test_skeleton_without_inspected(self) -> None:
+        self.edit("5-skeleton.md", "---\ninspected: 2026-12-03\n---\n", "")
+        for stage in ("5", "6"):
+            with self.subTest(stage=stage):
+                self.assert_problems([("5-skeleton.md", 0, self.SKELETON)], "--stage", stage)
+        self.assert_passes("--stage", "4")
+
+    def test_skeleton_with_an_empty_or_wrong_date(self) -> None:
+        self.edit("5-skeleton.md", "inspected: 2026-12-03", "inspected:")
+        self.assert_problems([("5-skeleton.md", 2, self.SKELETON)])
+        self.reset()
+        self.edit("5-skeleton.md", "inspected: 2026-12-03", "inspected: 2026-12-32")
+        data = self.assert_problems([("5-skeleton.md", 2, 'inspected is "2026-12-32", which is not a date')])
+        self.assertIn("write the day of the inspection as `inspected: YYYY-MM-DD`", data["problems"][0]["message"])
+
+    def test_new_directions_without_critiqued(self) -> None:
+        self.go_new()
+        self.edit("6-surface.md", "critiqued: 2026-12-05\n", "")
+        self.assert_problems([("6-surface.md", 0, self.DIRECTIONS)])
+        self.assert_passes("--stage", "5")
+        self.reset()
+        self.go_new()
+        self.edit("6-surface.md", "critiqued: 2026-12-05", "critiqued: last week")
+        self.assert_problems([("6-surface.md", 3, 'critiqued is "last week", which is not a date; write the day of the critique')])
+
+    def test_inherited_or_unknown_direction_needs_no_critique(self) -> None:
+        self.edit("6-surface.md", "critiqued: 2026-12-05\n", "critiqued: never\n")
+        self.assert_passes()
+        self.edit("6-surface.md", "direction: inherited", "direction: both")
+        self.assert_problems([("6-surface.md", 2, 'direction is "both"')])
+
+    def test_built_screens_without_critiqued(self) -> None:
+        self.files["7-qa.md"] = QA.replace("---\ncritiqued: 2026-12-09\n---\n", "")
+        self.assert_problems([("7-qa.md", 0, self.BUILT)])
+        self.assert_passes("--stage", "6")
+        self.files["7-qa.md"] = QA.replace("critiqued: 2026-12-09", "critiqued: ''")
+        self.assert_problems([("7-qa.md", 2, self.BUILT)])
+
+
+class ExampleDatedStepTest(ExampleTestCase):
+    def test_the_example_holds_the_three_dates(self) -> None:
+        for stage, name, key, fragment in (
+            (5, "5-skeleton.md", "inspected", "the skeleton has not been inspected"),
+            (6, "6-surface.md", "critiqued", "the directions have not been shown to the critic"),
+            (7, "7-qa.md", "critiqued", "the built screens have not been shown to the critic"),
+        ):
+            with self.subTest(file=name):
+                text = (self.record / name).read_text(encoding="utf-8")
+                value = re.search(r"^%s: (.*)$" % key, text, re.MULTILINE)
+                self.assertIsNotNone(value)
+                self.edit(name, value.group(0), "%s:" % key)
+                self.assert_problem(stage, name, self.line(name, "%s:" % key), fragment)
+
+    def test_the_untouched_templates_have_no_date(self) -> None:
+        for stage, name, fragment in (
+            (5, "5-skeleton.md", "the skeleton has not been inspected"),
+            (7, "7-qa.md", "the built screens have not been shown to the critic"),
+        ):
+            with self.subTest(template=name):
+                shutil.copyfile(str(TEMPLATES / name), str(self.record / name))
+                self.assert_problem(stage, name, None, fragment)
+
+    def test_the_surface_template_with_direction_new_has_no_date(self) -> None:
+        shutil.copyfile(str(TEMPLATES / "6-surface.md"), str(self.record / "6-surface.md"))
+        self.edit("6-surface.md", "direction: <new or inherited>", "direction: new")
+        self.assert_problem(6, "6-surface.md", None, "the directions have not been shown to the critic")
 
 
 class ExampleConfirmedTest(ExampleTestCase):

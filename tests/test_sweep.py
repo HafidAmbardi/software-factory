@@ -148,6 +148,7 @@ def changes(*logins: Optional[str], more: bool = False) -> Dict[str, Any]:
 
 def edited(*logins: Optional[str], more: bool = False, complete: bool = True) -> Dict[str, Any]:
     return {
+        "createdViaEmail": False,
         "lastEditedAt": days_ago(0.1) if logins else None,
         "includesCreatedEdit": bool(logins) and complete,
         "edits": changes(*logins, more=more),
@@ -1697,6 +1698,7 @@ class SecurityTest(unittest.TestCase):
 
 class EditedTextTest(unittest.TestCase):
     foreign = "its text is copied from another post, or edited by an account not known to have write access"
+    foreign_reply = "a reply came by mail, or was edited by an account not known to have write access"
     histories: Tuple[Tuple[str, Dict[str, Any], bool], ...] = (
         ("nobody", {}, True),
         ("its author", {**edited("owner", "owner"), "renames": changes("owner")}, True),
@@ -1816,9 +1818,49 @@ class EditedTextTest(unittest.TestCase):
                 world = self.world(label)
                 world.comments(2, question, answer)
                 item = world.item(2)
-                self.assertEqual((item["row"], item["action"], item["reason"]),
-                                 ("issue-unread", "report", "a reply was edited by an account not known to have write access"))
+                self.assertEqual((item["row"], item["action"], item["reason"]), ("issue-unread", "report", self.foreign_reply))
                 self.assertNotIn("zq-", self.outputs(world))
+
+    def test_text_that_came_by_mail_holds_the_mail_it_answers(self) -> None:
+        question = comment(20, "owner", "Which version?\n\n" + marker(1), "OWNER", age=4)
+        by_mail = {**edited(), "createdViaEmail": True}
+        world = self.world("needs-info")
+        world.comments(2, question, {**comment(30, "owner", "zq-reply", "OWNER", age=1), **by_mail})
+        item = world.item(2)
+        self.assertEqual((item["row"], item["action"], item["reason"]), ("issue-unread", "report", self.foreign_reply))
+        self.assertNotIn("zq-", self.outputs(world))
+        world = self.world("ready-for-agent", **edited("mallory"))
+        world.comments(2, {**comment(30, "owner", "## Agent Brief\nzq-brief", "OWNER"), **by_mail})
+        self.assertEqual(world.item(2)["action"], "report")
+        self.assertNotIn("zq-", self.outputs(world))
+
+    def test_quoted_lines_are_left_out_of_every_text(self) -> None:
+        text = (
+            "Yes.\r\n\r\n> zq-one\r\n> > zq-two\r\n\r\nDo a > b.\n  > zq-three\n- > zq-four\n1. > zq-five\nDone.\n>zq-six"
+        )
+        gap = "[quoted text left out]\n"
+        own = "Yes.\r\n\r\n%s\r\nDo a > b.\n%sDone.\n%s" % (gap, gap, gap)
+        world = GitHubWorld(self)
+        world.issue(1, body=text)
+        world.ready_issue(2, body=text)
+        world.ready_issue(3, author="carol", association="NONE")
+        world.comments(3, comment(30, "owner", "## Agent Brief\n" + text, "OWNER"))
+        world.issue(4, labels=["needs-info"], body=text)
+        world.comments(
+            4, comment(40, "owner", "%s\n\n%s" % (text, marker(1)), "OWNER", age=4), comment(41, "owner", text, "OWNER")
+        )
+        self.assertEqual(
+            [{key: item[key] for key in ("body", "brief", "question", "replies") if key in item} for item in world.plan()["items"]],
+            [{"body": own}, {"body": own}, {"brief": "## Agent Brief\n" + own}, {"body": own, "question": own + "\n", "replies": [own]}],
+        )
+
+    def test_title_that_repeats_another_one_is_not_shown(self) -> None:
+        world = GitHubWorld(self)
+        shown = {'Revert "zq-title"': None, 'revert "Revert "zq-title"" (#12)': None, 'Reapply "zq-title"': None,
+                 "Revert the footer": "Revert the footer"}
+        for number, title in enumerate(shown, start=1):
+            world.green_pull(number, title=title)
+        self.assertEqual([item.get("title") for item in world.plan()["items"]], list(shown.values()))
 
     def test_nothing_is_shown_when_an_editor_cannot_be_looked_up(self) -> None:
         world = self.world(**edited("owner", "alice"))

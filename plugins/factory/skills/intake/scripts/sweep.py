@@ -3,6 +3,7 @@
 
 Usage: sweep.py plan --repo-dir PATH [--format json|report] [--now ISO8601]
        sweep.py plan --repo-dir PATH --action NAME [--now ISO8601]
+       sweep.py plan --repo-dir PATH --item N [--now ISO8601]
        sweep.py label --repo-dir PATH --all [--now ISO8601]
        sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback
                       --generated-at ISO8601 [--body-file PATH] [--now ISO8601]
@@ -13,12 +14,14 @@ the factory's repository.
 plan never writes. It prints one object: host, repo, viewer, can_write,
 enabled, writes, generated_at, limits, counts, notes, and items with one item on
 each line. An item has number, kind, author_class, row, action, allowed and
-reason; where they apply author, age_days, labels, title, looks, deferred and
-build_from; and the texts that a step reads: body, brief, question and replies.
-What is empty is left out, except allowed. --action NAME keeps the items that
-have this action and are allowed; counts still covers the whole plan. --format
-report prints Markdown instead: the counts, what allows or stops a write, every
-item in one of five sections, and the notes.
+reason; and where they apply author, age_days, labels, title, looks, deferred and
+build_from. What is empty is left out, except allowed. An issue to judge also has
+its texts: body, question and replies. --action NAME keeps the items that have
+this action and are allowed; counts still covers the whole plan. --item N looks at
+that open item only, and gives for any issue the texts that a builder may read:
+brief or body, with question and replies. --format report prints Markdown instead:
+the counts, what allows or stops a write, every item in one of five sections, and
+the notes.
 
 label --all makes a plan and takes every allowed set-label action in it, at most
 50 in one run, because GitHub limits writes per minute. It reads each item again,
@@ -587,6 +590,9 @@ class Tracker:
     def needs_info_issue(self, entry: Entry) -> Decision:
         raise NotImplementedError
 
+    def texts(self, entry: Entry) -> Dict[str, Any]:
+        return {}
+
     def pull(self, entry: Entry) -> Pull:
         raise NotImplementedError
 
@@ -805,33 +811,44 @@ class GitHub(Tracker):
         pull = self.closing_pull(entry, item)
         if pull is not None:
             return Decision(row, "none", "pull request #%d closes it" % pull)
-        briefs = [
-            comment for comment in self.threads[entry.number]
-            if not comment.marked and BRIEF.search(comment.body) and self.is_vouched(comment)
-        ]
-        by_trusted = self.is_trusted(entry.author)
-        if not briefs and not entry.vouched:
+        brief = self.newest_brief(entry)
+        if brief is None and not entry.vouched:
             reason = "no agent brief from a person with write access"
-            return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if by_trusted else reason)
-        text = without_quotes(briefs[-1].body if briefs else entry.body)
-        extras: Dict[str, Any] = {"brief" if briefs else "body": text}
-        blockers = self.open_blockers(text)
+            return Decision(row, "report", "%s; %s" % (reason, FOREIGN_TEXT) if self.is_trusted(entry.author) else reason)
+        blockers = self.open_blockers(without_quotes(brief.body if brief else entry.body))
         if blockers:
             return Decision(row, "none", "blocked by %s" % counted(blockers, "open issue"))
-        since = max([set_at(labelings[-1])] + [brief.created for brief in briefs])
+        since = max(set_at(labelings[-1]), brief.created if brief else EPOCH)
         later = sum(
             1 for comment in self.threads[entry.number]
             if comment.created > since and not comment.marked and self.is_trusted(comment.author)
         )
         if later:
             return Decision(row, "report", "%s since it was labelled ready; %s" % (counted(later, "comment"), RELEASE))
-        build_from = "the agent brief in comment %d" % briefs[-1].id if briefs else "the issue body"
+        build_from = self.texts(entry)["build_from"]
+        return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from})
+
+    def newest_brief(self, entry: Entry) -> Optional[Comment]:
+        briefs = [
+            comment for comment in self.threads[entry.number]
+            if not comment.marked and BRIEF.search(comment.body) and self.is_vouched(comment)
+        ]
+        return briefs[-1] if briefs else None
+
+    def texts(self, entry: Entry) -> Dict[str, Any]:
+        if entry.number not in self.threads:
+            self.thread(entry)
+        brief = self.newest_brief(entry)
+        if brief is None and not entry.vouched:
+            return {}
+        build_from = "the agent brief in comment %d" % brief.id if brief else "the issue body"
+        texts = {"brief" if brief else "body": without_quotes(brief.body if brief else entry.body)}
         question, replies = self.conversation(entry)
-        if by_trusted and question and replies and (not briefs or question.id > briefs[-1].id):
-            extras.update(self.answers(question, replies))
+        if self.is_trusted(entry.author) and question and replies and (brief is None or question.id > brief.id):
+            texts.update(self.answers(question, replies))
             ids = ", ".join(str(reply.id) for reply in replies)
             build_from += " and %s %s" % ("comment" if len(replies) == 1 else "comments", ids)
-        return Decision(row, "queue", "labelled ready by a person with write access", {"build_from": build_from, **extras})
+        return {"build_from": build_from, **texts}
 
     def needs_info_issue(self, entry: Entry) -> Decision:
         row = "issue-needs-info"
@@ -1135,11 +1152,15 @@ def decide(tracker: Tracker, entry: Entry, author_class: str, now: dt.datetime, 
     return Decision("issue-new-untrusted", SET_LABEL + "needs-triage", "new issue from %s" % source)
 
 
-def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = True) -> Dict[str, Any]:
+def build_item(
+    tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = True, with_texts: bool = False
+) -> Dict[str, Any]:
     author_class = "unknown"
     try:
         author_class = tracker.classify(entry.author)
         decision = decide(tracker, entry, author_class, now, room)
+        if with_texts and entry.kind == "issue":
+            decision.extras.update(tracker.texts(entry))
     except SweepError as problem:
         if ends_the_run(problem):
             raise
@@ -1158,7 +1179,7 @@ def build_item(tracker: Tracker, entry: Entry, now: dt.datetime, room: bool = Tr
         "action": decision.action,
         "allowed": False,
         "reason": decision.reason,
-        "title": entry.title if entry.vouched and decision.action != "none" else "",
+        "title": entry.title if entry.vouched and (with_texts or decision.action != "none") else "",
         **decision.extras,
     }
     return {key: value for key, value in item.items() if key == "allowed" or not is_blank(value)}
@@ -1176,19 +1197,24 @@ def count_items(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def build_plan(tracker: Tracker, now: dt.datetime) -> Dict[str, Any]:
+def build_plan(tracker: Tracker, now: dt.datetime, only: Optional[int] = None) -> Dict[str, Any]:
     settings = tracker.settings
     can_write = tracker.can_write()
     enabled, switch_note = tracker.switch()
     gate = Gate(settings.writes, can_write, enabled, tracker.writes_supported)
     notes = settings.notes + ([switch_note] if switch_note else [])
     entries = sorted(tracker.entries(), key=lambda entry: (entry.created or EPOCH, entry.number))
+    alone = only is not None
+    if alone:
+        entries = [entry for entry in entries if entry.number == only]
+        if not entries:
+            raise SweepError("no open item has the number %d" % only)
     if len(entries) > SCAN_LIMIT:
         notes.append("More than %d items are open; only the %d oldest were scanned." % (SCAN_LIMIT, SCAN_LIMIT))
     items: List[Dict[str, Any]] = []
     judged = 0
     for entry in entries[:SCAN_LIMIT]:
-        item = build_item(tracker, entry, now, room=judged < settings.max_items)
+        item = build_item(tracker, entry, now, room=alone or judged < settings.max_items, with_texts=alone)
         judged += item["action"] == JUDGE
         item["allowed"] = "deferred" not in item and gate.blocker(item["action"]) is None
         items.append(item)
@@ -1403,6 +1429,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     plan = commands.add_parser("plan", help="print what the sweep would do; never writes")
     plan.add_argument("--format", choices=("json", "report"), default="json", help="output form (default: json)")
     plan.add_argument("--action", choices=ACTIONS, default=None, help="print only the allowed items with this action")
+    plan.add_argument("--item", type=item_number, default=None, help="look at this open item only, and print its texts")
     label = commands.add_parser("label", help="set the labels that the plan allows")
     label.add_argument("--all", action="store_true", required=True, help="all of them, at most %d in one run" % LABEL_LIMIT)
     judge = commands.add_parser("judge", help="record a readiness verdict for one issue")
@@ -1415,8 +1442,8 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
         command.add_argument("--host", choices=(GitHub.kind, GitLab.kind), default=None, help="when the address of origin does not say it")
         command.add_argument("--now", type=moment, default=None, help="the current time, for tests")
     args = parser.parse_args(argv)
-    if args.command == "plan" and args.action and args.format == "report":
-        plan.error("--action prints JSON, so it does not go with --format report")
+    if args.command == "plan" and args.format == "report" and (args.action or args.item):
+        plan.error("--action and --item print JSON, so neither goes with --format report")
     return args
 
 
@@ -1425,7 +1452,7 @@ def run(args: argparse.Namespace) -> str:
     now = args.now or dt.datetime.now(dt.timezone.utc)
     if args.command == "plan":
         tracker.sign_in()
-        plan = build_plan(tracker, now)
+        plan = build_plan(tracker, now, args.item)
         if args.action:
             plan["items"] = [item for item in plan["items"] if item["action"] == args.action and item["allowed"]]
         return render_report(plan) if args.format == "report" else render_json(plan)

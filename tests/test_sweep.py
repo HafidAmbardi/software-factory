@@ -2226,7 +2226,7 @@ class OneItemTest(unittest.TestCase):
         world.ready_issue(3)["issue_dependencies_summary"].update(blocked_by=1)
         world.issue(4)["sub_issues_summary"].update(total=2)
         world.issue(5, labels=["needs-info"])
-        world.comments(5, comment(50, "owner", "Which version?\n\n" + marker(1), "OWNER", age=5),
+        world.comments(5, comment(50, "owner", "Which version?\n\n" + marker(1, 51), "OWNER", age=5),
                        comment(51, "owner", "It is version 2.", "OWNER", age=4))
         world.issue(6, **self.stranger)
         world.comments(6, self.brief)
@@ -2248,6 +2248,7 @@ class OneItemTest(unittest.TestCase):
 
     def test_only_that_item_is_read_and_it_may_lie_beyond_the_scan_limit(self) -> None:
         world = GitHubWorld(self)
+        world.settings()
         for number in (1, 2):
             world.ready_issue(number, body="Blocked by #3")
         world.green_pull(3)
@@ -2314,7 +2315,7 @@ class PlanOutputTest(unittest.TestCase):
         items = world.plan()["items"]
         self.assertEqual([(item["action"], item.get("title"), item.get("body")) for item in items], [
             ("judge-readiness", "Judge this", "Body 1"),
-            ("queue", "Build this", "Body 2"),
+            ("queue", "Build this", None),
             ("report", None, None),
             ("none", None, None),
             ("report", "Merge this", None),

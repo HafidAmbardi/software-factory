@@ -853,7 +853,6 @@ class TrustTest(unittest.TestCase):
                     "- 1 issue, unknown: %s: #1" % unread, "- 1 pull request, unknown: %s: #2" % unread,
                 ])
                 self.assertEqual(json.loads(world.run("label", "--all")[1]), {"added": {}, "refused": [], "left": 0})
-                self.assertIn(unread, world.run("label", "--item", "2", "--set", "needs-triage")[2])
                 self.assertEqual(world.written(), [])
         world.permission("dave", "write")
         self.assertEqual([item["author_class"] for item in world.plan()["items"]], ["trusted", "trusted"])
@@ -1582,15 +1581,8 @@ class PullRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.settings(writes="judged")
         world.green_pull(9)
-        for arguments in (
-            ("label", "--item", "9", "--set", "ready-for-human"),
-            ("label", "--item", "9", "--set", "ready-for-agent"),
-            ("judge", "--item", "9", "--verdict", "ready"),
-        ):
-            with self.subTest(arguments=arguments):
-                status, out, err = world.run(*arguments)
-                self.assertEqual((status, out), (1, ""))
-                self.assertEqual(len(err.splitlines()), 1)
+        self.assertEqual(json.loads(world.run("label", "--all")[1])["added"], {})
+        self.assertEqual(world.run("judge", "--item", "9", "--verdict", "ready")[0], 1)
         self.assertEqual(world.written(), [])
 
 
@@ -1930,7 +1922,7 @@ class SwitchTest(unittest.TestCase):
         world = self.world()
         world.switch("false")
         world.comments(2)
-        for arguments in (("label", "--item", "1", "--set", "needs-triage"), ("judge", "--item", "2", "--verdict", "ready")):
+        for arguments in (("label", "--all"), ("judge", "--item", "2", "--verdict", "ready")):
             with self.subTest(command=arguments[0]):
                 status, out, err = world.run(*arguments)
                 self.assertEqual((status, out), (1, ""))
@@ -2288,123 +2280,6 @@ class PlanOutputTest(unittest.TestCase):
 
 
 class LabelCommandTest(unittest.TestCase):
-    def needs_info_after_two_looks(self, world: GitHubWorld, number: int = 5) -> None:
-        world.permission("alice", "write")
-        world.issue(number, author="alice", association="COLLABORATOR", labels=["bug", "needs-info"])
-        world.comments(
-            number,
-            comment(20, "owner", "Which browser?\n\n" + marker(2, 10), "OWNER", age=4),
-            comment(30, "alice", "Firefox.", "COLLABORATOR", age=1),
-        )
-
-    def test_state_label_is_replaced(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels")
-        self.needs_info_after_two_looks(world)
-        status, out, err = world.run("label", "--item", "5", "--set", "ready-for-human")
-        self.assertEqual((status, err), (0, ""))
-        self.assertEqual(out.count("\n"), 1)
-        self.assertEqual(json.loads(out), {"item": 5, "added": "ready-for-human", "removed": ["needs-info"]})
-        self.assertEqual(world.written(), [
-            "POST repos/octo/widgets/issues/5/labels",
-            "DELETE repos/octo/widgets/issues/5/labels/needs-info",
-        ])
-        self.assertEqual(world.sent("POST repos/octo/widgets/issues/5/labels"), {"labels": ["ready-for-human"]})
-        self.assertIn("GET repos/octo/widgets/issues/5", world.requested())
-        self.assertNotIn("GET " + GitHubWorld.listing_path, world.requested())
-
-    def test_triage_label_on_a_new_issue(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="judged")
-        world.issue(1, author="carol", association="NONE")
-        status, out, _ = world.run("label", "--item", "1", "--set", "needs-triage")
-        self.assertEqual(status, 0)
-        self.assertEqual(json.loads(out), {"item": 1, "added": "needs-triage", "removed": []})
-        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/1/labels"])
-
-    def test_triage_label_replaces_a_ready_label_on_a_foreign_pull_request(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels")
-        world.pull(4, author="carol", association="NONE", head="carol/widgets", labels=["ready-for-agent", "agent"])
-        status, out, _ = world.run("label", "--item", "4", "--set", "needs-triage")
-        self.assertEqual(status, 0)
-        self.assertEqual(json.loads(out), {"item": 4, "added": "needs-triage", "removed": ["ready-for-agent"]})
-        self.assertEqual(world.written(), [
-            "POST repos/octo/widgets/issues/4/labels",
-            "DELETE repos/octo/widgets/issues/4/labels/ready-for-agent",
-        ])
-
-    def test_old_label_stays_when_the_new_one_cannot_be_added(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels")
-        self.needs_info_after_two_looks(world)
-        world.label_status = {5: 502}
-        status, out, _ = world.run("label", "--item", "5", "--set", "ready-for-human")
-        self.assertEqual((status, out), (2, ""))
-        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/5/labels"])
-
-    def test_a_change_that_stopped_half_way_is_finished_by_the_next_run(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="labels")
-        world.issue(5, labels=["needs-info", "ready-for-human"])
-        world.events(5, labeled("needs-info", "owner"), labeled("ready-for-human", "owner"))
-        status, out, _ = world.run("label", "--all")
-        self.assertEqual((status, json.loads(out)), (0, {"added": {"ready-for-human": 1}, "refused": [], "left": 0}))
-        self.assertEqual(world.written(), ["DELETE repos/octo/widgets/issues/5/labels/needs-info"])
-
-    def assert_refused(self, world: GitHubWorld, *arguments: str) -> str:
-        status, out, err = world.run(*arguments)
-        self.assertEqual((status, out), (1, ""))
-        self.assertEqual(len(err.splitlines()), 1)
-        self.assertEqual(world.written(), [])
-        return err
-
-    def test_label_the_plan_did_not_propose_is_refused(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="judged")
-        world.issue(1, author="carol", association="NONE")
-        world.issue(2)
-        for item, label in (("1", "ready-for-agent"), ("1", "ready-for-human"), ("2", "needs-triage")):
-            with self.subTest(item=item, label=label):
-                self.assert_refused(world, "label", "--item", item, "--set", label)
-
-    def test_label_the_sweep_may_not_set_is_refused(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="judged")
-        world.issue(1, author="carol", association="NONE")
-        for label in ("wontfix", "agent", "risk:high", "bug"):
-            with self.subTest(label=label):
-                self.assert_refused(world, "label", "--item", "1", "--set", label)
-        self.assertEqual(world.calls(), [])
-
-    def test_closed_item_is_refused(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="judged")
-        world.issue(7, author="carol", association="NONE", state="closed")
-        self.assertIn("closed", self.assert_refused(world, "label", "--item", "7", "--set", "needs-triage"))
-
-    def test_item_labelled_wontfix_is_never_changed(self) -> None:
-        world = GitHubWorld(self)
-        world.settings(writes="judged")
-        world.pull(8, author="carol", association="NONE", head="carol/widgets", labels=["wontfix"])
-        self.assertEqual(world.item(8)["action"], "none")
-        self.assertIn("wontfix", self.assert_refused(world, "label", "--item", "8", "--set", "needs-triage"))
-
-    def test_label_is_refused_below_the_labels_stage(self) -> None:
-        world = GitHubWorld(self)
-        world.checkout_settings(sweep={"writes": "judged"})
-        world.issue(1, author="carol", association="NONE")
-        self.assertIn("sweep.writes", self.assert_refused(world, "label", "--item", "1", "--set", "needs-triage"))
-        self.assertNotIn("GET repos/octo/widgets/issues/1", world.requested())
-
-    def test_label_is_refused_when_the_viewer_cannot_write(self) -> None:
-        world = GitHubWorld(self, viewer_permission="read")
-        world.settings(writes="judged")
-        world.issue(1, author="carol", association="NONE")
-        self.assert_refused(world, "label", "--item", "1", "--set", "needs-triage")
-
-
-class LabelAllCommandTest(unittest.TestCase):
     def world(self, count: int = 0, writes: str = "labels", **options: Any) -> GitHubWorld:
         world = GitHubWorld(self, **options)
         world.settings(writes=writes)
@@ -2421,6 +2296,49 @@ class LabelAllCommandTest(unittest.TestCase):
     @staticmethod
     def labelled(world: GitHubWorld) -> List[int]:
         return [int(call.split("/")[4]) for call in world.written() if call.startswith("POST ")]
+
+    def after_two_looks(self) -> GitHubWorld:
+        world = self.world()
+        world.permission("alice", "write")
+        world.issue(5, author="alice", association="COLLABORATOR", labels=["bug", "needs-info"])
+        world.comments(
+            5,
+            comment(20, "owner", "Which browser?\n\n" + marker(2, 10), "OWNER", age=4),
+            comment(30, "alice", "Firefox.", "COLLABORATOR", age=1),
+        )
+        return world
+
+    def test_state_label_is_replaced(self) -> None:
+        world = self.after_two_looks()
+        self.assertEqual(self.label_all(world), {"added": {"ready-for-human": 1}, "refused": [], "left": 0})
+        self.assertEqual(world.written(), [
+            "POST repos/octo/widgets/issues/5/labels",
+            "DELETE repos/octo/widgets/issues/5/labels/needs-info",
+        ])
+        self.assertEqual(world.sent("POST repos/octo/widgets/issues/5/labels"), {"labels": ["ready-for-human"]})
+
+    def test_triage_label_replaces_a_ready_label_on_a_foreign_pull_request(self) -> None:
+        world = self.world()
+        world.pull(4, author="carol", association="NONE", head="carol/widgets", labels=["ready-for-agent", "agent"])
+        self.assertEqual(self.label_all(world)["added"], {"needs-triage": 1})
+        self.assertEqual(world.written(), [
+            "POST repos/octo/widgets/issues/4/labels",
+            "DELETE repos/octo/widgets/issues/4/labels/ready-for-agent",
+        ])
+
+    def test_old_label_stays_when_the_new_one_cannot_be_added(self) -> None:
+        world = self.after_two_looks()
+        world.label_status = {5: 502}
+        reason = "POST repos/octo/widgets/issues/5/labels failed (HTTP 502)"
+        self.assertEqual(self.label_all(world), {"added": {}, "refused": [{"item": 5, "reason": reason}], "left": 0})
+        self.assertEqual(world.written(), ["POST repos/octo/widgets/issues/5/labels"])
+
+    def test_a_change_that_stopped_half_way_is_finished_by_the_next_run(self) -> None:
+        world = self.world()
+        world.issue(5, labels=["needs-info", "ready-for-human"])
+        world.events(5, labeled("needs-info", "owner"), labeled("ready-for-human", "owner"))
+        self.assertEqual(self.label_all(world), {"added": {"ready-for-human": 1}, "refused": [], "left": 0})
+        self.assertEqual(world.written(), ["DELETE repos/octo/widgets/issues/5/labels/needs-info"])
 
     def test_every_label_the_plan_allows_is_set(self) -> None:
         world = self.world(2)
@@ -2547,8 +2465,7 @@ class LabelAllCommandTest(unittest.TestCase):
             self.assertEqual(self.label_all(world), {
                 "added": {"needs-triage": 1}, "refused": [{"item": 2, "reason": unreadable}], "left": 1,
             })
-        status, out, err = world.run("label", "--item", "3", "--set", "needs-triage")
-        self.assertEqual((status, out, err), (1, "", "sweep: %s\n" % unreadable))
+        self.assertEqual(world.run("label", "--all"), (1, "", "sweep: %s\n" % unreadable))
 
     def test_all_is_refused_before_the_plan_when_no_write_is_allowed(self) -> None:
         switched_off = self.world(2)
@@ -2736,8 +2653,7 @@ class JudgeCommandTest(unittest.TestCase):
                 self.assertEqual((status, out), (1, ""))
                 self.assertEqual(len(err.splitlines()), 1)
         self.assertEqual(world.written(), [])
-        status, out, _ = world.run("label", "--item", "4", "--set", "ready-for-human")
-        self.assertEqual((status, json.loads(out)["removed"]), (0, ["needs-info"]))
+        self.assertEqual(json.loads(world.run("label", "--all")[1])["added"], {"needs-triage": 1, "ready-for-human": 1})
 
     def test_judging_needs_the_judged_stage(self) -> None:
         for writes in ("none", "labels"):
@@ -2806,8 +2722,7 @@ class GitLabTest(unittest.TestCase):
         world.member(3, 20)
         world.issue(1)
         world.issue(2, author_id=3, username="guest")
-        for arguments in (("label", "--item", "2", "--set", "needs-triage"), ("label", "--all"),
-                          ("judge", "--item", "1", "--verdict", "ready")):
+        for arguments in (("label", "--all"), ("judge", "--item", "1", "--verdict", "ready")):
             with self.subTest(arguments=arguments):
                 status, out, err = world.run(*arguments)
                 self.assertEqual((status, out), (1, ""))
@@ -2927,7 +2842,7 @@ class ExitStatusTest(unittest.TestCase):
     def test_refusal_is_1(self) -> None:
         world = GitHubWorld(self)
         world.issue(1, author="carol", association="NONE")
-        completed = world.run_script("label", "--item", "1", "--set", "needs-triage")
+        completed = world.run_script("label", "--all")
         self.assertEqual((completed.returncode, completed.stdout), (1, ""))
         self.assertEqual(len(completed.stderr.splitlines()), 1)
         self.assertEqual(world.written(), [])
@@ -2958,7 +2873,7 @@ class ExitStatusTest(unittest.TestCase):
     def test_missing_host_program_is_2(self) -> None:
         world = GitHubWorld(self)
         (world.bin / "gh").unlink()
-        for arguments in (("plan",), ("label", "--item", "1", "--set", "needs-triage")):
+        for arguments in (("plan",), ("label", "--all")):
             with self.subTest(command=arguments[0]):
                 status, out, err = world.run(*arguments)
                 self.assertEqual((status, out), (2, ""))
@@ -3016,7 +2931,7 @@ class ExitStatusTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.settings(writes="judged")
         world.route("GET", "repos/octo/widgets/issues/404", {"message": "Not Found"}, status=404)
-        status, out, _ = world.run("label", "--item", "404", "--set", "needs-triage")
+        status, out, _ = world.run("judge", "--item", "404", "--verdict", "ready")
         self.assertEqual((status, out), (2, ""))
         self.assertEqual(world.written(), [])
 
@@ -3025,13 +2940,10 @@ class ExitStatusTest(unittest.TestCase):
         for arguments in (
             ("plan", "--format", "yaml"),
             ("label",),
-            ("label", "--item", "1"),
-            ("label", "--set", "needs-triage"),
-            ("label", "--all", "--set", "needs-triage"),
-            ("label", "--all", "--item", "1"),
-            ("label", "--item", "zero", "--set", "needs-triage"),
-            ("label", "--item", "0", "--set", "needs-triage"),
+            ("label", "--item", "1", "--set", "needs-triage"),
             ("judge", "--item", "1", "--verdict", "maybe"),
+            ("judge", "--item", "zero", "--verdict", "ready"),
+            ("judge", "--item", "0", "--verdict", "ready"),
         ):
             with self.subTest(arguments=arguments):
                 status, out, _ = world.run(*arguments)

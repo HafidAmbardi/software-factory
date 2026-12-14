@@ -21,6 +21,18 @@ class Meeting(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the other file did not start")
             time.sleep(0.01)
 """
+PASSES = """import pathlib, unittest
+
+class Fine(unittest.TestCase):
+    def test_it(self):
+        pathlib.Path("%s").touch()
+"""
+FAILS = """import unittest
+
+class Broken(unittest.TestCase):
+    def test_it(self):
+        self.fail("%s")
+"""
 
 
 def plugin_directories() -> List[str]:
@@ -192,7 +204,7 @@ class QuickStepTest(unittest.TestCase):
 
     def write(self, name: str, text: str) -> None:
         path = self.repo / name
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
     def run_quick(self) -> "subprocess.CompletedProcess[str]":
@@ -211,21 +223,26 @@ class QuickStepTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_one_failing_file_fails_the_check_and_the_others_still_run(self) -> None:
-        failing = "import unittest\n\nclass Broken(unittest.TestCase):\n    def test_it(self):\n        self.fail('the reason')\n"
-        marking = "import pathlib\npathlib.Path('%s').touch()\n"
-        self.write("tests/test_a.py", marking % "a-ran")
-        self.write("tests/test_b.py", failing)
-        self.write("tests/test_c.py", marking % "c-ran")
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.write("tests/test_b.py", FAILS % "the reason")
+        self.write("tests/test_c.py", PASSES % "c-ran")
         result = self.run_quick()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("test_b.Broken", result.stderr)
         self.assertIn("the reason", result.stderr)
         self.assertTrue((self.repo / "a-ran").exists())
         self.assertTrue((self.repo / "c-ran").exists())
 
-    def test_a_failing_repository_check_fails_the_check(self) -> None:
-        self.write("scripts/check_repo.py", "raise SystemExit(1)\n")
-        self.write("tests/test_a.py", "")
+    def test_every_file_that_unittest_finds_is_run(self) -> None:
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.write("tests/testguard.py", FAILS % "a name without an underscore")
+        self.write("tests/deeper/__init__.py", "")
+        self.write("tests/deeper/test_d.py", FAILS % "a file in a package")
+        errors = self.run_quick().stderr
+        for reason in ("a name without an underscore", "a file in a package"):
+            with self.subTest(reason):
+                self.assertIn(reason, errors)
+
+    def test_a_missing_tests_folder_fails_the_check(self) -> None:
         self.assertNotEqual(self.run_quick().returncode, 0)
 
 

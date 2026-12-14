@@ -6,11 +6,11 @@ It decides how much process a change needs and keeps a few safety nets in place.
 
 ## Install and commands
 
-The [quick start](https://github.com/HafidAmbardi/software-factory#quick-start) has the install command, the [lane table](https://github.com/HafidAmbardi/software-factory#how-a-request-flows) says how a request flows, and [what you can type](https://github.com/HafidAmbardi/software-factory#what-you-can-type) lists the commands. An improvement cycle tests at most one change to the setup.
+The [quick start](https://github.com/HafidAmbardi/software-factory#quick-start) has the install command, the [lane table](https://github.com/HafidAmbardi/software-factory#how-a-request-flows) says how a request flows, and [what you can type](https://github.com/HafidAmbardi/software-factory#what-you-can-type) lists the commands.
 
 ## Hooks
 
-The [main README](https://github.com/HafidAmbardi/software-factory#what-it-changes-and-what-it-will-not-do) describes the four hooks. At session start a line also says when an audit or an improvement cycle is overdue. While your quick checks fail, the agent keeps working for at most two rounds, then it stops and tells you.
+The [main README](https://github.com/HafidAmbardi/software-factory#what-it-changes-and-what-it-will-not-do) describes the four hooks. At session start a line also says when an audit or an improvement cycle is overdue.
 
 ## What it needs
 

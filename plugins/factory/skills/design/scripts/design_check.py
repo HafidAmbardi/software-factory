@@ -33,15 +33,18 @@ An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
 Kind, Result, Evidence, Type and By are read. Cites holds ids separated by
 commas or spaces. Emphasis and code marks around an id or a value are ignored,
-and a cell that holds only dashes counts as empty. Rows inside fenced code and
-inside comment blocks are not read, and `\\|` does not split a cell.
+and a cell that holds only dashes counts as empty. Every cell of an item row
+must hold something, except Cites, whose rules are below; a cell missing at
+the end of the row counts as empty. Rows inside fenced code and inside comment
+blocks are not read, and `\\|` does not split a cell. A fully blank row is
+skipped.
 
   BRIEF     1-frame.md                   must cite nothing
   FACT      2-evidence.md                must cite nothing; Class, Source
   ASSUME    2-evidence.md                must cite nothing; Test, and Status
-                                         if given
+                                         if its table has the column
   REQ       3-define.md                  BRIEF, FACT or ASSUME; Priority
-  STEP      4-structure.md               REQ
+  STEP      4-structure.md               REQ; Screen
   STATE     5-skeleton.md                STEP; Screen, Kind
   SPEC      6-surface.md                 STATE
   CHECK     7-qa.md                      SPEC; Result, Evidence
@@ -67,11 +70,16 @@ A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
-- in a table with a Cites column, a first cell that starts like an id but has
-  an unknown prefix or is malformed; an item in a file that does not allow its
-  prefix; an id defined twice; an item row with more cells than its table has
-  columns; a code fence or comment block left open;
-- a missing or invalid required cell;
+- a file at or below the stage without an item of the kind its stage
+  produces: BRIEF, FACT, REQ, STEP, STATE, SPEC and CHECK, in stage order;
+- in a table with an Id or Cites column, a row that is not blank and whose
+  first cell is not an id of a known prefix; an item in a file that does not
+  allow its prefix; an id defined twice; an item row with more cells than its
+  table has columns; a code fence or comment block left open;
+- a line whose first cell holds an id of a known prefix, or a line that starts
+  with a pipe, that no table reads, such as a row after a blank line, a
+  comment or a heading, or a row followed by a row of dashes;
+- a missing or invalid required cell, and an empty cell in an item row;
 - a Cites entry that is not an id or is not defined; an item that cites none
   of the kinds it must cite; a citation of a later stage file, or of the
   item's own file unless the item is a DECISION or an ISSUE;
@@ -89,7 +97,8 @@ Problems reported:
 - from stage 4 a must or should REQ that no STEP cites, from stage 5 a STEP
   that no STATE cites, from stage 6 a STATE that no SPEC cites, from stage 7 a
   SPEC that no CHECK cites;
-- from stage 5 a large or xlarge record without a DECISION;
+- from stage 5 a large or xlarge record without a DECISION, and a STEP whose
+  Screen no STATE has;
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
   needed row that names a screen no STATE has or an unknown kind;
@@ -117,6 +126,7 @@ two colour values as a token file holds them, and format_ratio(ratio).
 from __future__ import annotations
 
 import argparse
+import bisect
 import itertools
 import json
 import math
@@ -168,6 +178,7 @@ KINDS: Dict[str, Kind] = {
     "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 7-qa.md a CHECK"),
 }
 KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
+PRODUCED: Dict[int, str] = {1: "BRIEF", 2: "FACT", 3: "REQ", 4: "STEP", 5: "STATE", 6: "SPEC", 7: "CHECK"}
 COVERAGE = (
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
@@ -207,6 +218,7 @@ CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
 TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "FACT": (("source", "say where the fact was observed"),),
     "ASSUME": (("test", "say how the assumption will be tested"),),
+    "STEP": (("screen", "name the screen the step happens on"),),
     "STATE": (("screen", "name the screen that the state belongs to"),),
     "CHECK": (("evidence", "give a path, a URL or a sentence that shows the result"),),
 }
@@ -220,7 +232,6 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DELIMITER_CELL = re.compile(r":?-+:?")
 ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
-ID_START = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d")
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
@@ -258,6 +269,8 @@ class Table(NamedTuple):
     line: int
     columns: List[str]
     rows: List[Tuple[int, List[str]]]
+    titles: List[str]
+    positions: Dict[str, int]
 
 
 class Item(NamedTuple):
@@ -285,10 +298,14 @@ def article(prefix: str) -> str:
     return "an" if prefix[:1] in "AEIOU" else "a"
 
 
-def any_of(values: Sequence[str]) -> str:
+def joined(values: Sequence[str], word: str) -> str:
     if len(values) < 2:
         return "".join(values)
-    return "%s or %s" % (", ".join(values[:-1]), values[-1])
+    return "%s %s %s" % (", ".join(values[:-1]), word, values[-1])
+
+
+def any_of(values: Sequence[str]) -> str:
+    return joined(values, "or")
 
 
 def file_of(item: Item) -> str:
@@ -384,9 +401,36 @@ def find_tables(visible: List[Optional[str]]) -> List[Table]:
                 break
             rows.append((cursor + 1, split_row(visible[cursor] or "")))
             cursor += 1
-        tables.append(Table(index + 1, [plain(cell).lower() for cell in split_row(header or "")], rows))
+        titles = [plain(cell) for cell in split_row(header or "")]
+        columns = [title.lower() for title in titles]
+        positions: Dict[str, int] = {}
+        for position, column in enumerate(columns):
+            positions.setdefault(column, position)
+        tables.append(Table(index + 1, columns, rows, titles, positions))
         index = cursor
     return tables
+
+
+def check_loose_rows(
+    stage: int, visible: List[Optional[str]], tables: List[Table], problems: List[Problem]
+) -> None:
+    rows = {line for table in tables for line, _ in table.rows}
+    headers = {line for table in tables for line in (table.line, table.line + 1)}
+    for number, line in enumerate(visible, start=1):
+        if number in rows or not is_table_row(line):
+            continue
+        match = ID.fullmatch(plain(split_row(line or "")[0]))
+        if match and match.group(1) in KINDS:
+            subject = "%s looks like an item row" % match.group(0)
+        elif number not in headers and (line or "").lstrip().startswith("|"):
+            subject = "the line looks like a table row"
+        else:
+            continue
+        problems.append(Problem(
+            STAGE_FILES[stage], number,
+            "%s, but no table reads it; a table is a header row, a row of dashes and its rows, "
+            "with no blank line, comment or heading between them" % subject,
+        ))
 
 
 def cell_at(cells: List[str], position: int) -> str:
@@ -410,39 +454,76 @@ def read_cites(item_id: str, cell: str, name: str, line: int, problems: List[Pro
     return tuple(cited)
 
 
+def blank_cells(table: Table, checked: List[int], skipped: Set[int], row: List[str]) -> Tuple[List[str], int]:
+    end = bisect.bisect_left(checked, len(row))
+    inside = [position for position in checked[:end] if position not in skipped and is_blank(row[position])]
+    beyond = (position for position in checked[end:] if position not in skipped)
+    shown = inside[:3] + list(itertools.islice(beyond, max(0, 3 - len(inside))))
+    count = len(inside) + len(checked) - end - sum(1 for position in skipped if position >= len(row))
+    return [table.titles[position] for position in shown], count
+
+
+def blank_problem(item_id: str, titles: List[str], count: int) -> str:
+    if count > len(titles):
+        names = "%s and %d more columns" % (", ".join(titles), count - len(titles))
+    else:
+        names = joined(titles, "and")
+    return "%s has nothing under %s; every cell of an item row holds something" % (item_id, names)
+
+
+def id_problem(first: str, match: Optional[Any]) -> str:
+    if match:
+        return "%s has an unknown prefix; an id starts with %s" % (first, any_of(PREFIXES))
+    if is_blank(first):
+        return "the row has no id in its first cell; each row of a table with an Id or Cites column starts with one"
+    return "%s is not an id; an id is a prefix, a hyphen and a number, such as REQ-4" % quoted(first)
+
+
 def read_items(stage: int, tables: List[Table], problems: List[Problem]) -> List[Item]:
     name = STAGE_FILES[stage]
     items: List[Item] = []
     for table in tables:
+        holds_ids = "id" in table.positions or "cites" in table.positions
+        read = [(column, position) for column, position in table.positions.items() if column in ITEM_COLUMNS]
+        checked = [position for position, column in enumerate(table.columns) if column and column != "cites"]
         for line, row in table.rows:
             first = plain(row[0])
             match = ID.fullmatch(first)
-            if match and match.group(1) in KINDS:
-                cells: Dict[str, str] = {}
-                for position, column in enumerate(table.columns):
-                    if column in ITEM_COLUMNS and column not in cells:
-                        cells[column] = cell_at(row, position)
-                filled = len(row) - sum(1 for _ in itertools.takewhile(is_blank, reversed(row)))
-                if filled > len(table.columns):
-                    problems.append(Problem(
-                        name, line,
-                        "%s has %d cells but its table has %d columns; write a pipe inside a cell as \\|"
-                        % (first, filled, len(table.columns)),
-                    ))
-                cites = read_cites(first, cells.get("cites", ""), name, line, problems)
-                items.append(Item(first, match.group(1), stage, line, cells, cites))
-            elif "cites" not in table.columns:
+            if not (match and match.group(1) in KINDS):
+                if holds_ids and not all(is_blank(cell) for cell in row):
+                    problems.append(Problem(name, line, id_problem(first, match)))
                 continue
-            elif match:
-                problems.append(Problem(
-                    name, line, "%s has an unknown prefix; an id starts with %s" % (first, any_of(PREFIXES)),
-                ))
-            elif ID_START.match(first):
+            prefix = match.group(1)
+            cells = {column: cell_at(row, position) for column, position in read}
+            filled = len(row) - sum(1 for _ in itertools.takewhile(is_blank, reversed(row)))
+            if filled > len(table.columns):
                 problems.append(Problem(
                     name, line,
-                    "%s is not an id; an id is a prefix, a hyphen and a number, such as REQ-4" % quoted(first),
+                    "%s has %d cells but its table has %d columns; write a pipe inside a cell as \\|"
+                    % (first, filled, len(table.columns)),
                 ))
+            skipped = {table.positions[column] for column in own_cells(prefix) if column in table.positions}
+            titles, count = blank_cells(table, checked, skipped, row)
+            if count:
+                problems.append(Problem(name, line, blank_problem(first, titles, count)))
+            cites = read_cites(first, cells.get("cites", ""), name, line, problems)
+            items.append(Item(first, prefix, stage, line, cells, cites))
     return items
+
+
+def own_cells(prefix: str) -> List[str]:
+    required = [column for column, _, needed in CHOICE_CELLS.get(prefix, ()) if needed]
+    return required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+
+
+def check_stage_items(items: List[Item], stage: int, present: Sequence[int], problems: List[Problem]) -> None:
+    for number in present:
+        prefix = PRODUCED[number]
+        if number <= stage and not any(item.stage == number and item.prefix == prefix for item in items):
+            problems.append(Problem(
+                STAGE_FILES[number], 0,
+                "the file holds no %s; stage %d exists to produce them, so it needs at least one" % (prefix, number),
+            ))
 
 
 def choice(item: Item, column: str, choices: Sequence[str]) -> Optional[str]:
@@ -714,6 +795,14 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
             key = screen_key(item.cells["screen"])
             first_states.setdefault(key, item)
             settled.add((key, choice(item, "kind", STATE_KINDS) or ""))
+    for item in items:
+        screen = item.cells.get("screen", "")
+        if item.prefix == "STEP" and not is_blank(screen) and screen_key(screen) not in first_states:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s is on the screen %s, which no STATE has; from stage %d every screen a STEP names needs its states"
+                % (item.id, quoted(plain(screen)), SCREEN_STAGE),
+            ))
     unexplained: Dict[Tuple[str, str], int] = {}
     for line, screen, kind, reason in not_needed_rows(tables):
         need = (screen_key(screen), kind.lower())
@@ -1216,9 +1305,11 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         visible, unclosed = visible_lines(lines)
         problems.extend(Problem(STAGE_FILES[number], line, message) for line, message in unclosed)
         tables[number] = find_tables(visible)
+        check_loose_rows(number, visible, tables[number], problems)
         items.extend(read_items(number, tables[number], problems))
     size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
     by_id = check_placement(items, problems)
+    check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
     check_citations(items, by_id, problems)
     check_fact_sources(items, repo, problems)

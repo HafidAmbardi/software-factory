@@ -397,7 +397,7 @@ class ValidRecordTest(RecordTestCase):
         self.assertEqual((data["stage"], data["summary"]["stage"]), (3, 3))
 
     def test_file_above_the_stage_is_still_parsed_and_checked(self) -> None:
-        self.edit("4-structure.md", STEP_1, "| STEP-1 | Enter the delivery address | |")
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| |"))
         data = self.assert_problems(
             [("4-structure.md", self.line("4-structure.md", "| STEP-1 |"), "STEP-1 cites nothing")],
             "--stage", "3",
@@ -621,9 +621,9 @@ class ItemTableTest(RecordTestCase):
 
     def test_table_without_outer_pipes(self) -> None:
         self.files["4-structure.md"] = (
-            "# Structure\n\nId | Step | Cites\n---|---|---\n"
-            "STEP-1 | Enter the delivery address | REQ-1\n"
-            "STEP-2 | Review the order and its total | REQ-2, REQ-1\n"
+            "# Structure\n\nId | Step | Screen | Cites\n---|---|---|---\n"
+            "STEP-1 | Enter the delivery address | Address form | REQ-1\n"
+            "STEP-2 | Review the order and its total | Review | REQ-2, REQ-1\n"
         )
         self.assertEqual(self.assert_passes()["summary"]["items"]["STEP"], 2)
 
@@ -1615,7 +1615,7 @@ class ContrastTableTest(RecordTestCase):
         self.files["6-surface.md"] = "---\ndirection: inherited\n---\n# Surface\n" + table(
             "| Id | Spec | Cites | TEXT | background | USE |",
             "| SPEC-1 | Address form | STATE-1, STATE-2 | color.text.muted | color.bg.surface | Text |",
-            "| SPEC-2 | Review panel | STATE-3 | | | |",
+            "| SPEC-2 | Review panel | STATE-3 | color.text.primary | color.bg.surface | text |",
         )
         self.assert_passes()
         self.muted("#777777")

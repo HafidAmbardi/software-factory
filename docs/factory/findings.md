@@ -18,10 +18,11 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | review | the second review rounds of pull requests #4, #5 and #6 found 17, seven and six more gaps; the round limit was reached each time, so the fixes went in without a third round | pull requests #4, #5 and #6
 - 2026-12-14 | metrics | a second snapshot on one day overwrites the first, which record 0001 quotes, so that record now names a commit; a second audit report of a day gets a letter, a snapshot does not | plugins/factory/skills/improve/scripts/collect_metrics.py
 - 2026-12-14 | review | the first look at pull requests #1 to #8 as one result found eleven places where two texts, or a text and the code, contradict each other; each part had passed its own review rounds, and in most cases the same rule stood in several places | pull request #8
-- 2026-12-14 | verify | nothing measures how long `verify.quick` takes; here it had grown to the stop hook's limit of 120 seconds, and the hook reported a failure where nothing was broken; a product can drift the same way | .factory/config.json
+- 2026-12-14 | verify | nothing measures how long `verify.quick` takes, here or in a product, so it can outgrow the time limit of the stop hook unnoticed | .factory/config.json
 
 ## Handled
 
+- 2026-12-14 | verify | the quick check had grown to about 120 seconds, the time limit of the stop hook, so the hook, run by hand, reported a failure where nothing was broken | scripts/verify -> pull request #9
 - 2026-12-14 | metrics | the first-pass CI rate read the first commit of a pull request, and a lane commits several times before it pushes, so six of the seven open pull requests would have dropped out of the number behind the drift alarm and trust level 1; a reviewer of the merged result found it | plugins/factory/skills/improve/scripts/collect_metrics.py -> pull request #8
 - 2026-12-14 | risk paths | the playbooks put security rules in `pyproject.toml`, `eslint.config.*` and `tsconfig.json`, and none of them was a risk path, so a change that switched a rule off took no full lane; two reviewers of pull request #8 found it | plugins/factory/skills/setup/playbooks -> pull request #8
 - 2026-12-14 | queue | a ticket that did not come from a spec took the fast lane, also on a risk path, so it got no security review; a reviewer of the merged result found it | plugins/factory/skills/intake/lanes.md -> pull request #8

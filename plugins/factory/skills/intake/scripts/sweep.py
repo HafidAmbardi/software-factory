@@ -732,7 +732,7 @@ class GitHub(Tracker):
         last = {label_name(event): event for event in nodes(self.ask(entry), "labelings") if label_name(event) in labels}
         events = sorted(last.values(), key=set_at)
         if len(events) > 1 and set_at(events[-1]) - set_at(events[-2]) <= SAME_TIME:
-            return "", "; they were set at the same time"
+            return "", "; the newest two were set at the same time"
         return (label_name(events[-1]), "; the newest stands") if self.set_by_trusted(events) else ("", "")
 
     def set_by_trusted(self, labelings: List[Dict[str, Any]]) -> bool:

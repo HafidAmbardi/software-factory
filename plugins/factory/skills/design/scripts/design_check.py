@@ -85,11 +85,15 @@ Problems reported:
   item's own file unless the item is a DECISION or an ISSUE;
 - a desk FACT whose Source holds no http:// or https:// URL, and a repo FACT
   whose Source does not start with a path that exists under the repository
-  root (backticks and a trailing :line are dropped);
-- a CHECK whose Evidence starts with a path that does not exist relative to
-  the record folder or the repository root, that is absolute or that lies
-  outside both folders (the first word is a path when it holds a / and no ://;
-  backticks and a trailing :line are dropped);
+  root (backticks and a trailing :line are dropped). Once 7-qa.md exists, the
+  path only has to stay under the repository root, since the build may move
+  files after the facts were written;
+- a CHECK whose Evidence does not start with a file relative to the record
+  folder or the repository root, or with an https:// URL, and a CHECK whose
+  Evidence names a further path, a word that holds a / and no ://, that is not
+  such a file. Words are split at spaces and commas, and backticks, a trailing
+  :line and surrounding brackets, quotes and punctuation are dropped. A folder
+  is not evidence, and a path may not be absolute or leave both folders;
 - a REQ whose citations are all synthetic FACT items;
 - an evidence DECISION that cites no FACT or ISSUE, or none but synthetic FACT
   items; an assumption DECISION that cites no ASSUME; a direction DECISION
@@ -104,14 +108,19 @@ Problems reported:
   needed row that names a screen no STATE has or an unknown kind;
 - an open ISSUE of severity 3 or 4 in a file at or below the stage;
 - from stage 6 a missing or invalid direction, direction new without a
-  DECISION of type direction in 6-surface.md, and direction inherited without
-  docs/design/DESIGN.md under the repository root;
+  DECISION of type direction in 6-surface.md, and, for either direction, a
+  docs/design/DESIGN.md under the repository root that is missing or holds no
+  text outside HTML comments under its ## Direction heading;
 - from stage 6: no table in 6-surface.md with Text and Background columns, a
   token file that is missing or is not a JSON object, a token that is missing,
   is a group, is an alias cycle or is not a colour, and a pair whose WCAG 2
   contrast ratio is below 4.5 (Use text, the default) or 3 (Use large-text or
   ui). The ratio is cut to two decimals, never rounded up;
 - from stage 7 a CHECK whose Result is fail or not-run.
+
+A path is inside a folder when its real path is, so a link that leads out of
+the record folder or the repository root is refused: for a stage file, the
+token file, docs/design/DESIGN.md and every path a cell names.
 
 Token values follow `{dot.path}` aliases. Colours read: #rgb, #rgba, #rrggbb,
 #rrggbbaa, rgb() and rgba(), oklch(), and the Design Tokens object form with
@@ -235,6 +244,10 @@ ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
+SECURE_URL = re.compile(r"https://[^\s/?#]", re.IGNORECASE)
+WORD_SEPARATOR = re.compile(r"[\s,]+")
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+SECTION_END = re.compile(r"#{1,2}\s")
 LINE_SUFFIX = re.compile(r"(?::\d+(?:-\d+)?)+$")
 ALIAS = re.compile(r"\{([^{}]+)\}")
 HEX = re.compile(r"#((?:[0-9A-Fa-f]{3,4}){1,2})")
@@ -626,8 +639,12 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
         problems.append(Problem(name, item.line, message))
 
 
-def is_inside(target: str, root: str) -> bool:
+def is_within(target: str, root: str) -> bool:
     return target == root or target.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def is_inside(target: str, root: str) -> bool:
+    return is_within(os.path.realpath(target), os.path.realpath(root))
 
 
 def first_word(text: str) -> str:
@@ -635,22 +652,48 @@ def first_word(text: str) -> str:
     return words[0] if words else ""
 
 
-def path_problem(word: str, roots: Sequence[str]) -> Optional[str]:
-    path = LINE_SUFFIX.sub("", word)
+def cited_words(text: str) -> List[str]:
+    words = (word.lstrip("([{<'\"").rstrip(")]}>'\".,;:!?") for word in WORD_SEPARATOR.split(text.replace("`", " ")))
+    return [word for word in words if word]
+
+
+def is_path(word: str) -> bool:
+    return "/" in word and "://" not in word
+
+
+def path_problem(word: str, roots: Sequence[str], need: Optional[str]) -> Optional[str]:
+    path = LINE_SUFFIX.sub("", word).rstrip("/")
     if not path:
         return "it names no path"
     if os.path.isabs(path):
         return "it starts with an absolute path"
     targets = [os.path.normpath(os.path.join(root, path)) for root in roots]
-    inside = [target for target in targets if any(is_inside(target, root) for root in roots)]
-    if not inside:
+    named = [target for target in targets if any(is_within(target, root) for root in roots)]
+    if not named:
         return "%s is outside the repository root" % quoted(path)
-    if not any(os.path.exists(target) for target in inside):
-        return "%s does not exist" % quoted(path)
-    return None
+    inside = [target for target in named if any(is_inside(target, root) for root in roots)]
+    found = [target for target in inside if (os.path.isfile if need == "file" else os.path.exists)(target)]
+    if found:
+        return None
+    if any(os.path.lexists(target) for target in named if target not in inside):
+        return "%s leads outside the repository root through a link" % quoted(path)
+    if need is None:
+        return None
+    if any(os.path.isdir(target) for target in inside):
+        return "%s is a folder, not a file" % quoted(path)
+    return "%s does not exist" % quoted(path)
 
 
-def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -> None:
+def file_problems(text: str, roots: Sequence[str], first_may_be_url: bool) -> Tuple[Optional[str], List[str]]:
+    words = cited_words(text)
+    first: Optional[str] = None
+    if words and not (first_may_be_url and SECURE_URL.match(words[0])):
+        first = path_problem(words[0], roots, "file")
+    later = [path_problem(word, roots, "file") for word in words[1:] if is_path(word)]
+    return first, [problem for problem in later if problem]
+
+
+def check_fact_sources(items: List[Item], repo: Path, built: bool, problems: List[Problem]) -> None:
     for item in items:
         source = item.cells.get("source", "")
         if item.prefix != "FACT" or is_blank(source):
@@ -662,7 +705,7 @@ def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -
                 "%s has class desk, so its Source must hold an http:// or https:// URL" % item.id,
             ))
         elif fact_class == "repo":
-            problem = path_problem(first_word(source), (str(repo),))
+            problem = path_problem(first_word(source), (str(repo),), None if built else "exists")
             if problem:
                 problems.append(Problem(
                     file_of(item), item.line,
@@ -673,16 +716,24 @@ def check_fact_sources(items: List[Item], repo: Path, problems: List[Problem]) -
 
 def check_evidence(items: List[Item], directory: Path, repo: Path, problems: List[Problem]) -> None:
     for item in items:
-        word = first_word(item.cells.get("evidence", "")) if item.prefix == "CHECK" else ""
-        if "/" not in word or "://" in word:
+        evidence = item.cells.get("evidence", "")
+        if item.prefix != "CHECK" or is_blank(evidence):
             continue
-        problem = path_problem(word, (str(directory), str(repo)))
-        if problem:
+        first, later = file_problems(evidence, (str(directory), str(repo)), True)
+        if first:
             problems.append(Problem(
                 file_of(item), item.line,
-                "%s has Evidence whose first word holds a /, so that word must be a path that exists relative to "
-                "the record folder or the repository root; %s" % (item.id, problem),
+                "%s has Evidence whose first word must be a file relative to the record folder or the repository "
+                "root, or an https:// URL; %s" % (item.id, first),
             ))
+        problems.extend(
+            Problem(
+                file_of(item), item.line,
+                "%s has Evidence that names a path, so it must be a file relative to the record folder or the "
+                "repository root; %s" % (item.id, problem),
+            )
+            for problem in later
+        )
 
 
 def is_synthetic_fact(item: Item) -> bool:
@@ -1134,6 +1185,9 @@ def load_tokens(
             % surface,
         ))
         return None
+    elif not (is_inside(str(path), str(directory)) or is_inside(str(path), str(repo))):
+        problems.append(Problem(label, 0, "token file leads outside the record folder and the repository root"))
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
@@ -1229,6 +1283,32 @@ def read_choice(
     return value.lower()
 
 
+def has_direction_text(lines: List[str]) -> bool:
+    inside = False
+    for line in LINE_BREAK.split(COMMENT.sub("", "\n".join(lines))):
+        if line.strip().lower() == "## direction":
+            inside = True
+        elif SECTION_END.match(line):
+            inside = False
+        elif inside and line.strip():
+            return True
+    return False
+
+
+def design_file_problem(repo: Path) -> Optional[str]:
+    path = repo / PRODUCT_DESIGN_FILE
+    if not path.is_file():
+        return "%s does not exist under the repository root" % PRODUCT_DESIGN_FILE
+    if not is_inside(str(path), str(repo)):
+        return "%s leads outside the repository root through a link" % PRODUCT_DESIGN_FILE
+    lines = read_lines(path)
+    if lines is None:
+        return "%s cannot be read" % PRODUCT_DESIGN_FILE
+    if not has_direction_text(lines):
+        return "%s holds no text under its ## Direction heading; write the chosen look there" % PRODUCT_DESIGN_FILE
+    return None
+
+
 def read_direction(
     fields: Dict[str, Tuple[str, int]], items: List[Item], stage: int, repo: Path, problems: List[Problem]
 ) -> Optional[str]:
@@ -1242,11 +1322,9 @@ def read_direction(
             name, fields["direction"][1],
             "direction is new, but this file holds no DECISION of type direction; record the owner's choice as one",
         ))
-    if direction == "inherited" and not (repo / PRODUCT_DESIGN_FILE).is_file():
-        found.append(Problem(
-            name, fields["direction"][1],
-            "direction is inherited, but %s does not exist under the repository root" % PRODUCT_DESIGN_FILE,
-        ))
+    design_problem = design_file_problem(repo) if direction else None
+    if design_problem:
+        found.append(Problem(name, fields["direction"][1], "direction is %s, but %s" % (direction, design_problem)))
     if stage >= DIRECTION_STAGE:
         problems.extend(found)
     return direction
@@ -1286,6 +1364,10 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         path = directory / name
         if not path.is_file():
             continue
+        if not is_inside(str(path), str(directory)):
+            problems.append(Problem(name, 0, "file leads outside the record folder through a link, so it is not read"))
+            sources[number] = []
+            continue
         lines = read_lines(path)
         if lines is None:
             problems.append(Problem(name, 0, "file cannot be read"))
@@ -1312,7 +1394,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
     check_citations(items, by_id, problems)
-    check_fact_sources(items, repo, problems)
+    check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
     check_synthetic_evidence(items, by_id, problems)
     check_decision_types(items, by_id, problems)

@@ -117,7 +117,12 @@ BRIEF = re.compile(r"^(?:#+[ \t]+agent brief\b|[*_ \t]*agent brief(?:[ \t]*\([^)
 COPIED_POST = "originally posted by"
 # GitHub and git give a pull request that undoes another one the title of that one, in quotation marks.
 COPIED_TITLE = re.compile(r'(?:revert|reapply)\s+"', re.I)
-BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", re.I | re.M)
+BLOCKED_BY = re.compile(r"^(?P<heading>[ \t]*#+[ \t])?[^\w\n]*blocked by\b(?P<rest>.*)", re.I | re.M)
+OPENS_A_BLOCK = re.compile(r"(?:.*:)?[^\w\n]*")
+PARAGRAPH_AND_LIST = re.compile(
+    r"\s*(?:^(?![ \t]*#+\s).*\S.*\n?)*(?:\s*^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]|(?=#\d)).*)*", re.M
+)
+NO_BLOCKER = re.compile(r"[\W_]*no(?:ne|thing)?(?:[\W_]|\Z)", re.I)
 CLOSING_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 MENTION = re.compile(r"@[A-Za-z0-9_]")
@@ -760,7 +765,13 @@ class GitHub(Tracker):
         return min(linked + named, default=None)
 
     def open_blockers(self, text: str) -> int:
-        named = {number for match in BLOCKED_BY.finditer(text) for number in re.findall(self.reference, match.group(0), re.I)}
+        named: List[str] = []
+        for line in BLOCKED_BY.finditer(text):
+            part = line.group("rest")
+            if not re.search(self.reference, part, re.I) and (line.group("heading") or OPENS_A_BLOCK.fullmatch(part)):
+                part += PARAGRAPH_AND_LIST.match(text, line.end()).group(0)
+            if not NO_BLOCKER.match(part):
+                named += re.findall(self.reference, part, re.I)
         return sum(1 for other in self.listed if str(other.number) in named)
 
     def ready_issue(self, entry: Entry) -> Decision:

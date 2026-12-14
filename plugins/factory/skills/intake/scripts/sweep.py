@@ -51,7 +51,6 @@ with made-up answers.
 
 Pure functions for tests:
   parse_remote(url) -> (host, path), or None
-  matches_glob(pattern, path) -> bool
   parse_documents(text) -> the JSON documents written back to back in text
 """
 from __future__ import annotations
@@ -85,15 +84,11 @@ GITLAB_AUTHOR_LIMIT = 50
 GITLAB_WRITE_LEVEL = 30
 STATE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
 OWNER_LABELS = ("needs-triage", "ready-for-human")
-SETTABLE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "risk:high")
-KNOWN_LABELS = STATE_LABELS + ("agent", "risk:high")
+SETTABLE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human")
+KNOWN_LABELS = STATE_LABELS + ("agent",)
 VERDICT_LABELS = {"ready": "ready-for-agent", "needs-info": "needs-info", "handback": "ready-for-human"}
 WRITE_STAGES = ("none", "labels", "judged")
 CONFIG_FILE = ".factory/config.json"
-DEFAULT_RISK_PATHS = (
-    ".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
-    "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**",
-)
 READ_ACTIONS = ("none", "report", "queue")
 JUDGE = "judge-readiness"
 SET_LABEL = "set-label:"
@@ -187,7 +182,6 @@ class Settings:
     max_items: int = 10
     stale_days: int = 14
     trusted_logins: Tuple[str, ...] = ()
-    risk_paths: Tuple[str, ...] = DEFAULT_RISK_PATHS
     notes: List[str] = field(default_factory=list)
 
 
@@ -370,16 +364,6 @@ def parse_remote(url: str) -> Optional[Tuple[str, str]]:
     return host, "/".join(segments)
 
 
-def matches_glob(pattern: str, path: str) -> bool:
-    expression = ""
-    for segment in filter(None, pattern.split("/")):
-        if segment == "**":
-            expression += "(?:[^/]+/)*"
-        else:
-            expression += "[^/]*".join(re.escape(piece) for piece in segment.split("*")) + "/"
-    return re.fullmatch(expression, path.strip("/") + "/") is not None
-
-
 def parse_documents(text: str) -> List[Any]:
     decoder = json.JSONDecoder()
     documents: List[Any] = []
@@ -436,7 +420,6 @@ def load_settings(read: Callable[[], Any]) -> Settings:
     settings.stale_days = chosen(sweep, "stale_days", "sweep.stale_days", is_count, settings.stale_days, notes)
     logins = chosen(sweep, "trusted_logins", "sweep.trusted_logins", is_strings, [], notes)
     settings.trusted_logins = tuple(login.lower() for login in logins)
-    settings.risk_paths = tuple(chosen(config, "risk_paths", "risk_paths", is_strings, settings.risk_paths, notes))
     return settings
 
 
@@ -589,9 +572,6 @@ class Tracker:
         raise NotImplementedError
 
     def pull(self, entry: Entry) -> Pull:
-        raise NotImplementedError
-
-    def changed_paths(self, entry: Entry) -> List[str]:
         raise NotImplementedError
 
 
@@ -850,12 +830,6 @@ class GitHub(Tracker):
         pull.merges_after = min(stacked_on, default=None)
         return pull
 
-    def changed_paths(self, entry: Entry) -> List[str]:
-        paths: List[str] = []
-        for row in self.api.rows("%s/pulls/%d/files" % (self.base, entry.number)):
-            paths.extend(text_of(row.get(key)) for key in ("filename", "previous_filename") if row.get(key))
-        return paths
-
     def checks(self, entry: Entry) -> List[str]:
         call = "gh pr checks %d" % entry.number
         arguments = ["pr", "checks", str(entry.number), "--repo", "%s/%s" % (self.host, self.repo), "--json", "bucket"]
@@ -997,12 +971,6 @@ class GitLab(Tracker):
             checks=["fail"] if dig(detail, "head_pipeline", "status") == "failed" else [],
         )
 
-    def changed_paths(self, entry: Entry) -> List[str]:
-        paths: List[str] = []
-        for row in self.api.rows("%s/merge_requests/%d/diffs?per_page=100" % (self.base, entry.number)):
-            paths.extend(text_of(row.get(key)) for key in ("new_path", "old_path") if row.get(key))
-        return paths
-
 
 def label_name(event: Dict[str, Any]) -> str:
     return text_of(dig(event, "label", "name")).lower()
@@ -1052,11 +1020,6 @@ def has_label(entry: Entry, label: str) -> bool:
     return label in lowered_labels(entry)
 
 
-def touches_risk_path(tracker: Tracker, entry: Entry) -> bool:
-    globs = tracker.settings.risk_paths
-    return bool(globs) and any(matches_glob(glob, path) for path in tracker.changed_paths(entry) for glob in globs)
-
-
 def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, now: dt.datetime) -> Decision:
     pull = Pull(fork=True) if author_class == "untrusted" else tracker.pull(entry)
     if pull.fork:
@@ -1075,9 +1038,6 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
         return Decision(row, "report", "changes requested by %s" % counted(pull.objections, "reviewer"))
     reasons: List[str] = []
     stale_days = tracker.settings.stale_days
-    if not has_label(entry, "risk:high") and touches_risk_path(tracker, entry):
-        reasons.append("changes a risk path")
-    action = SET_LABEL + "risk:high" if reasons else "report"
     finished = pull.comments is not None and set(pull.checks) <= {"pass", "skipping"}
     if finished and (not pull.draft or has_label(entry, "agent")):
         passed = "checks passed" if pull.checks else "no checks ran"
@@ -1087,7 +1047,7 @@ def decide_pull(tracker: Tracker, entry: Entry, author_class: str, label: str, n
             reasons.append("#%d merges first" % pull.merges_after)
     elif entry.updated is not None and now - entry.updated > dt.timedelta(days=stale_days):
         reasons.append("no update for more than %s" % counted(stale_days, "day"))
-    return Decision(row, action if reasons else "none", "; ".join(reasons))
+    return Decision(row, "report" if reasons else "none", "; ".join(reasons))
 
 
 def row_of(entry: Entry, name: str) -> str:

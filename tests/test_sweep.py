@@ -391,6 +391,7 @@ class GitHubWorld(World):
     def issue(self, number: int, **fields: Any) -> Dict[str, Any]:
         entry = self.listed(number, **fields)
         entry["issue_dependencies_summary"] = {"blocked_by": 0, "total_blocked_by": 0, "blocking": 0, "total_blocking": 0}
+        entry["sub_issues_summary"] = {"total": 0, "completed": 0, "percent_completed": 0}
         self.facts(number, **edited(), closing={"nodes": []})
         return entry
 
@@ -1151,6 +1152,27 @@ class IssueRowsTest(unittest.TestCase):
             with self.subTest(body=body):
                 said = "blocked by %d open issue%s" % (blockers, "" if blockers == 1 else "s")
                 self.assertEqual((item["action"], item["reason"]), ("none", said) if blockers else ("queue", self.ready))
+
+    def test_issue_with_sub_issues_is_a_spec_and_not_a_ticket(self) -> None:
+        world = GitHubWorld(self)
+        stranger = {"author": "carol", "association": "NONE"}
+        for number, total, closed, entry in (
+            (1, 3, 1, world.ready_issue(1)), (2, 1, 0, world.ready_issue(2)), (3, 3, 3, world.ready_issue(3)),
+            (4, 1, 1, world.ready_issue(4)), (5, 2, 0, world.issue(5)), (6, 2, 0, world.issue(6, **stranger)),
+            (7, 2, 0, world.issue(7, labels=["needs-info"])), (8, 2, 0, world.issue(8, labels=["wontfix"])),
+        ):
+            entry["sub_issues_summary"].update(total=total, completed=closed)
+        self.assertEqual(decided(world.plan()), [
+            (1, "report", "split into 3 sub-issues"),
+            (2, "report", "split into 1 sub-issue"),
+            (3, "report", "all 3 sub-issues are closed"),
+            (4, "report", "its only sub-issue is closed"),
+            (5, "report", "split into 2 sub-issues"),
+            (6, "report", "split into 2 sub-issues"),
+            (7, "none", "no new reply from the reporter"),
+            (8, "none", "labelled wontfix, which the sweep never changes"),
+        ])
+        self.assertEqual([call for call in world.requested() if call.startswith("QUERY")], ["QUERY 7"])
 
     def test_ready_issue_that_an_open_pull_request_closes_is_not_queued_again(self) -> None:
         world = GitHubWorld(self)

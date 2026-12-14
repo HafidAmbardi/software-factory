@@ -175,6 +175,7 @@ SUMMARY_KEYS = {
     "unvalidated_requirements",
     "open_issues",
     "accepted_issues",
+    "screens",
 }
 
 REQ_1 = "| REQ-1 | A person can pay without an account | must | BRIEF-1, FACT-1 |"
@@ -376,6 +377,7 @@ class ValidRecordTest(RecordTestCase):
                 "unvalidated_requirements": [],
                 "open_issues": [{"id": "ISSUE-1", "severity": 2}],
                 "accepted_issues": [],
+                "screens": [{"screen": "Address form", "musts": 1}, {"screen": "Review", "musts": 1}],
             },
         )
 
@@ -2159,8 +2161,37 @@ class OutputTest(RecordTestCase):
                 "unvalidated requirements: none",
                 "open issues: ISSUE-1 (severity 2)",
                 "accepted issues: none",
+                "screens by must requirements: Address form 1, Review 1",
             ],
         )
+
+    def test_screens_are_ordered_by_their_must_requirements(self) -> None:
+        self.edit("3-define.md", REQ_2, REQ_2.replace("| should |", "| must |"))
+        self.add_row("4-structure.md", STEP_2, "| STEP-3 | Check the total again | ` review ` | REQ-2, REQ-1 |")
+        self.add_row("4-structure.md", STEP_2, "| STEP-4 | Keep the basket | Basket | REQ-3 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Basket, kept | Basket | default | STEP-4 |")
+        self.edit("5-skeleton.md", STATE_3, STATE_3.replace("| STEP-2 |", "| STEP-2, STEP-3 |"))
+        for kind in ("loading", "empty", "error"):
+            self.add_row("5-skeleton.md", NO_ERROR, "| Basket | %s | The basket is part of the page |" % kind)
+        self.assertEqual(
+            self.assert_passes("--stage", "5")["summary"]["screens"],
+            [{"screen": "Review", "musts": 2}, {"screen": "Address form", "musts": 1}, {"screen": "Basket", "musts": 0}],
+        )
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--stage", "5")
+        self.assertIn("screens by must requirements: Review 2, Address form 1, Basket 0", output.splitlines())
+
+    def test_screens_tie_in_the_order_of_their_first_step(self) -> None:
+        self.edit("4-structure.md", STEP_1 + "\n" + STEP_2, STEP_2 + "\n" + STEP_1)
+        self.assertEqual(
+            self.assert_passes()["summary"]["screens"],
+            [{"screen": "Review", "musts": 1}, {"screen": "Address form", "musts": 1}],
+        )
+
+    def test_text_output_without_steps(self) -> None:
+        self.keep_stages(3)
+        self.build()
+        _, output = run_main("--dir", str(self.record), "--repo", str(self.repo))
+        self.assertIn("screens by must requirements: none", output.splitlines())
 
     def test_text_output_without_a_surface_file(self) -> None:
         self.keep_stages(5)
@@ -2196,6 +2227,7 @@ class OutputTest(RecordTestCase):
                 "unvalidated requirements: REQ-3",
                 "open issues: ISSUE-1 (severity 2)",
                 "accepted issues: none",
+                "screens by must requirements: Review 1, Address form 0",
             ],
         )
 
@@ -2647,7 +2679,7 @@ class TextOutputSafetyTest(RecordTestCase):
         self.assertNotIn("\x1b", output)
         self.assertFalse([line for line in output.splitlines() if line.startswith("6-surface.md:1:")])
         self.assertIn("\\n6-surface.md:1: forged line\\x1b[2J", output)
-        self.assertEqual(len(output.splitlines()), len(data["problems"]) + 8)
+        self.assertEqual(len(output.splitlines()), len(data["problems"]) + 9)
         self.assertIn("\n", json.dumps(data["problems"]).replace("\\n", "\n"))
 
 

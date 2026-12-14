@@ -20,7 +20,9 @@ With --json it prints one object: {"stage", "size", "problems": [{"file",
 number of items of each kind), decisions (the number of DECISION items of each
 type), direction (new, inherited or null), open_assumptions,
 unvalidated_requirements (requirements that cite assumptions only),
-open_issues and accepted_issues (id and severity of each). Every value taken from the record or the token
+open_issues and accepted_issues (id and severity of each), and screens: each
+screen a STEP names, with the number of different must REQ items that the
+steps on it cite, most first, then in the order of each screen's first STEP. Every value taken from the record or the token
 file is printed with its control and other non-printable characters escaped,
 so it cannot add lines to the text output.
 
@@ -1760,6 +1762,23 @@ def issues_with(items: List[Item], status: str) -> List[Dict[str, Any]]:
     return [{"id": item.id, "severity": severity_of(item)} for item in items if has_issue_status(item, status)]
 
 
+def screens_by_musts(items: List[Item], by_id: Dict[str, Item]) -> List[Dict[str, Any]]:
+    names: Dict[str, str] = {}
+    musts: Dict[str, Set[str]] = {}
+    for item in items:
+        screen = item.cells.get("screen", "")
+        if item.prefix != "STEP" or is_blank(screen):
+            continue
+        key = screen_key(screen)
+        names.setdefault(key, plain(screen))
+        musts.setdefault(key, set()).update(
+            cited_id for cited_id in cited_ids(item, ("REQ",))
+            if cited_id in by_id and choice(by_id[cited_id], "priority", PRIORITIES) == "must"
+        )
+    ranked = sorted(names, key=lambda key: -len(musts[key]))
+    return [{"screen": names[key], "musts": len(musts[key])} for key in ranked]
+
+
 def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item]) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
@@ -1777,6 +1796,7 @@ def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: 
         ],
         "open_issues": issues_with(items, "open"),
         "accepted_issues": issues_with(items, "accepted"),
+        "screens": screens_by_musts(items, by_id),
     }
 
 
@@ -1875,6 +1895,9 @@ def text_report(result: Dict[str, Any]) -> List[str]:
             "%s (severity %s)" % (issue["id"], "unknown" if issue["severity"] is None else issue["severity"])
             for issue in summary["%s_issues" % status]
         ])))
+    lines.append("screens by must requirements: %s" % listed([
+        "%s %d" % (screen["screen"], screen["musts"]) for screen in summary["screens"]
+    ]))
     return [printable(line) for line in lines]
 
 

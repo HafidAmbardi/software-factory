@@ -98,6 +98,7 @@ class TheExamplePassesTheCheck(unittest.TestCase):
             summary["accepted_issues"],
             [{"id": "ISSUE-2", "severity": 1}, {"id": "ISSUE-5", "severity": 3}, {"id": "ISSUE-6", "severity": 3}],
         )
+        self.assertEqual(summary["screens"], [{"screen": "Board", "musts": 4}, {"screen": "Claim sheet", "musts": 3}])
 
 
 @unittest.skipUnless(CHECKER.is_file(), NEEDS_CHECKER)

@@ -79,7 +79,7 @@ The seven checked stages that take user interface work from the problem to built
 _Avoid_: design track, design lane, design pipeline, UX process
 
 **Design record**:
-The folder `docs/design/<slug>/` in a **Product repo**, with one file per stage of the **Design flow**. Every item in it has an id and cites the earlier items it rests on.
+The folder `docs/design/<slug>/` in a **Product repo**, with one page for each stage of the **Design flow** and an index. Every item in it has an id and cites the earlier items it rests on.
 _Avoid_: design doc, design spec, design log
 
 **Visual direction**:

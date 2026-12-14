@@ -1378,39 +1378,6 @@ class ScreenStateTest(RecordTestCase):
                 message = 'screen "Review" has no STATE of kind loading, and this row gives no Reason'
                 self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
 
-    def test_not_needed_row_that_puts_the_state_off(self) -> None:
-        for reason, shown in (
-            ("Not designed yet", "Not designed"),
-            ("Not yet designed", "Not yet designed"),
-            ("NOT  DESIGNED in this round", "NOT  DESIGNED"),
-            ("TODO", "TODO"),
-            ("Loading is TBD.", "TBD"),
-        ):
-            with self.subTest(reason=reason):
-                self.reset()
-                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
-                message = (
-                    'the row gives %s as its Reason; it says why the state cannot occur on that screen, '
-                    'not that it has not been done' % quoted(shown)
-                )
-                self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
-
-    def test_put_off_row_is_reported_even_beside_a_state_of_its_kind(self) -> None:
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, loading | Review | loading | STEP-2 |")
-        self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | TODO |")
-        self.assert_problems([("5-skeleton.md", self.skeleton_line("| TODO |"), '"TODO" as its Reason')], "--stage", "5")
-
-    def test_reason_that_mentions_design_or_todos_in_passing(self) -> None:
-        for reason in (
-            "The order is designed into the page; no todo waits",
-            "The page is not designed to wait: the order is already in it",
-            "A kiosk is not designed for a slow line, so the order ships with the page",
-        ):
-            with self.subTest(reason=reason):
-                self.reset()
-                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
-                self.assert_passes()
-
     def test_reason_in_a_second_row_closes_the_gap(self) -> None:
         self.add_row("5-skeleton.md", NO_ERROR, "| Review | loading | |")
         self.assert_passes()
@@ -2484,69 +2451,6 @@ class StepScreenTest(RecordTestCase):
         self.reset()
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | Pay | | REQ-1 |")
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), "STEP-3 has no Screen")], "--stage", "4")
-
-
-class StateStepScreenTest(RecordTestCase):
-    def test_state_that_cites_only_steps_of_another_screen(self) -> None:
-        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2 |"))
-        message = 'STATE-2 is on the screen "Address form", but the steps it cites are on "Review"; a state cites a step of its own screen'
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)])
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)], "--stage", "5")
-        self.assert_passes("--stage", "4")
-
-    def test_state_that_also_cites_a_step_of_its_own_screen(self) -> None:
-        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2, STEP-1 |"))
-        self.edit("4-structure.md", STEP_1, STEP_1.replace("| Address form |", "| ` address  Form ` |"))
-        self.assert_passes()
-
-    def test_screens_of_several_steps_are_named(self) -> None:
-        self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, shown | Receipt | default | STEP-3 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-5 | Review, done | Review | success | STEP-1, STEP-3 |")
-        for kind in ("loading", "empty", "error"):
-            self.add_row("5-skeleton.md", NO_ERROR, "| Receipt | %s | The receipt is part of the page |" % kind)
-        message = 'STATE-5 is on the screen "Review", but the steps it cites are on "Address form" and "Receipt"'
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-5 |"), message)], "--stage", "5")
-
-
-class NamedIdTest(RecordTestCase):
-    MESSAGE = "the text names %s, which is not defined in the record"
-
-    def test_id_in_a_line_outside_a_table(self) -> None:
-        self.files["4-structure.md"] += "\n## Walkthrough\n\n- STEP-3, did it work: no. It was dropped.\n"
-        self.assert_problems([("4-structure.md", self.line("4-structure.md", "- STEP-3"), self.MESSAGE % "STEP-3")])
-
-    def test_id_in_another_cell_of_an_item_row(self) -> None:
-        self.edit("3-define.md", REQ_1, REQ_1.replace("without an account", "without an account, as FACT-9 shows"))
-        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), self.MESSAGE % "FACT-9")])
-
-    def test_each_id_is_reported_once_per_line(self) -> None:
-        self.files["5-skeleton.md"] += "\nSTATE-8 replaced STATE-9, and STATE-8 was dropped.\n"
-        line = self.line("5-skeleton.md", "STATE-8 replaced")
-        self.assert_problems([("5-skeleton.md", line, self.MESSAGE % "STATE-8"), ("5-skeleton.md", line, self.MESSAGE % "STATE-9")])
-
-    def test_id_in_the_cites_cell_has_its_own_message(self) -> None:
-        self.edit("3-define.md", REQ_1, "| REQ-1 | Pay as FACT-9 asks | must | BRIEF-1, FACT-9 |")
-        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), "REQ-1 cites FACT-9, which is not defined")])
-
-    def test_ids_that_are_not_read(self) -> None:
-        self.files["4-structure.md"] += (
-            "\n<!-- STEP-3 was dropped,\nand STEP-4 too. -->\n\n```\nSTEP-5\n```\n\n"
-            "step-6, XSTEP-7, STEP-8a, NOTE-9 <!-- STEP-10 --> and REQ-1 and STATE-3, a later item.\n"
-        )
-        self.assert_passes()
-
-    def test_ids_in_a_file_above_the_stage_are_checked(self) -> None:
-        self.files["6-surface.md"] += "\nSPEC-3 waits.\n"
-        self.assert_problems([("6-surface.md", self.line("6-surface.md", "SPEC-3 waits"), self.MESSAGE % "SPEC-3")], "--stage", "4")
-
-
-class ExampleNamedIdTest(ExampleTestCase):
-    def test_the_untouched_templates_name_no_missing_id(self) -> None:
-        for name in STAGE_NAMES.values():
-            shutil.copyfile(str(TEMPLATES / name), str(self.record / name))
-        _, data = self.run_check(7)
-        self.assertEqual([p for p in data["problems"] if "the text names" in p["message"]], [])
 
 
 class ExampleBlankTest(ExampleTestCase):

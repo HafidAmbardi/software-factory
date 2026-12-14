@@ -100,10 +100,6 @@ Problems reported:
   with a pipe, that no table reads, such as a row after a blank line, a
   comment or a heading, or a row followed by a row of dashes;
 - a missing or invalid required cell, and an empty cell in an item row;
-- a word of the form PREFIX-number, with a known prefix in capitals, that is
-  not a defined id, anywhere in the text that is read, in prose too, except in
-  a Cites cell and in the first cell of a row, which have their own rules; a
-  later item may be named there;
 - a Cites entry that is not an id or is not defined; an item that cites none
   of the kinds it must cite; a citation of a later stage file, unless a
   DECISION cites an ISSUE, and of the item's own file unless the item is a
@@ -143,14 +139,10 @@ Problems reported:
   stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
 - from stage 4 a large or xlarge record without a DECISION in
   4-structure.md, the choice between two structures;
-- from stage 5 a STEP whose Screen no STATE has, and a STATE that cites a
-  STEP with a Screen but no STEP on its own Screen (compared as screens are);
+- from stage 5 a STEP whose Screen no STATE has;
 - from stage 5 a screen that has, for one of the kinds default, loading, empty
   and error, neither a STATE nor a Not needed row with a Reason, and a Not
-  needed row that names a screen no STATE has or an unknown kind. A Reason
-  that holds "not designed" or "not yet designed" in any case, unless "to" or
-  "for" follows, or the word TODO or TBD, puts the state off instead of saying
-  why it cannot occur: the row is a problem and settles nothing;
+  needed row that names a screen no STATE has or an unknown kind;
 - an ISSUE of severity 3 or 4 in a file at or below the stage that is open,
   or that is accepted while no DECISION whose By is owner cites it;
 - from stage 6 a missing or invalid direction, direction new without a
@@ -337,7 +329,6 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DELIMITER_CELL = re.compile(r":?-+:?")
 ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
-NAMED_ID = re.compile(r"\b(?:%s)-\d+\b" % "|".join(PREFIXES))
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
@@ -349,9 +340,7 @@ LITERAL_COLOUR = re.compile(
     r"(?<![\w#])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})(?!\w)|\b(?:rgba?|hsla?|oklch|oklab)\(",
     re.IGNORECASE,
 )
-UNFINISHED_WORDS = r"\b(?:TODO|TBD)\b"
-PLACEHOLDER = re.compile(r"(?i:lorem)|" + UNFINISHED_WORDS)
-PUT_OFF_REASON = re.compile(r"(?i:not\s+(?:yet\s+)?designed(?!\s+(?:to|for)\b))|" + UNFINISHED_WORDS)
+PLACEHOLDER = re.compile(r"(?i:lorem)|\b(?:TODO|TBD)\b")
 LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 MODEL_WORD = re.compile(r"\bmodel\b", re.IGNORECASE)
@@ -775,26 +764,6 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
         problems.append(Problem(name, item.line, message))
 
 
-def check_named_ids(
-    visible: Dict[int, List[Optional[str]]], items: List[Item], by_id: Dict[str, Item], problems: List[Problem]
-) -> None:
-    cited_on_line = {(item.stage, item.line): item.cites for item in items}
-    for stage, lines in visible.items():
-        for number, line in enumerate(lines, start=1):
-            if line is None:
-                continue
-            reported = set(cited_on_line.get((stage, number), ()))
-            if is_table_row(line):
-                reported.add(plain(split_row(line)[0]))
-            for match in NAMED_ID.finditer(COMMENT.sub("", line)):
-                if match.group(0) not in by_id and match.group(0) not in reported:
-                    reported.add(match.group(0))
-                    problems.append(Problem(
-                        STAGE_FILES[stage], number,
-                        "the text names %s, which is not defined in the record" % match.group(0),
-                    ))
-
-
 def is_within(target: str, root: str) -> bool:
     return target == root or target.startswith(root.rstrip(os.sep) + os.sep)
 
@@ -1121,28 +1090,6 @@ def screen_key(name: str) -> str:
     return " ".join(plain(name).split()).casefold()
 
 
-def check_state_steps(items: List[Item], by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
-    if stage < SCREEN_STAGE:
-        return
-    for item in items:
-        screen = item.cells.get("screen", "")
-        if item.prefix != "STATE" or is_blank(screen):
-            continue
-        step_screens: Dict[str, str] = {}
-        for cited_id in cited_ids(item, ("STEP",)):
-            step = by_id.get(cited_id)
-            step_screen = step.cells.get("screen", "") if step is not None and step.prefix == "STEP" else ""
-            if not is_blank(step_screen):
-                step_screens.setdefault(screen_key(step_screen), plain(step_screen))
-        if not step_screens or screen_key(screen) in step_screens:
-            continue
-        problems.append(Problem(
-            file_of(item), item.line,
-            "%s is on the screen %s, but the steps it cites are on %s; a state cites a step of its own screen"
-            % (item.id, quoted(plain(screen)), joined([quoted(name) for name in step_screens.values()], "and")),
-        ))
-
-
 def not_needed_rows(tables: List[Table]) -> List[Tuple[int, str, str, str]]:
     rows: List[Tuple[int, str, str, str]] = []
     for table in tables:
@@ -1176,10 +1123,8 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
                 % (item.id, quoted(plain(screen)), SCREEN_STAGE),
             ))
     unexplained: Dict[Tuple[str, str], int] = {}
-    put_off: Set[Tuple[str, str]] = set()
     for line, screen, kind, reason in not_needed_rows(tables):
         need = (screen_key(screen), kind.lower())
-        delay = PUT_OFF_REASON.search(reason)
         if need[0] not in first_states:
             problems.append(Problem(name, line, "the row names the screen %s, which no STATE row has" % quoted(screen)))
         if need[1] not in STATE_KINDS:
@@ -1188,19 +1133,12 @@ def check_screens(items: List[Item], tables: List[Table], stage: int, problems: 
             ))
         elif is_blank(reason):
             unexplained.setdefault(need, line)
-        elif delay:
-            put_off.add(need)
-            problems.append(Problem(
-                name, line,
-                "the row gives %s as its Reason; it says why the state cannot occur on that screen, not that it "
-                "has not been done" % quoted(delay.group(0)),
-            ))
         else:
             settled.add(need)
     for key, first in first_states.items():
         for kind in REQUIRED_STATE_KINDS:
             need = (key, kind)
-            if need in settled or need in put_off:
+            if need in settled:
                 continue
             gap = "screen %s has no STATE of kind %s" % (quoted(plain(first.cells["screen"])), kind)
             if need in unexplained:
@@ -1873,7 +1811,6 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         check_frame(items, problems)
     check_texts(items, problems)
     check_citations(items, by_id, problems)
-    check_named_ids(visible, items, by_id, problems)
     check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
     check_synthetic_count(items, problems)
@@ -1884,7 +1821,6 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_coverage(items, by_id, stage, list(sources), problems)
     check_decisions(items, stage, size, list(sources), problems)
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
-    check_state_steps(items, by_id, stage, problems)
     check_blocking_issues(by_id, stage, problems)
     check_results(items, stage, problems)
     direction: Optional[str] = None

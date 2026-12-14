@@ -83,7 +83,7 @@ A periodic check of the **Factory** against new Claude Code releases and new **U
 _Avoid_: health check, review
 
 **Sweep**:
-One pass over a repository's open issues and pull requests that gives each its next step. A script decides, and text from people without write access stays out of it.
+One pass over a repository's open issues and pull requests that gives each its next step, or says what it waits for. A script decides, and text from people without write access stays out of it.
 _Avoid_: triage (the upstream skill that only the owner starts, and that reads anybody's text), tracker scan
 
 **Scouting**:

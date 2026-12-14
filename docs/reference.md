@@ -66,7 +66,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
-| `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
+| `trust_level` | 0: you merge everything. 1: a pull request of the fast lane may auto-merge when checks pass. 2: so may every pull request that touches no risk path. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
@@ -258,7 +258,7 @@ Copies the template tree into the target. `--templates` defaults to the `templat
 `sweep.py label --repo-dir PATH --all`
 `sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback --generated-at ISO8601 [--body-file PATH]`
 
-Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is. After a rename the script works under the repository's present name, whatever `origin` says. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
+Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is, and `--now ISO8601` for tests. After a rename the script works under the repository's present name, whatever `origin` says. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
 
 What it trusts:
 
@@ -523,11 +523,3 @@ touches: plugins/factory/skills/intake/SKILL.md
 - `sessions` counts distinct `sessionId` values. `by_branch` maps each `gitBranch` value to the same counters; lines without a branch count only in the totals.
 - `per_merged_pr.user_prompts` and `per_merged_pr.output_tokens` are the session totals divided by `pull_requests.merged`. They are null when either block is null or no pull request was merged.
 - `evaluate_alarms` returns no alarm, and one note, when the `pull_requests` block is null or `merged` is below `alarms.min_prs`. Otherwise it raises one alarm string for each of: `first_pass_ci_rate` below `first_pass_ci_rate_min`; `revert_rate` above `revert_rate_max`; `first_pass_ci_rate` lower than the previous snapshot's by more than `relative_drop` as a fraction of the previous value. The drop alarm needs a previous snapshot with at least `min_prs` merged pull requests and a non-null, non-zero `first_pass_ci_rate`. The config hashes need not match.
-
-## 7. Rules for code in this repository
-
-- Python 3.9-compatible, standard library only, `from __future__ import annotations` at the top, type hints on every function, `argparse` for command lines.
-- No comments, except the ones `CODING_STANDARDS.md` allows. A module docstring that states the command-line contract counts as public interface documentation. Internal helpers carry no docstring; their names say what they do.
-- Scripts never print an absolute path that contains a home directory, a token, or the content of an environment variable.
-- Every `subprocess` call has a timeout and passes arguments as a list. There are two exceptions. The verify command is a shell string by design, and the `claude plugin eval` call in `scripts/run_evals.py` has no time limit, because it waits for a person.
-- Tests use `unittest`, live in `tests/` at the repository root, build their fixtures in temporary directories, and never touch the network. `python3 -m unittest discover -s tests` runs them all.

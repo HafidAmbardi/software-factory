@@ -4,7 +4,7 @@ Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review` a
 
 Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, infrastructure code, and every file that instructs agents or decides a check (`.github/`, `.claude/`, `.factory/`, `AGENTS.md`, `REVIEW.md`, `scripts/verify`, a scanner's ignore file and the like); two review rounds; small changes open a pull request.
 
-Without a remote, leave out each push and pull request, and nothing else. The report says so.
+Without a remote, leave out each push and pull request, and nothing else. The report says so. With one, the description of a pull request keeps the headings of the repository's template, and `mattpocock-skills:pr` says how to fill them.
 
 ## Fast
 
@@ -43,6 +43,6 @@ Without a remote, leave out each push and pull request, and nothing else. The re
 
 1. Print the sweep's report, as [SKILL.md](SKILL.md) shows. If it says that the AGENTS_ENABLED switch is off, stop and say so. When the user names issues, take those and no others. Else take what is under "Ready for the queue", oldest first. The label `ready-for-agent` is not enough: the sweep checks who set it and what blocks the issue.
 2. Count open pull requests labelled `agent`. If the count has reached `queue.wip_limit`, stop and say so.
-3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the verify commands and, with the script's full path, the command `sweep.py plan --repo-dir . --item N`. Only the subagent and its reviewers run it, and nobody opens the issue. The subagent follows the Fast lane, or the Full lane from step 4 when the ticket came from a spec, and opens a draft pull request labelled `agent` that closes the ticket. If the command prints no `build_from`, somebody without write access wrote or edited the text, and it is not built: the user first writes a brief, a comment with the heading "Agent Brief". On GitLab it never prints a text, so the user gives the brief here.
+3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the verify commands and, with the script's full path, the command `sweep.py plan --repo-dir . --item N`. Only the subagent and its reviewers run it, and nobody opens the issue. The subagent picks the lane by the table in [SKILL.md](SKILL.md), starts the Full lane at step 4, and opens a draft pull request labelled `agent` that closes the ticket. When the ticket leaves a question open, it builds nothing and returns the question. If the command prints no `build_from`, somebody without write access wrote or edited the text, and it is not built: the user first writes a brief, a comment with the heading "Agent Brief". On GitLab it never prints a text, so the user gives the brief here.
 4. When a ticket has failed `queue.max_attempts` times, relabel it `ready-for-human`, comment with what was tried, and move on.
 5. Report one line per ticket: its number, the pull request or the reason it was handed back.

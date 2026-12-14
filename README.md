@@ -41,7 +41,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
 
 1. **Install.** In a terminal:
 
@@ -77,7 +77,7 @@ A question is answered directly. A request that changes files goes to intake, wh
 | **fast** | a small change with a clear result | the change, test first if behaviour changes | quick verify, one reviewer |
 | **bug** | something that worked and is now broken | a failing test, then the fix | full verify, one reviewer |
 | **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | full verify, two or three reviewers |
-| **queue** | tickets labelled `ready-for-agent` | a worktree and a draft pull request per ticket | the same as fast or full |
+| **queue** | tickets that the sweep finds ready, or that you name | a worktree, a lane and a draft pull request per ticket | the checks of that lane |
 
 Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
 

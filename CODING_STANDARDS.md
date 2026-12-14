@@ -47,7 +47,7 @@ This list follows the comment rule in Lauren Tan's pstack. [Decision 0007](docs/
 
 - Test behaviour through the public interface: the command line of a script, or the stdin and exit status of a hook.
 - A bug fix starts with a test that fails because of the bug.
-- Tests build their fixtures in temporary directories and never touch the network.
+- Tests use `unittest`, build their fixtures in temporary directories and never touch the network.
 - Never change a test only to make it pass. If the expected behaviour changed, say so in the pull request.
 
 ## Writing

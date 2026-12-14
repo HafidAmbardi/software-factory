@@ -15,7 +15,7 @@
 ## Review
 
 - Bugs: <result of the built-in code review>
-- Spec and standards: <result, or "not run in the fast lane">
+- Spec and standards: <result, or "full lane only">
 - Security: <result, or "no risk path touched">
 
 ## Decisions

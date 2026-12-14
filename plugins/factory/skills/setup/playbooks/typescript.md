@@ -68,6 +68,10 @@ Check each rule name against the installed plugin versions before committing the
 
 `"strict": true` and `"noUncheckedIndexedAccess": true` in `tsconfig.json`. In an existing codebase where that produces hundreds of errors, enable it per package and list the rest as tickets.
 
+## Risk paths
+
+Add the files that now decide a check to `risk_paths`: `**/eslint.config.*`, `**/tsconfig*.json`, and `.dependency-cruiser.*` if the next section creates it.
+
 ## Architecture as boundary rules
 
 If the code has layers, state them so the build enforces them, with dependency-cruiser (`.dependency-cruiser.cjs`) or eslint-plugin-boundaries. The minimum set:

@@ -69,11 +69,11 @@ flowchart TD
   size -- yes --> build[Build test-first]
   size -- no --> typed[You type three commands: spec, tickets, implement] --> build
   build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
-  lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] --> build
+  lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] -- each gets a lane --> lane
 
-  pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
-  risk -- yes --> human[You approve and merge]
-  risk -- no --> auto[Merges when checks pass]
+  pr[Pull request with evidence] --> trust{Does the trust level let it merge?}
+  trust -- no --> human[You approve and merge]
+  trust -- yes --> auto[Merges when checks pass]
 ```
 
 Three things hold on every path. The verify command decides whether work is done. Review stops after two rounds. A change to a risk path always waits for you.

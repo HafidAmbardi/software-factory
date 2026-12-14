@@ -20,11 +20,11 @@ The first release built with the factory's own workflow. It has not run in a liv
 ### Changed
 
 - **Source of the upstream skills.** `mattpocock-skills` installs from this repository's marketplace, at the same commit as before. Anthropic is cutting its own marketplace back to its own plugins. The files at that commit were read. If you have the copy from `claude-plugins-official`, uninstall it. See decision 0022.
-- **Lanes.** The Full lane commits before each review, because two of its three reviewers read commits only and could pass a change they had not seen. It also stops the upstream review from starting itself again. The lanes now say what to do without a remote, and how to create `origin/HEAD`. Claude Code's security review does not start without it.
+- **Lanes.** The Full lane commits before each review, because two of its three reviewers read commits only and could pass a change they had not seen. It also stops the upstream review from starting itself again. The lanes now say what to do without a remote, and how to create `origin/HEAD`. Claude Code's security review does not start without it. In the Queue lane each ticket gets its own lane. Before, a ticket on a risk path could go through the fast one.
 - **Attribution.** Claude adds no line to commits or pull requests, and no session link. The owner asked: "claude attribution should also be turned off in settings please". The setting is written as an object, because a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included. An agent's pull request carries the label `agent`.
 - **Owner requests.** A change the owner asks for in their own words skips the improvement loop, and the audit judges it afterwards. The factory chose this rule under the owner's "use your best judgement". See decision 0014.
 - **Defect fixes.** A repair of a part that breaks its own contract, says something false or cannot be followed needs no experiment record, only the failure it repairs. The factory chose this rule. See decision 0015.
-- **Risk paths.** In this repository every skill, eval case, test and script waits for the owner. In a product, so do `REVIEW.md`, the check scripts and the files that configure a scanner.
+- **Risk paths.** In this repository every skill, eval case, test and script waits for the owner. In a product, so do `REVIEW.md`, the check scripts and the files that configure a scanner or a lint rule.
 - **Review instructions.** The `REVIEW.md` template asks that a request sent twice takes effect once. "Idempotency keys" was on the owner's list.
 - **GitHub playbook.** It says what to do when GitHub refuses rulesets, what to check before a repository is made public, and why stacked pull requests need merge commits. Runs from GitHub Actions on a personal plan are no longer called an open question.
 
@@ -32,10 +32,12 @@ The first release built with the factory's own workflow. It has not run in a liv
 
 - **Audit.** An agent that followed the skill word for word met steps that led nowhere. The audit now finds the Claude Code it runs in, follows up the last report's findings, reads up to the newest release, and says what each verdict leads to.
 - **Eval cases.** Four cases counted a line that only the plugin prints, so they would always have shown a gain. They now judge the work.
-- **Metrics.** The metrics script reads pull requests again. It had asked GitHub for too many at once, so no drift alarm could fire.
+- **Trust levels.** Level 1 now lets only pull requests of the fast lane merge by themselves. The playbook gave levels 1 and 2 the same set.
+- **Metrics.** The metrics script reads pull requests again. It had asked GitHub for too many at once, so no drift alarm could fire. The first-pass CI rate now reads the first push. Before, it read the first commit, which has no result when several are pushed together.
 - **Verify.** `scripts/verify` checks the manifests in CI and in the desktop app too. Before, it skipped them without a `claude` command on `PATH`.
 - **Checks.** `check_repo.py` and the audit leave `.claude/worktrees/` alone, so another agent's unfinished branch does not fail this one.
-- **Improvement loop.** A new finding lifts the loop's pause, as its rules always said.
+- **Improvement loop.** A new finding lifts the loop's pause, as its rules always said. A cycle's change is reviewed like any other, and you merge it.
+- **Scheduled runs.** Each prompt starts with the `AGENTS_ENABLED` switch. Until now only the sweep read it.
 
 ## 0.1.0 (2026-12-14)
 

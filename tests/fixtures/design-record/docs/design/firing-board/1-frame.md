@@ -1,5 +1,6 @@
 ---
 size: medium
+confirmed: 2026-11-30
 ---
 
 # Frame: room in the next firing

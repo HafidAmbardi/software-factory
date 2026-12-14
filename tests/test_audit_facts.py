@@ -362,6 +362,7 @@ class AuditFactsTest(unittest.TestCase):
         write(self.root / "toolbox.json", json.dumps(toolbox))
         report = audit_facts.build_report(self.root, True, str(self.root / "no-claude"))
         self.assertEqual(report["upstreams"][0]["error"], "unknown tracking value")
+        self.assertTrue(report["upstreams"][0]["pin_mismatch"])
 
     def test_gh_failure_becomes_error(self) -> None:
         def failing(args: List[str]) -> Any:

@@ -1521,7 +1521,8 @@ class PullRowsTest(unittest.TestCase):
             if len(pauses) == 2:
                 world.facts(1, mergeStateStatus="DIRTY")
 
-        with mock.patch.object(sweep.time, "sleep", answer_in_the_meantime):
+        # Only the name inside the sweep is replaced: subprocess sleeps too, in short steps, while it waits for a program to end.
+        with mock.patch.object(sweep, "time", mock.Mock(sleep=answer_in_the_meantime)):
             plan = world.plan()
         self.assertEqual(decided(plan), [(1, "report", "merge conflict")] + [
             (number, "report", "GitHub has not worked out yet whether it can merge") for number in range(2, 7)

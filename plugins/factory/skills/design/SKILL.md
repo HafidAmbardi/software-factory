@@ -24,7 +24,7 @@ Count from the request and the code, and write the size in the front matter of `
 
 | Size | The checkable fact | What it adds or may shorten |
 |---|---|---|
-| medium | One or two screens are added or reshaped | Stage 2 may rest on repo, owner and desk facts. Stage 4 records one structure. |
+| medium | One or two screens are added or reshaped | Stage 4 records one structure. |
 | large | Three or more screens, or a kind of user the product did not have | Stage 4 compares two structures and records the choice as a DECISION in `4-structure.md`. The check wants it there. |
 | xlarge | No screen exists yet, or a flow that every session passes through is redone | As large. If stage 2 ends without a fact of class `users` or `data`, stage 3 says so before the owner answers. |
 

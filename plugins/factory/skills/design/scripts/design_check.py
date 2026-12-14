@@ -56,9 +56,9 @@ element and Shot in the directions table. Cites holds ids separated by
 commas or spaces. Emphasis and code marks around an id or a value are ignored,
 and a cell that holds only dashes counts as empty. Every cell of an item row
 must hold something, except Cites, whose rules are below; a cell missing at
-the end of the row counts as empty. Rows inside fenced code and inside comment
-blocks are not read, and `\\|` does not split a cell. A fully blank row is
-skipped.
+the end of the row counts as empty. Rows inside fenced code, inside comment
+blocks and inside block quotes are not read, and `\\|` does not split a cell.
+A fully blank row is skipped.
 
   BRIEF     1-frame.md                   must cite nothing; Kind
   FACT      2-evidence.md                must cite nothing; Class, Source
@@ -107,7 +107,8 @@ Problems reported:
   table has columns; a code fence or comment block left open;
 - a line whose first cell holds an id of a known prefix, or a line that starts
   with a pipe, that no table reads, such as a row after a blank line, a
-  comment or a heading, or a row followed by a row of dashes;
+  comment or a heading, or a row followed by a row of dashes, which the header
+  of a table that follows another with no blank line also is;
 - a missing or invalid required cell, and an empty cell in an item row;
 - a Cites entry that is not an id or is not defined; an item that cites none
   of the kinds it must cite; a citation of a later stage file, unless a
@@ -538,9 +539,10 @@ def check_loose_rows(
     stage: int, visible: List[Optional[str]], tables: List[Table], problems: List[Problem]
 ) -> None:
     rows = {line for table in tables for line, _ in table.rows}
-    headers = {line for table in tables for line in (table.line, table.line + 1)}
+    dashes = {table.line + 1 for table in tables}
+    headers = {table.line for table in tables if table.line - 1 not in rows | dashes}
     for number, line in enumerate(visible, start=1):
-        if number in rows or not is_table_row(line):
+        if number in rows or number in dashes or not is_table_row(line):
             continue
         match = ID.fullmatch(plain(split_row(line or "")[0]))
         if match and match.group(1) in KINDS:
@@ -551,8 +553,8 @@ def check_loose_rows(
             continue
         problems.append(Problem(
             STAGE_FILES[stage], number,
-            "%s, but no table reads it; a table is a header row, a row of dashes and its rows, "
-            "with no blank line, comment or heading between them" % subject,
+            "%s, but no table reads it; a table is a header row, one row of dashes and its rows, "
+            "with no blank line, comment, heading or second row of dashes between them" % subject,
         ))
 
 
@@ -901,7 +903,8 @@ def check_fact_sources(items: List[Item], repo: Path, built: bool, problems: Lis
             problems.append(Problem(
                 file_of(item), item.line,
                 "%s has class %s, but a model is not a source for class users or data; text a model wrote is "
-                "a FACT of class synthetic" % (item.id, fact_class),
+                "a FACT of class synthetic. If the word names something else, such as a data model, say it "
+                "another way" % (item.id, fact_class),
             ))
         elif fact_class == "synthetic" and plain(source).lower() != SYNTHETIC_SOURCE:
             problems.append(Problem(
@@ -1893,8 +1896,9 @@ def table_row(cells: Sequence[str]) -> str:
     return "|" + "|".join(" %s " % value if value else " " for value in escaped) + "|"
 
 
-def id_number(item: Item) -> int:
-    return int(item.id.rsplit("-", 1)[1])
+def id_number(item: Item) -> Tuple[int, str]:
+    digits = item.id.rsplit("-", 1)[1].lstrip("0")
+    return len(digits), digits
 
 
 def citing(by_id: Dict[str, Item], prefix: str, cited: Sequence[str]) -> List[str]:

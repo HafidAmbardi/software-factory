@@ -8,7 +8,7 @@ critiqued: 2026-12-09
 
 | id | Check | Result | Evidence | Cites |
 |---|---|---|---|---|
-| CHECK-1 | At 1280 px: three stacks, six rows of two halves, each half 64 px or more each way. | pass | `shots/board-default-1280.txt` | SPEC-1 |
+| CHECK-1 | At 1280 px: three stacks, six rows of two halves, each half 64 px or more each way. | pass | `shots/board-default-1280-r1.txt` | SPEC-1 |
 | CHECK-2 | At 375 px: one stack per view, halves 64 px or more. | pass | `shots/board-default-375-r1.txt` | SPEC-1 |
 | CHECK-3 | Loading shows shelf lines and nothing else. | pass | `shots/board-loading-1280.txt` | SPEC-1 |
 | CHECK-4 | Free, taken and own halves have three different fills, and own halves say "Yours". | pass | `shots/board-success-1280.txt` | SPEC-2 |

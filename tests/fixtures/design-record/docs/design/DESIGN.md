@@ -4,7 +4,7 @@ The product's point of view and its visual direction. Work on the user interface
 
 ## Who it is for
 
-About 40 members of one shared pottery studio and the manager who loads its kiln. They read it standing two metres from a wall tablet, with clay on their hands, and sometimes from a phone at home.
+About 40 members of one shared pottery studio and the manager who loads its kiln. They read it standing two metres from a wall tablet, with clay on their hands, and sometimes from a phone at home (BRIEF-2, BRIEF-3 and BRIEF-5 in `docs/design/firing-board/1-frame.md`).
 
 ## Never looks like
 
@@ -31,4 +31,4 @@ Kiln section. Each firing is drawn as the kiln cut open: six shelves, two halves
 
 ## Set by
 
-- `docs/design/firing-board/6-surface.md`, DECISION-7, picked by the owner from three directions.
+- `docs/design/firing-board/6-surface.md`, DECISION-8, picked by the owner from three directions.

@@ -15,9 +15,9 @@ critiqued: 2026-12-05
 
 | Direction | Layout idea | Type | Colour | Bold element | Wrong for another product because | Shot |
 |---|---|---|---|---|---|---|
-| A, Kiln section | Each firing is the kiln cut open: six shelves stacked, each half a block to tap | Archivo Expanded Black for counts, Atkinson Hyperlegible for words | Grey slip ground, ink lines, cobalt only where a tap does something | The stack of shelves is the control | A booking product has nothing to stack; the layout is this kiln's load | `shots/dir-a.txt`, revised `shots/dir-a-r1.txt` |
-| B, Sign-up sheet | One ruled sheet per firing, a line per half, names written in | Courier Prime throughout | White paper, blue rules, a red margin | The ruled sheet | It copies this studio's own paper form line for line | `shots/dir-b.txt` |
-| C, Firing curve | One timeline; each firing is its temperature curve, with room as a band beneath | Barlow Condensed | Chalk ground, a curve running from grey to orange as it heats | The curve | Only a kiln has a firing curve | `shots/dir-c.txt` |
+| A, Kiln section | Each firing is the kiln cut open: six shelves stacked, each half a block to tap | Archivo Expanded Black for counts, Atkinson Hyperlegible for words; files from each maker's download, served by the product | Grey slip ground, ink lines, cobalt only where a tap does something | The stack of shelves is the control | A booking product has nothing to stack; the layout is this kiln's load | `shots/dir-a.txt` and `shots/dir-a-375.txt`, revised `shots/dir-a-r1.txt` and `shots/dir-a-375-r1.txt` |
+| B, Sign-up sheet | One ruled sheet per firing, a line per half, names written in | Courier Prime throughout; file from its maker's download, served by the product | White paper, blue rules, a red margin | The ruled sheet | It copies this studio's own paper form line for line | `shots/dir-b.txt` and `shots/dir-b-375.txt` |
+| C, Firing curve | One timeline; each firing is its temperature curve, with room as a band beneath | Barlow Condensed; file from its maker's download, served by the product | Chalk ground, a curve running from grey to orange as it heats | The curve | Only a kiln has a firing curve | `shots/dir-c.txt` and `shots/dir-c-375.txt` |
 
 ## Critique
 
@@ -32,7 +32,8 @@ critiqued: 2026-12-05
 
 | id | Decision | Type | By | Cites | Rejected |
 |---|---|---|---|---|---|
-| DECISION-7 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
+| DECISION-7 | A new look for the whole product. The pages that exist take it in work of their own. | direction | owner | FACT-10 | Keeping the look the pages have, which was recommended: the owner wants the wall tablet to look like the studio's own. |
+| DECISION-8 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
 
 ## Specification
 

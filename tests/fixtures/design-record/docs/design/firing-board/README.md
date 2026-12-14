@@ -7,11 +7,11 @@ Checked up to stage 7, size medium: no problems.
 | Stage | Page | Holds | Dated |
 |---|---|---|---|
 | 1 | [Frame](1-frame.md) | 6 BRIEF | confirmed 2026-11-30 |
-| 2 | [Evidence](2-evidence.md) | 8 FACT, 3 ASSUME | |
+| 2 | [Evidence](2-evidence.md) | 10 FACT, 3 ASSUME | |
 | 3 | [Define](3-define.md) | 7 REQ, 2 DECISION | confirmed 2026-12-01 |
 | 4 | [Structure](4-structure.md) | 8 STEP, 2 DECISION | |
 | 5 | [Skeleton](5-skeleton.md) | 10 STATE, 2 DECISION, 2 ISSUE | inspected 2026-12-03 |
-| 6 | [Surface](6-surface.md) | 8 SPEC, 1 DECISION, 4 ISSUE | critiqued 2026-12-05 |
+| 6 | [Surface](6-surface.md) | 8 SPEC, 2 DECISION, 4 ISSUE | critiqued 2026-12-05 |
 | 7 | [QA](7-qa.md) | 10 CHECK, 2 ISSUE | critiqued 2026-12-09 |
 
 ## From each requirement to what was built

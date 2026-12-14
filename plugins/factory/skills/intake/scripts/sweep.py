@@ -179,7 +179,6 @@ class Settings:
     writes: str = "none"
     max_items: int = 10
     stale_days: int = 14
-    trusted_logins: Tuple[str, ...] = ()
     notes: List[str] = field(default_factory=list)
 
 
@@ -314,10 +313,6 @@ def is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def is_strings(value: Any) -> bool:
-    return isinstance(value, list) and all(isinstance(entry, str) for entry in value)
-
-
 def dig(value: Any, *keys: str) -> Any:
     for key in keys:
         if not isinstance(value, dict):
@@ -416,8 +411,6 @@ def load_settings(read: Callable[[], Any]) -> Settings:
     settings.writes = chosen(sweep, "writes", "sweep.writes", lambda value: value in WRITE_STAGES, settings.writes, notes)
     settings.max_items = chosen(sweep, "max_items", "sweep.max_items", is_count, settings.max_items, notes)
     settings.stale_days = chosen(sweep, "stale_days", "sweep.stale_days", is_count, settings.stale_days, notes)
-    logins = chosen(sweep, "trusted_logins", "sweep.trusted_logins", is_strings, [], notes)
-    settings.trusted_logins = tuple(login.lower() for login in logins)
     return settings
 
 
@@ -511,11 +504,7 @@ class Tracker:
         login = account.login.lower()
         if account.bot:
             return "bot"
-        if not login:
-            return "untrusted"
-        if login in self.settings.trusted_logins:
-            return "trusted"
-        if not account.lookup:
+        if not login or not account.lookup:
             return "untrusted"
         if login not in self.access:
             try:

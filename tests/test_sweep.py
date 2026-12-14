@@ -941,12 +941,14 @@ class IssueRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.settings(writes="labels")
         world.permission("mallory", "read")
-        ready, question, triage = (labeled(name, "owner") for name in ("ready-for-agent", "needs-info", "needs-triage"))
+        ready, question, triage = (
+            labeled(name, "owner", age) for name, age in (("ready-for-agent", 5), ("needs-info", 6), ("needs-triage", 4))
+        )
         for number, events in enumerate((
-            [question, ready, triage, labeled("bug", "mallory")],
-            [ready, question],
-            [question, labeled("ready-for-agent", "mallory")],
-            [question, labeled("ready-for-agent", "github-actions[bot]")],
+            [question, ready, triage, labeled("bug", "mallory", 3)],
+            [ready, labeled("needs-info", "owner", 4)],
+            [question, labeled("ready-for-agent", "mallory", 5)],
+            [question, labeled("ready-for-agent", "github-actions[bot]", 5)],
             [labeled("bug", "owner")],
         ), start=1):
             world.issue(number, labels=["bug", "needs-info", "Ready-For-Agent"])
@@ -968,6 +970,25 @@ class IssueRowsTest(unittest.TestCase):
             (7, "report", "more than one state label: needs-triage, wontfix"),
         ])
         self.assertNotIn("QUERY 7", world.requested())
+
+    def test_neither_of_two_state_labels_stands_when_they_were_set_at_the_same_time(self) -> None:
+        minute = 60 / 86400
+        world = GitHubWorld(self)
+        for number, events in enumerate((
+            [labeled("needs-info", "owner", 3), labeled("ready-for-agent", "owner", 3)],
+            [labeled("ready-for-agent", "owner", 3), labeled("needs-info", "owner", 3 - minute)],
+            [labeled("needs-info", "owner", 3), labeled("ready-for-agent", "owner", 3 - minute * 61 / 60)],
+            [labeled("needs-info", "owner", 3), labeled("ready-for-agent", "owner", 3), labeled("needs-info", "owner", 1)],
+        ), start=1):
+            world.issue(number, labels=["needs-info", "ready-for-agent"])
+            world.events(number, *events)
+        both = "more than one state label: needs-info, ready-for-agent"
+        self.assertEqual(decided(world.plan()), [
+            (1, "report", both + "; they were set at the same time"),
+            (2, "report", both + "; they were set at the same time"),
+            (3, "set-label:ready-for-agent", both + "; the newest stands"),
+            (4, "set-label:needs-info", both + "; the newest stands"),
+        ])
 
     def test_ready_label_from_an_account_without_write_access_is_reported(self) -> None:
         world = GitHubWorld(self)
@@ -2421,7 +2442,7 @@ class LabelCommandTest(unittest.TestCase):
     def test_a_change_that_stopped_half_way_is_finished_by_the_next_run(self) -> None:
         world = self.world()
         world.issue(5, labels=["needs-info", "ready-for-human"])
-        world.events(5, labeled("needs-info", "owner"), labeled("ready-for-human", "owner"))
+        world.events(5, labeled("needs-info", "owner", 6), labeled("ready-for-human", "owner", 1))
         self.assertEqual(self.label_all(world), {"added": {"ready-for-human": 1}, "refused": [], "left": 0})
         self.assertEqual(world.written(), ["DELETE repos/octo/widgets/issues/5/labels/needs-info"])
 

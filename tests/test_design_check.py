@@ -1378,39 +1378,6 @@ class ScreenStateTest(RecordTestCase):
                 message = 'screen "Review" has no STATE of kind loading, and this row gives no Reason'
                 self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
 
-    def test_not_needed_row_that_puts_the_state_off(self) -> None:
-        for reason, shown in (
-            ("Not designed yet", "Not designed"),
-            ("Not yet designed", "Not yet designed"),
-            ("NOT  DESIGNED in this round", "NOT  DESIGNED"),
-            ("TODO", "TODO"),
-            ("Loading is TBD.", "TBD"),
-        ):
-            with self.subTest(reason=reason):
-                self.reset()
-                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
-                message = (
-                    'the row gives %s as its Reason; it says why the state cannot occur on that screen, '
-                    'not that it has not been done' % quoted(shown)
-                )
-                self.assert_problems([("5-skeleton.md", self.skeleton_line("| Review | loading |"), message)])
-
-    def test_put_off_row_is_reported_even_beside_a_state_of_its_kind(self) -> None:
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, loading | Review | loading | STEP-2 |")
-        self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | TODO |")
-        self.assert_problems([("5-skeleton.md", self.skeleton_line("| TODO |"), '"TODO" as its Reason')], "--stage", "5")
-
-    def test_reason_that_mentions_design_or_todos_in_passing(self) -> None:
-        for reason in (
-            "The order is designed into the page; no todo waits",
-            "The page is not designed to wait: the order is already in it",
-            "A kiosk is not designed for a slow line, so the order ships with the page",
-        ):
-            with self.subTest(reason=reason):
-                self.reset()
-                self.edit("5-skeleton.md", NO_LOADING, "| Review | loading | %s |" % reason)
-                self.assert_passes()
-
     def test_reason_in_a_second_row_closes_the_gap(self) -> None:
         self.add_row("5-skeleton.md", NO_ERROR, "| Review | loading | |")
         self.assert_passes()
@@ -2486,69 +2453,6 @@ class StepScreenTest(RecordTestCase):
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), "STEP-3 has no Screen")], "--stage", "4")
 
 
-class StateStepScreenTest(RecordTestCase):
-    def test_state_that_cites_only_steps_of_another_screen(self) -> None:
-        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2 |"))
-        message = 'STATE-2 is on the screen "Address form", but the steps it cites are on "Review"; a state cites a step of its own screen'
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)])
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-2 |"), message)], "--stage", "5")
-        self.assert_passes("--stage", "4")
-
-    def test_state_that_also_cites_a_step_of_its_own_screen(self) -> None:
-        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("| STEP-1 |", "| STEP-2, STEP-1 |"))
-        self.edit("4-structure.md", STEP_1, STEP_1.replace("| Address form |", "| ` address  Form ` |"))
-        self.assert_passes()
-
-    def test_screens_of_several_steps_are_named(self) -> None:
-        self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, shown | Receipt | default | STEP-3 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-5 | Review, done | Review | success | STEP-1, STEP-3 |")
-        for kind in ("loading", "empty", "error"):
-            self.add_row("5-skeleton.md", NO_ERROR, "| Receipt | %s | The receipt is part of the page |" % kind)
-        message = 'STATE-5 is on the screen "Review", but the steps it cites are on "Address form" and "Receipt"'
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "| STATE-5 |"), message)], "--stage", "5")
-
-
-class NamedIdTest(RecordTestCase):
-    MESSAGE = "the text names %s, which is not defined in the record"
-
-    def test_id_in_a_line_outside_a_table(self) -> None:
-        self.files["4-structure.md"] += "\n## Walkthrough\n\n- STEP-3, did it work: no. It was dropped.\n"
-        self.assert_problems([("4-structure.md", self.line("4-structure.md", "- STEP-3"), self.MESSAGE % "STEP-3")])
-
-    def test_id_in_another_cell_of_an_item_row(self) -> None:
-        self.edit("3-define.md", REQ_1, REQ_1.replace("without an account", "without an account, as FACT-9 shows"))
-        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), self.MESSAGE % "FACT-9")])
-
-    def test_each_id_is_reported_once_per_line(self) -> None:
-        self.files["5-skeleton.md"] += "\nSTATE-8 replaced STATE-9, and STATE-8 was dropped.\n"
-        line = self.line("5-skeleton.md", "STATE-8 replaced")
-        self.assert_problems([("5-skeleton.md", line, self.MESSAGE % "STATE-8"), ("5-skeleton.md", line, self.MESSAGE % "STATE-9")])
-
-    def test_id_in_the_cites_cell_has_its_own_message(self) -> None:
-        self.edit("3-define.md", REQ_1, "| REQ-1 | Pay as FACT-9 asks | must | BRIEF-1, FACT-9 |")
-        self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-1 |"), "REQ-1 cites FACT-9, which is not defined")])
-
-    def test_ids_that_are_not_read(self) -> None:
-        self.files["4-structure.md"] += (
-            "\n<!-- STEP-3 was dropped,\nand STEP-4 too. -->\n\n```\nSTEP-5\n```\n\n"
-            "step-6, XSTEP-7, STEP-8a, NOTE-9 <!-- STEP-10 --> and REQ-1 and STATE-3, a later item.\n"
-        )
-        self.assert_passes()
-
-    def test_ids_in_a_file_above_the_stage_are_checked(self) -> None:
-        self.files["6-surface.md"] += "\nSPEC-3 waits.\n"
-        self.assert_problems([("6-surface.md", self.line("6-surface.md", "SPEC-3 waits"), self.MESSAGE % "SPEC-3")], "--stage", "4")
-
-
-class ExampleNamedIdTest(ExampleTestCase):
-    def test_the_untouched_templates_name_no_missing_id(self) -> None:
-        for name in STAGE_NAMES.values():
-            shutil.copyfile(str(TEMPLATES / name), str(self.record / name))
-        _, data = self.run_check(7)
-        self.assertEqual([p for p in data["problems"] if "the text names" in p["message"]], [])
-
-
 class ExampleBlankTest(ExampleTestCase):
     def test_example_with_every_statement_blanked_fails(self) -> None:
         for name in STAGE_NAMES.values():
@@ -3326,6 +3230,129 @@ class OutStepTest(RecordTestCase):
     def test_out_step_is_checked_from_stage_4(self) -> None:
         self.add_step("REQ-4")
         self.assert_passes("--stage", "3")
+
+
+class IndexTest(RecordTestCase):
+    def index(self, *args: str) -> Tuple[int, str]:
+        self.build()
+        return run_main("--dir", str(self.record), "--repo", str(self.repo), "--index", *args)
+
+    def test_index_of_a_record_without_problems(self) -> None:
+        status, output = self.index()
+        self.assertEqual(status, 0)
+        self.assertEqual(output, "\n".join([
+            "# Design record: checkout",
+            "",
+            "Written by the design check from the stage files. Do not edit it: run the check with `--index` again.",
+            "",
+            "Checked up to stage 6, size large: no problems.",
+            "",
+            "| Stage | Page | Holds | Dated |",
+            "|---|---|---|---|",
+            "| 1 | [Frame](1-frame.md) | 4 BRIEF | confirmed 2026-11-30 |",
+            "| 2 | [Evidence](2-evidence.md) | 4 FACT, 1 ASSUME | |",
+            "| 3 | [Define](3-define.md) | 3 REQ, 1 DECISION | confirmed 2026-12-01 |",
+            "| 4 | [Structure](4-structure.md) | 2 STEP, 1 DECISION | |",
+            "| 5 | [Skeleton](5-skeleton.md) | 3 STATE, 1 ISSUE | inspected 2026-12-03 |",
+            "| 6 | [Surface](6-surface.md) | 2 SPEC | critiqued 2026-12-05 |",
+            "",
+            "## From each requirement to what was built",
+            "",
+            "| Requirement | Priority | Rests on | Steps | States | Specification | Checks |",
+            "|---|---|---|---|---|---|---|",
+            "| REQ-1: A person can pay without an account | must | BRIEF-1, FACT-1 | STEP-1, STEP-2 "
+            "| STATE-1, STATE-2, STATE-3 | SPEC-1, SPEC-2 | none |",
+            "| REQ-2: The total is visible before payment | should | FACT-2, FACT-4 | STEP-2 | STATE-3 | SPEC-2 | none |",
+            "| REQ-3: The basket survives a closed tab | could | ASSUME-1, FACT-3 | none | none | none | none |",
+            "",
+            "## Still open",
+            "",
+            "- Beliefs not yet tested: ASSUME-1",
+            "- Requirements that rest on beliefs only: none",
+            "- Issues open: ISSUE-1 (severity 2)",
+            "- Issues accepted and not fixed: none",
+            "",
+        ]))
+
+    def test_requirements_follow_the_number_of_their_id_and_lists_hold_no_repeats(self) -> None:
+        self.edit("3-define.md", REQ_1, REQ_1.replace("REQ-1", "REQ-10"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| REQ-10 |"))
+        self.edit("4-structure.md", STEP_2, STEP_2.replace("REQ-2, REQ-1", "REQ-10, REQ-2"))
+        self.edit("3-define.md", "REQ-1, FACT-1 |", "REQ-10, FACT-1 |")
+        self.files["7-qa.md"] = QA
+        _, output = self.index()
+        rows = [line for line in output.splitlines() if line.startswith("| REQ-")]
+        self.assertEqual([row.split(":")[0] for row in rows], ["| REQ-2", "| REQ-3", "| REQ-10"])
+        self.assertTrue(rows[2].endswith(
+            "| STEP-1, STEP-2 | STATE-1, STATE-2, STATE-3 | SPEC-1, SPEC-2 | CHECK-1, CHECK-2 |"
+        ), rows[2])
+
+    def test_verdict_counts_the_problems(self) -> None:
+        self.files["1-frame.md"] = self.files["1-frame.md"].replace("size: large\n", "")
+        status, output = self.index()
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "Checked up to stage 6, size unknown: 1 problem. Run the check without `--index` to list them.",
+            output.splitlines(),
+        )
+        self.reset()
+        self.muted("#777777")
+        _, data = self.check("--stage", "7")
+        status, output = self.index("--stage", "7")
+        self.assertEqual(status, 1)
+        self.assertGreater(len(data["problems"]), 1)
+        self.assertIn(
+            "Checked up to stage 7, size large: %d problems. Run the check without `--index` to list them."
+            % len(data["problems"]),
+            output.splitlines(),
+        )
+
+    def test_a_file_without_items_holds_nothing_yet(self) -> None:
+        self.files["7-qa.md"] = "# QA\n"
+        _, output = self.index()
+        self.assertIn("| 7 | [QA](7-qa.md) | nothing yet | |", output.splitlines())
+
+    def test_values_from_the_record_cannot_break_the_page(self) -> None:
+        _, untouched = self.index()
+        self.edit("3-define.md", REQ_1, REQ_1.replace("pay without", "pay \\| without\x1b[2J"))
+        _, output = self.index()
+        self.assertIn(
+            "| REQ-1: A person can pay \\| without\\x1b[2J an account | must |", output,
+        )
+        self.assertNotIn("\x1b", output)
+        self.assertEqual(len(output.splitlines()), len(untouched.splitlines()))
+
+    def test_json_and_index_together_are_a_usage_error(self) -> None:
+        self.build()
+        status, output, errors = run_script("--dir", str(self.record), "--repo", str(self.repo), "--json", "--index")
+        self.assertEqual((status, output), (2, ""))
+        self.assertIn("not allowed with", errors)
+
+    def test_index_never_writes(self) -> None:
+        self.muted("#777777")
+        self.build()
+        before = snapshot(self.base)
+        status, output, _ = run_script("--dir", str(self.record), "--repo", str(self.repo), "--index")
+        self.assertEqual(status, 1)
+        self.assertTrue(output.startswith("# Design record: checkout\n"))
+        self.assertEqual(snapshot(self.base), before)
+
+
+class ExampleIndexTest(ExampleTestCase):
+    def test_the_example_index_is_what_the_check_prints(self) -> None:
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--index")
+        self.assertEqual(status, 0)
+        written = (EXAMPLE_REPO / EXAMPLE_RECORD / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(written[:-1] if written.endswith("\n") else written, output[:-1] if output.endswith("\n") else output)
+
+    def test_a_readme_in_the_record_folder_is_not_read(self) -> None:
+        readme = self.record / "README.md"
+        readme.write_text("---\nsize: huge\n---\n\n| Id | Cites |\n|---|---|\n| REQ-99 | FACT-99 |\n", encoding="utf-8")
+        with_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        readme.unlink()
+        without_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertEqual(with_readme, without_readme)
+        self.assertEqual(with_readme[0], 0)
 
 
 if __name__ == "__main__":

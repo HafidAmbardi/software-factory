@@ -41,7 +41,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. If you have only the desktop app, your terminal has no `claude` command, so [install the command line tool](https://code.claude.com/docs/en/setup#install-claude-code) first. The app's local sessions use the plugins you install with it. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
 
 1. **Install.** In a terminal:
 

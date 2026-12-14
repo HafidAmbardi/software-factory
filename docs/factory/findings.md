@@ -23,6 +23,7 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-14 | readme | the quick start starts with a `claude` command, and the desktop app brings none to the terminal, so the first step failed for someone who has only the app | README.md -> pull request #10
 - 2026-12-14 | verify | the quick check had grown to about 120 seconds, the time limit of the stop hook, so the hook, run by hand, reported a failure where nothing was broken | scripts/verify -> pull request #9
 - 2026-12-14 | metrics | the first-pass CI rate read the first commit of a pull request, and a lane commits several times before it pushes, so six of the seven open pull requests would have dropped out of the number behind the drift alarm and trust level 1; a reviewer of the merged result found it | plugins/factory/skills/improve/scripts/collect_metrics.py -> pull request #8
 - 2026-12-14 | risk paths | the playbooks put security rules in `pyproject.toml`, `eslint.config.*` and `tsconfig.json`, and none of them was a risk path, so a change that switched a rule off took no full lane; two reviewers of pull request #8 found it | plugins/factory/skills/setup/playbooks -> pull request #8

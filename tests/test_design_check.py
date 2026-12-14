@@ -2836,6 +2836,15 @@ class RepoLineTest(RecordTestCase):
                 self.source(value)
                 self.assert_passes()
 
+    def test_line_number_longer_than_any_file(self) -> None:
+        self.source("src/checkout/form.py:" + "9" * 5000)
+        data = self.assert_problems([("2-evidence.md", self.fact_line(), "has 12 lines")])
+        self.assertLess(len(data["problems"][0]["message"]), 300)
+
+    def test_line_number_with_leading_zeros(self) -> None:
+        self.source("src/checkout/form.py:" + "0" * 5000 + "7")
+        self.assert_passes()
+
     def test_last_line_without_a_line_break(self) -> None:
         write(self.repo / "src" / "short.py", "a\nb")
         self.source("src/short.py:2")

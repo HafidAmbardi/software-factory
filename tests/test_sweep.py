@@ -196,6 +196,10 @@ def item_of(plan: Dict[str, Any], number: int) -> Dict[str, Any]:
     return next(item for item in plan["items"] if item["number"] == number)
 
 
+def texts_of(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: item[key] for key in ("body", "brief", "question", "replies") if key in item}
+
+
 def report_sections(text: str) -> Dict[str, List[str]]:
     sections: Dict[str, List[str]] = {}
     current: Optional[str] = None
@@ -306,6 +310,9 @@ class World:
 
     def item(self, number: int) -> Dict[str, Any]:
         return item_of(self.plan(), number)
+
+    def detail(self, number: int) -> Dict[str, Any]:
+        return item_of(self.plan("--item", str(number)), number)
 
     def report(self) -> str:
         status, out, err = self.run("plan", "--format", "report")
@@ -1006,7 +1013,7 @@ class IssueRowsTest(unittest.TestCase):
         world = GitHubWorld(self)
         world.issue(2, labels=["ready-for-agent"])
         world.events(2, labeled("ready-for-agent", "owner"))
-        item = world.item(2)
+        item = world.detail(2)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-ready", "queue", True))
         self.assertEqual((item["build_from"], item["body"]), ("the issue body", "A body"))
 
@@ -1022,7 +1029,7 @@ class IssueRowsTest(unittest.TestCase):
             world.issue(number, labels=["ready-for-agent"])
             world.events(number, labeled("ready-for-agent", "owner", age=0.5))
             world.comments(number, *thread)
-        items = world.plan()["items"]
+        items = [world.detail(number) for number in range(1, 7)]
         self.assertEqual([item["action"] for item in items], ["queue"] * 6)
         self.assertEqual([item["build_from"] for item in items], [
             "the issue body", "the issue body", "the issue body and comment 30", "the issue body and comments 30, 31",
@@ -1048,7 +1055,7 @@ class IssueRowsTest(unittest.TestCase):
             comment(14, "owner", "Thanks, looks fine.", "OWNER", age=2),
             comment(15, "owner", "## Agent Brief\nA stale copy.\n\n" + marker(1), "OWNER", age=1),
         )
-        item = world.item(2)
+        item = world.detail(2)
         self.assertEqual((item["row"], item["action"], item["allowed"]), ("issue-ready", "queue", True))
         self.assertEqual(item["build_from"], "the agent brief in comment 12")
         self.assertEqual(item["brief"], "Some context.\r\n## Agent Brief: second plan\r\nDo this.")
@@ -1070,7 +1077,7 @@ class IssueRowsTest(unittest.TestCase):
         for number, body in enumerate(forms, start=1):
             world.ready_issue(number, author="carol", association="NONE")
             world.comments(number, comment(number * 10, "owner", body, "OWNER"))
-        self.assertEqual([item.get("brief") for item in world.plan()["items"]], [
+        self.assertEqual([world.detail(number).get("brief") for number in range(1, len(forms) + 1)], [
             body.replace("> *Written by an agent.*", "[quoted text left out]") if counts else None
             for body, counts in forms.items()
         ])
@@ -1795,7 +1802,7 @@ class SecurityTest(unittest.TestCase):
             comment(12, "owner", "And which browser?\n\n" + marker(1), "OWNER", age=2),
             comment(13, "carol", "zq-reply", "NONE", age=1),
         )
-        status, out, _ = world.run("plan", "--action", "queue")
+        status, out, _ = world.run("plan", "--item", "2")
         self.assertEqual(status, 0)
         self.assertNotIn(self.token, out)
         item = item_of(json.loads(out), 2)
@@ -1832,7 +1839,10 @@ class EditedTextTest(unittest.TestCase):
         return world
 
     def outputs(self, world: GitHubWorld) -> str:
-        return "".join(world.run("plan", "--format", form)[1] for form in ("json", "report"))
+        forms = [("--format", "report"), (), *(("--item", str(entry["number"])) for entry in world.entries)]
+        results = [world.run("plan", *form) for form in forms]
+        self.assertEqual({status for status, _, _ in results}, {0})
+        return "".join(out for _, out, _ in results)
 
     def test_new_issue(self) -> None:
         for name, facts, trusted in self.histories:
@@ -1852,7 +1862,7 @@ class EditedTextTest(unittest.TestCase):
         for name, facts, trusted in self.histories:
             with self.subTest(edited_by=name):
                 world = self.world("ready-for-agent", **facts)
-                item = world.item(2)
+                item = world.detail(2)
                 if trusted:
                     self.assertEqual((item["action"], item["title"], item["body"]), ("queue", "zq-title", "zq-body"))
                 else:
@@ -1961,10 +1971,10 @@ class EditedTextTest(unittest.TestCase):
         world.comments(
             4, comment(40, "owner", "%s\n\n%s" % (text, marker(1)), "OWNER", age=4), comment(41, "owner", text, "OWNER")
         )
-        self.assertEqual(
-            [{key: item[key] for key in ("body", "brief", "question", "replies") if key in item} for item in world.plan()["items"]],
-            [{"body": own}, {"body": own}, {"brief": "## Agent Brief\n" + own}, {"body": own, "question": own, "replies": [own]}],
-        )
+        answered = {"body": own, "question": own, "replies": [own]}
+        self.assertEqual([texts_of(item) for item in world.plan()["items"]], [{"body": own}, {}, {}, answered])
+        self.assertEqual([texts_of(world.detail(number)) for number in range(1, 5)],
+                         [{"body": own}, {"body": own}, {"brief": "## Agent Brief\n" + own}, answered])
 
     def test_title_that_repeats_another_one_is_not_shown(self) -> None:
         world = GitHubWorld(self)
@@ -2189,11 +2199,76 @@ class ActionFilterTest(unittest.TestCase):
 
     def test_an_unknown_action_is_a_usage_error(self) -> None:
         world = self.world("judged")
-        for arguments in (("--action", "judge"), ("--action", "set-label:wontfix"), ("--action", "queue", "--format", "report")):
+        for arguments in (("--action", "judge"), ("--action", "set-label:wontfix"), ("--action", "queue", "--format", "report"),
+                          ("--item", "0"), ("--item", "2", "--format", "report")):
             with self.subTest(arguments=arguments):
                 status, out, _ = world.run("plan", *arguments)
                 self.assertEqual((status, out), (2, ""))
         self.assertEqual(world.calls(), [])
+
+
+class OneItemTest(unittest.TestCase):
+    stranger = {"author": "carol", "association": "NONE", "title": "zq-title", "body": "zq-body"}
+    brief = comment(60, "owner", "## Agent Brief\nDo this.", "OWNER")
+
+    def test_whole_plan_holds_the_texts_to_judge_and_not_those_to_build_from(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(1)
+        world.ready_issue(2)
+        self.assertEqual([texts_of(item) for item in world.plan()["items"]], [{"body": "A body"}, {}])
+        self.assertEqual(world.item(2)["build_from"], "the issue body")
+
+    def test_any_issue_gives_the_texts_that_a_builder_may_read(self) -> None:
+        world = GitHubWorld(self)
+        world.settings(max_items=0)
+        world.issue(1)
+        world.issue(2, labels=["ready-for-human"])
+        world.ready_issue(3)["issue_dependencies_summary"].update(blocked_by=1)
+        world.issue(4)["sub_issues_summary"].update(total=2)
+        world.issue(5, labels=["needs-info"])
+        world.comments(5, comment(50, "owner", "Which version?\n\n" + marker(1), "OWNER", age=5),
+                       comment(51, "owner", "It is version 2.", "OWNER", age=4))
+        world.issue(6, **self.stranger)
+        world.comments(6, self.brief)
+        world.issue(7, **self.stranger)
+        world.ready_issue(8, **self.stranger)
+        body = {"build_from": "the issue body", "title": "A title", "body": "A body"}
+        answered = {"build_from": "the issue body and comment 51", "question": "Which version?", "replies": ["It is version 2."]}
+        brief = {"build_from": "the agent brief in comment 60", "brief": "## Agent Brief\nDo this."}
+        for number, action, expected in (
+            (1, "judge-readiness", body), (2, "report", body), (3, "none", body), (4, "report", body),
+            (5, "none", {**body, **answered}), (6, "set-label:needs-triage", brief), (7, "set-label:needs-triage", {}), (8, "report", {}),
+        ):
+            with self.subTest(number=number):
+                plan = world.plan("--item", str(number))
+                self.assertEqual(([item["number"] for item in plan["items"]], plan["counts"]["issues"]), ([number], 1))
+                item = plan["items"][0]
+                self.assertEqual((item["action"], {key: item[key] for key in ("build_from", "title") if key in item}, texts_of(item)),
+                                 (action, {key: expected[key] for key in ("build_from", "title") if key in expected}, texts_of(expected)))
+
+    def test_only_that_item_is_read_and_it_may_lie_beyond_the_scan_limit(self) -> None:
+        world = GitHubWorld(self)
+        for number in (1, 2):
+            world.ready_issue(number, body="Blocked by #3")
+        world.green_pull(3)
+        with mock.patch.object(sweep, "SCAN_LIMIT", 1):
+            plan = world.plan("--item", "2")
+        self.assertEqual((decided(plan), plan["notes"]), ([(2, "none", "blocked by 1 open issue")], []))
+        self.assertEqual([call for call in world.requested() if call.startswith(("QUERY", "CHECKS"))], ["QUERY 2"])
+        self.assertEqual(texts_of(world.detail(3)), {})
+
+    def test_number_of_no_open_item_is_an_error(self) -> None:
+        world = GitHubWorld(self)
+        world.issue(1, state="closed")
+        self.assertEqual(world.run("plan", "--item", "1"), (2, "", "sweep: no open item has the number 1\n"))
+
+    def test_gitlab_gives_no_text(self) -> None:
+        world = GitLabWorld(self)
+        world.issue(3, title="zq-title", description="zq-body")
+        world.merge_request(3, title="zq-title", description="zq-body")
+        status, out, _ = world.run("plan", "--item", "3")
+        self.assertEqual((status, [item["kind"] for item in json.loads(out)["items"]]), (0, ["issue", "pull_request"]))
+        self.assertNotIn("zq-", out)
 
 
 class PlanOutputTest(unittest.TestCase):

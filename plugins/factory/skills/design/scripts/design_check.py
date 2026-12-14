@@ -27,10 +27,10 @@ so it cannot add lines to the text output.
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
 medium, large or xlarge, and confirmed: the date of the owner's yes to the
 frame, as YYYY-MM-DD. 3-define.md starts with one that holds confirmed, the
-date of the owner's yes to the requirements. 6-surface.md starts with one that holds direction:
-new or inherited. It may name its token file there with tokens: a path
-relative to the repository root. The default is design.tokens.json in the
-record folder.
+date of the owner's yes to the requirements. 6-surface.md starts with one
+that holds direction: new or inherited. It may name its token file there
+with tokens: a path relative to the repository root. The default is
+design.tokens.json in the record folder.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,

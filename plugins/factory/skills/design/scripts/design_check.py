@@ -25,10 +25,12 @@ file is printed with its control and other non-printable characters escaped,
 so it cannot add lines to the text output.
 
 1-frame.md starts with a `---` block of `key: value` lines that holds size:
-medium, large or xlarge. 6-surface.md starts with one that holds direction:
-new or inherited. It may name its token file there with tokens: a path
-relative to the repository root. The default is design.tokens.json in the
-record folder.
+medium, large or xlarge, and confirmed: the date of the owner's yes to the
+frame, as YYYY-MM-DD. 3-define.md starts with one that holds confirmed, the
+date of the owner's yes to the requirements. 6-surface.md starts with one
+that holds direction: new or inherited. It may name its token file there
+with tokens: a path relative to the repository root. The default is
+design.tokens.json in the record folder.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
 ignore case; Cites, Class, Source, Priority, Test, Severity, Status, Screen,
@@ -75,6 +77,8 @@ A row with nothing under Not needed and Reason is skipped.
 
 Problems reported:
 - a missing stage file, and a missing or invalid size;
+- a confirmed in 1-frame.md, and from stage 3 one in 3-define.md, that is
+  missing, empty or not a real calendar date written YYYY-MM-DD;
 - a 1-frame.md without a BRIEF of each of the kinds problem, people and
   outcome;
 - a file at or below the stage without an item of the kind its stage
@@ -95,6 +99,13 @@ Problems reported:
   root (backticks and a trailing :line are dropped). Once 7-qa.md exists, the
   path only has to stay under the repository root, since the build may move
   files after the facts were written;
+- while 7-qa.md does not exist, a repo FACT whose path ends in :N or :N-M and
+  names a file, where a line named is below 1 or beyond the file's last line.
+  The file is opened only once it is known to be inside the repository root,
+  and a file larger than 5 MB is not read, so its line is not checked;
+- a users or data FACT whose Source holds the word model in any case, a
+  synthetic FACT whose Source is not model in any case, and the fourth and
+  each later synthetic FACT of the record;
 - a CHECK whose Evidence does not start with a file relative to the record
   folder or the repository root, or with an https:// URL, and a CHECK whose
   Evidence names a further path, a word that holds a / and no ://, that is not
@@ -102,12 +113,17 @@ Problems reported:
   :line and surrounding brackets, quotes and punctuation are dropped. A folder
   is not evidence, and a path may not be absolute or leave both folders;
 - a REQ whose citations are all synthetic FACT items;
+- from stage 3 a must REQ that cites an ASSUME but no BRIEF and no FACT that
+  is not synthetic, unless a DECISION of type assumption whose By is owner
+  cites it;
+- from stage 4 a STEP whose cited REQ items are all of priority out;
 - a SPEC row that holds a literal colour: # and 3, 4, 6 or 8 hex digits as a
   word, or rgb(, rgba(, hsl(, hsla(, oklch( or oklab( in any case;
 - a STATE whose Shows holds lorem in any case, or the word TODO or TBD;
 - an evidence DECISION that cites no FACT or ISSUE, or none but synthetic FACT
-  items; an assumption DECISION that cites no ASSUME; a direction DECISION
-  whose By is agent;
+  items; an assumption DECISION that cites no ASSUME; a constraint DECISION
+  that cites no BRIEF of kind limit and no FACT that is not synthetic; a
+  direction DECISION whose By is agent;
 - from stage 3 an outcome BRIEF that no REQ cites, from stage 4 a must or
   should REQ that no STEP cites, from stage 5 a STEP that no STATE cites, from
   stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
@@ -157,6 +173,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import colorsys
+import datetime
 import itertools
 import json
 import math
@@ -183,6 +200,9 @@ SCREEN_STAGE = 5
 DIRECTION_STAGE = 6
 CONTRAST_STAGE = 6
 RESULT_STAGE = 7
+ASSUMED_MUST_STAGE = 3
+OUT_STEP_STAGE = 4
+CONFIRMATIONS = ((1, "confirmed the frame"), (3, "agreed to the requirements"))
 DEFAULT_TOKEN_FILE = "design.tokens.json"
 PRODUCT_DESIGN_FILE = "docs/design/DESIGN.md"
 
@@ -224,6 +244,11 @@ ITEM_COLUMNS = (
 BRIEF_KINDS = ("problem", "people", "outcome", "limit", "out-of-scope")
 FRAME_KINDS = ("problem", "people", "outcome")
 FACT_CLASSES = ("users", "data", "owner", "desk", "repo", "synthetic")
+OBSERVED_CLASSES = ("users", "data")
+SYNTHETIC_SOURCE = "model"
+MOST_SYNTHETIC_FACTS = 3
+LARGEST_LINE_CHECKED_FILE = 5 * 1024 * 1024
+MOST_LINE_DIGITS = 9
 PRIORITIES = ("must", "should", "could", "out")
 PRIORITIES_THAT_NEED_A_STEP = ("must", "should")
 ASSUME_STATUSES = ("open", "confirmed", "refuted")
@@ -282,6 +307,9 @@ LITERAL_COLOUR = re.compile(
 )
 PLACEHOLDER = re.compile(r"(?i:lorem)|\b(?:TODO|TBD)\b")
 LINE_NUMBERS = re.compile(r"\d+(?:-\d+)?")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+MODEL_WORD = re.compile(r"\bmodel\b", re.IGNORECASE)
+ORDINALS = ("fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 ALIAS = re.compile(r"\{([^{}]+)\}")
 HEX = re.compile(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})")
 CSS_FUNCTION = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\((.*)\)", re.DOTALL)
@@ -764,19 +792,90 @@ def file_problems(text: str, roots: Sequence[str], first_may_be_url: bool) -> Tu
     return first, [problem for problem in later if problem]
 
 
+def line_count(path: str) -> Optional[int]:
+    try:
+        if os.path.getsize(path) > LARGEST_LINE_CHECKED_FILE:
+            return None
+    except OSError:
+        return None
+    lines = read_lines(Path(path))
+    if lines is None:
+        return None
+    return len(lines) - (1 if lines[-1] == "" else 0)
+
+
+def is_line_of(number: str, count: int) -> bool:
+    digits = number.lstrip("0")
+    return 0 < len(digits) <= MOST_LINE_DIGITS and int(digits) <= count
+
+
+def line_problem(word: str, repo: Path) -> Optional[str]:
+    path = without_line_suffix(word)
+    suffix = word[len(path):]
+    if not suffix:
+        return None
+    target = os.path.normpath(os.path.join(str(repo), path.rstrip("/")))
+    if not is_inside(target, str(repo)) or not os.path.isfile(target):
+        return None
+    count = line_count(target)
+    named = suffix[1:].split(":")[0]
+    if count is None or all(is_line_of(number, count) for number in named.split("-")):
+        return None
+    shown = named if len(named) <= 2 * MOST_LINE_DIGITS + 1 else named[:MOST_LINE_DIGITS] + "..."
+    return "%s has %d line%s, and the Source names %s %s" % (
+        quoted(path), count, "" if count == 1 else "s", "lines" if "-" in named else "line", shown,
+    )
+
+
+def ordinal(number: int) -> str:
+    if 4 <= number < 4 + len(ORDINALS):
+        return ORDINALS[number - 4]
+    suffix = "th" if 10 <= number % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return "%d%s" % (number, suffix)
+
+
+def check_synthetic_count(items: List[Item], problems: List[Problem]) -> None:
+    synthetic = [item for item in items if is_synthetic_fact(item)]
+    for number, item in enumerate(synthetic[MOST_SYNTHETIC_FACTS:], start=MOST_SYNTHETIC_FACTS + 1):
+        problems.append(Problem(
+            file_of(item), item.line,
+            "%s is the %s synthetic FACT; a record holds at most three, as they only raise questions"
+            % (item.id, ordinal(number)),
+        ))
+
+
 def check_fact_sources(items: List[Item], repo: Path, built: bool, problems: List[Problem]) -> None:
     for item in items:
         source = item.cells.get("source", "")
         if item.prefix != "FACT" or is_blank(source):
             continue
         fact_class = choice(item, "class", FACT_CLASSES)
-        if fact_class == "desk" and not URL.search(source):
+        if fact_class in OBSERVED_CLASSES and MODEL_WORD.search(source):
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has class %s, but a model is not a source for class users or data; text a model wrote is "
+                "a FACT of class synthetic" % (item.id, fact_class),
+            ))
+        elif fact_class == "synthetic" and plain(source).lower() != SYNTHETIC_SOURCE:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has class synthetic, so its Source must be model" % item.id,
+            ))
+        elif fact_class == "desk" and not URL.search(source):
             problems.append(Problem(
                 file_of(item), item.line,
                 "%s has class desk, so its Source must hold an http:// or https:// URL" % item.id,
             ))
         elif fact_class == "repo":
-            problem = path_problem(first_word(source), (str(repo),), None if built else "exists")
+            word = first_word(source)
+            problem = path_problem(word, (str(repo),), None if built else "exists")
+            if problem is None and not built:
+                line = line_problem(word, repo)
+                if line:
+                    problems.append(Problem(
+                        file_of(item), item.line,
+                        "%s has class repo, so the line its Source names must be in its file; %s" % (item.id, line),
+                    ))
             if problem:
                 problems.append(Problem(
                     file_of(item), item.line,
@@ -830,6 +929,14 @@ def check_synthetic_evidence(items: List[Item], by_id: Dict[str, Item], problems
             ))
 
 
+def is_limit_or_fact(item: Optional[Item]) -> bool:
+    if item is None:
+        return True
+    if item.prefix == "BRIEF":
+        return choice(item, "kind", BRIEF_KINDS) == "limit"
+    return item.prefix == "FACT" and not is_synthetic_fact(item)
+
+
 def check_decision_types(items: List[Item], by_id: Dict[str, Item], problems: List[Problem]) -> None:
     for item in items:
         basis = decision_type(item)
@@ -837,6 +944,14 @@ def check_decision_types(items: List[Item], by_id: Dict[str, Item], problems: Li
             problems.append(Problem(
                 file_of(item), item.line,
                 "%s is of type direction, which is a choice of taste, so its By must be owner" % item.id,
+            ))
+        if basis == "constraint" and cited_ids(item, PREFIXES) and not any(
+            is_limit_or_fact(by_id.get(cited_id)) for cited_id in cited_ids(item, ("BRIEF", "FACT"))
+        ):
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s cites %s, but a DECISION of type constraint must cite at least one BRIEF of kind limit or one "
+                "FACT that is not synthetic: the limit that forces it" % (item.id, ", ".join(item.cites)),
             ))
         accepted = GROUNDS.get(basis or "", ())
         if not accepted or not cited_ids(item, PREFIXES):
@@ -853,6 +968,46 @@ def check_decision_types(items: List[Item], by_id: Dict[str, Item], problems: Li
                 file_of(item), item.line,
                 "%s has only synthetic facts as evidence (%s); %s ISSUE or FACT of another class"
                 % (item.id, ", ".join(grounds), needs),
+            ))
+
+
+def check_assumed_musts(items: List[Item], by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+    if stage < ASSUMED_MUST_STAGE:
+        return
+    accepted = {
+        cited_id
+        for item in items
+        if decision_type(item) == "assumption" and choice(item, "by", DECIDERS) == "owner"
+        for cited_id in item.cites
+    }
+    for item in items:
+        if item.prefix != "REQ" or choice(item, "priority", PRIORITIES) != "must" or item.id in accepted:
+            continue
+        cited = [by_id[cited_id] for cited_id in item.cites if cited_id in by_id]
+        if not any(is_assumption(other) for other in cited) or any(
+            other.prefix == "BRIEF" or (other.prefix == "FACT" and not is_synthetic_fact(other)) for other in cited
+        ):
+            continue
+        problems.append(Problem(
+            file_of(item), item.line,
+            "%s is a must that rests on no BRIEF and no FACT that is not synthetic, only on %s; cite a fact or a "
+            "frame row it rests on, or have the owner accept the belief in a DECISION of type assumption that "
+            "cites %s" % (item.id, ", ".join(other.id for other in cited), item.id),
+        ))
+
+
+def check_out_steps(items: List[Item], by_id: Dict[str, Item], stage: int, problems: List[Problem]) -> None:
+    if stage < OUT_STEP_STAGE:
+        return
+    for item in items:
+        if item.prefix != "STEP":
+            continue
+        cited = [by_id[cited_id] for cited_id in cited_ids(item, ("REQ",)) if cited_id in by_id]
+        if cited and all(choice(other, "priority", PRIORITIES) == "out" for other in cited):
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s cites only requirements of priority out (%s); a step may not exist only for something the "
+                "owner was told is not built" % (item.id, ", ".join(other.id for other in cited)),
             ))
 
 
@@ -1379,6 +1534,38 @@ def read_choice(
     return value.lower()
 
 
+def is_date(value: str) -> bool:
+    if not DATE.fullmatch(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def check_confirmed(
+    fields: Dict[int, Dict[str, Tuple[str, int]]], stage: int, present: Sequence[int], problems: List[Problem]
+) -> None:
+    for number, deed in CONFIRMATIONS:
+        if number > stage or number not in present:
+            continue
+        name = STAGE_FILES[number]
+        value, line = fields[number].get("confirmed", ("", 0))
+        if not value:
+            problems.append(Problem(
+                name, line,
+                "the owner has not %s: after their yes, write its date as `confirmed: YYYY-MM-DD` in the front "
+                "matter" % deed,
+            ))
+        elif not is_date(value):
+            problems.append(Problem(
+                name, line,
+                "confirmed is %s, which is not a date; write the day of the owner's yes as "
+                "`confirmed: YYYY-MM-DD`" % quoted(value),
+            ))
+
+
 def direction_rows(tables: List[Table]) -> Tuple[Optional[Table], List[Tuple[int, Dict[str, str]]]]:
     keys = [column.lower() for column in DIRECTION_COLUMNS]
     found = [table for table in tables if all(key in table.positions for key in keys)]
@@ -1538,6 +1725,7 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
         check_loose_rows(number, visible, tables[number], problems)
         items.extend(read_items(number, tables[number], problems))
     size = read_choice(1, fields[1], "size", SIZES, problems) if 1 in sources else None
+    check_confirmed(fields, stage, list(sources), problems)
     by_id = check_placement(items, problems)
     check_stage_items(items, stage, sorted(sources), problems)
     check_cells(items, problems)
@@ -1547,7 +1735,10 @@ def check_record(directory: Path, repo: Path, requested_stage: Optional[int] = N
     check_citations(items, by_id, problems)
     check_fact_sources(items, repo, RESULT_STAGE in sources, problems)
     check_evidence(items, directory, repo, problems)
+    check_synthetic_count(items, problems)
     check_synthetic_evidence(items, by_id, problems)
+    check_assumed_musts(items, by_id, stage, problems)
+    check_out_steps(items, by_id, stage, problems)
     check_decision_types(items, by_id, problems)
     check_coverage(items, by_id, stage, list(sources), problems)
     check_decisions(items, stage, size, problems)

@@ -50,6 +50,7 @@ ALLOWED_STAGES: Dict[str, set] = {
 RECORD: Dict[str, str] = {
     "1-frame.md": """---
 size: large
+confirmed: 2026-11-30
 ---
 # Frame
 
@@ -67,13 +68,16 @@ size: large
 | FACT-1 | 38% of sessions end at the address form | data | analytics export, November 2026 |
 | FACT-2 | Long forms lose more people | desk | Form study, https://example.com/research/forms |
 | FACT-3 | The form posts every field in one request | repo | `src/checkout/form.py:1` posts the whole form |
-| FACT-4 | A generated persona asked for a guest path | synthetic | persona run 3 |
+| FACT-4 | A generated persona asked for a guest path | synthetic | model |
 
 | Id | Assumption | Test | Status |
 |---|---|---|---|
 | ASSUME-1 | Guests finish more often than members | compare completion in a two-week trial | open |
 """,
-    "3-define.md": """# Define
+    "3-define.md": """---
+confirmed: 2026-12-01
+---
+# Define
 
 | Id | Requirement | Priority | Cites |
 |---|---|---|---|
@@ -265,7 +269,7 @@ class RecordTestCase(unittest.TestCase):
         self.files: Dict[str, str] = dict(RECORD)
         self.tokens: Any = copy.deepcopy(TOKENS)
         self.token_text: Optional[str] = None
-        write(self.repo / "src" / "checkout" / "form.py", "pass\n")
+        write(self.repo / "src" / "checkout" / "form.py", "pass\n" * 12)
         self.product_design = self.repo / "docs" / "design" / "DESIGN.md"
         write(self.product_design, "# Design\n\n## Direction\n\nA calm ledger look.\n")
 
@@ -446,8 +450,8 @@ class StageFileTest(RecordTestCase):
         self.assertIsNone(data["size"])
 
     def test_missing_front_matter(self) -> None:
-        self.edit("1-frame.md", "---\nsize: large\n---\n", "")
-        self.assert_problems([("1-frame.md", 0, "size")])
+        self.edit("1-frame.md", "---\nsize: large\nconfirmed: 2026-11-30\n---\n", "")
+        self.assert_problems([("1-frame.md", 0, "size"), ("1-frame.md", 0, "the owner has not confirmed the frame")])
 
     def test_invalid_size(self) -> None:
         self.edit("1-frame.md", "size: large", "size: huge")
@@ -455,12 +459,14 @@ class StageFileTest(RecordTestCase):
         self.assertIsNone(data["size"])
 
     def test_front_matter_that_is_never_closed(self) -> None:
-        self.edit("1-frame.md", "size: large\n---\n", "size: large\n")
-        data = self.assert_problems([("1-frame.md", 0, "closed by a --- line")])
+        self.edit("1-frame.md", "confirmed: 2026-11-30\n---\n", "confirmed: 2026-11-30\n")
+        data = self.assert_problems(
+            [("1-frame.md", 0, "closed by a --- line"), ("1-frame.md", 0, "the owner has not confirmed the frame")]
+        )
         self.assertEqual(data["summary"]["items"]["BRIEF"], 4)
 
     def test_front_matter_never_hides_a_table(self) -> None:
-        self.edit("1-frame.md", "size: large\n---\n", "size: large\n")
+        self.edit("1-frame.md", "confirmed: 2026-11-30\n---\n", "confirmed: 2026-11-30\n")
         self.files["1-frame.md"] += "\n---\n\nNotes follow the rule above.\n"
         data = self.assert_passes()
         self.assertEqual((data["size"], data["summary"]["items"]["BRIEF"]), ("large", 4))
@@ -536,7 +542,7 @@ class ItemTableTest(RecordTestCase):
 
     def test_id_defined_twice_across_files(self) -> None:
         self.files["4-structure.md"] += table(
-            DECISION_HEADER, "| DECISION-1 | Steps in one page | constraint | agent | STEP-1 | Two pages |"
+            DECISION_HEADER, "| DECISION-1 | Steps in one page | constraint | agent | STEP-1, BRIEF-2 | Two pages |"
         )
         self.assert_problems(
             [(
@@ -667,6 +673,8 @@ class RequiredCellTest(RecordTestCase):
             with self.subTest(fact_class=fact_class):
                 self.reset()
                 self.edit("2-evidence.md", "| data |", "| %s |" % fact_class)
+                if fact_class == "synthetic":
+                    self.edit("2-evidence.md", "| analytics export, November 2026 |", "| model |")
                 self.edit("3-define.md", DECISION_1, DECISION_1.replace("FACT-1 |", "FACT-1, FACT-2 |"))
                 self.assert_passes()
 
@@ -801,7 +809,7 @@ class CitationTest(RecordTestCase):
     def test_decision_and_issue_may_cite_their_own_file(self) -> None:
         self.files["4-structure.md"] += table(
             DECISION_HEADER,
-            "| DECISION-2 | Steps on one page | constraint | agent | STEP-1, DECISION-1 | Two pages |",
+            "| DECISION-2 | Steps on one page | constraint | agent | STEP-1, DECISION-1, BRIEF-2 | Two pages |",
         )
         self.files["6-surface.md"] += table(
             "| Id | Issue | Severity | Status | Cites |", "| ISSUE-2 | Thin focus ring | 1 | open | SPEC-1 |"
@@ -934,7 +942,7 @@ class SyntheticEvidenceTest(RecordTestCase):
         self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 rests only on synthetic facts")])
 
     def test_two_synthetic_facts_are_still_only_synthetic(self) -> None:
-        self.edit("2-evidence.md", "| desk | Form study, https://example.com/research/forms |", "| synthetic | persona run 2 |")
+        self.edit("2-evidence.md", "| desk | Form study, https://example.com/research/forms |", "| synthetic | model |")
         self.assert_problems([("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 rests only on synthetic facts")])
 
     def test_synthetic_fact_beside_other_evidence_is_accepted(self) -> None:
@@ -1051,7 +1059,7 @@ class DecisionTypeTest(RecordTestCase):
             ("assumption", "owner", "REQ-1, ASSUME-1"),
             ("direction", "owner", "REQ-1"),
             ("constraint", "agent", "BRIEF-2"),
-            ("constraint", "owner", "REQ-1"),
+            ("constraint", "owner", "REQ-1, FACT-3"),
             ("`Evidence`", "**Agent**", "FACT-1"),
         ]
         for decision_type, by, cites in cases:
@@ -1087,7 +1095,7 @@ class DecisionTypeTest(RecordTestCase):
         for cites, named in (("FACT-4", "FACT-4"), ("FACT-4, FACT-5", "FACT-4, FACT-5"), ("REQ-1, FACT-4", "FACT-4")):
             with self.subTest(cites=cites):
                 self.reset()
-                self.add_row("2-evidence.md", FACT_1, "| FACT-5 | A second persona agreed | synthetic | persona run 4 |")
+                self.add_row("2-evidence.md", FACT_1, "| FACT-5 | A second persona agreed | synthetic | model |")
                 self.decide("evidence", "agent", cites)
                 message = "DECISION-1 has only synthetic facts as evidence (%s)" % named
                 self.assert_problems([("3-define.md", self.decision_line(), message)])
@@ -1100,7 +1108,7 @@ class DecisionTypeTest(RecordTestCase):
                 self.assert_passes()
 
     def test_synthetic_facts_are_enough_for_the_other_types(self) -> None:
-        for decision_type, cites in (("direction", "FACT-4"), ("constraint", "FACT-4"), ("assumption", "FACT-4, ASSUME-1")):
+        for decision_type, cites in (("direction", "FACT-4"), ("assumption", "FACT-4, ASSUME-1")):
             with self.subTest(type=decision_type):
                 self.reset()
                 self.decide(decision_type, "owner", cites)
@@ -2358,7 +2366,7 @@ class TemplateTest(ExampleTestCase):
         for later in range(2, 8):
             (self.record / STAGE_NAMES[later]).unlink()
         shutil.copyfile(str(TEMPLATES / "1-frame.md"), str(self.record / "1-frame.md"))
-        self.assert_problem(1, "1-frame.md", 11, "BRIEF-1 has nothing under")
+        self.assert_problem(1, "1-frame.md", 12, "BRIEF-1 has nothing under")
 
 
 class BuildMovesFilesTest(RecordTestCase):
@@ -2682,6 +2690,337 @@ class PlaceholderTest(RecordTestCase):
                 self.reset()
                 self.add_state(shows)
                 self.assert_passes("--stage", "5")
+
+
+class ConfirmedTest(RecordTestCase):
+    FRAME = "the owner has not confirmed the frame: after their yes, write its date as `confirmed: YYYY-MM-DD` in the front matter"
+    DEFINE = "the owner has not agreed to the requirements: after their yes, write its date as `confirmed: YYYY-MM-DD`"
+
+    def test_frame_without_confirmed(self) -> None:
+        for last in (1, 6):
+            with self.subTest(last=last):
+                self.reset()
+                self.keep_stages(last)
+                self.edit("1-frame.md", "confirmed: 2026-11-30\n", "")
+                self.assert_problems([("1-frame.md", 0, self.FRAME)])
+
+    def test_frame_with_an_empty_confirmed(self) -> None:
+        for value in ("confirmed:", "confirmed: ", "confirmed: ''"):
+            with self.subTest(value=value):
+                self.reset()
+                self.edit("1-frame.md", "confirmed: 2026-11-30", value)
+                self.assert_problems([("1-frame.md", 3, self.FRAME)], "--stage", "1")
+
+    def test_confirmed_that_is_not_a_date(self) -> None:
+        for value in ("2026-13-01", "2026-02-30", "2026-2-3", "30 November 2026", "yesterday", "2026-11-30T10:00"):
+            with self.subTest(value=value):
+                self.reset()
+                self.edit("1-frame.md", "confirmed: 2026-11-30", "confirmed: %s" % value)
+                self.edit("3-define.md", "confirmed: 2026-12-01", "confirmed: %s" % value)
+                data = self.assert_problems(
+                    [("1-frame.md", 3, quoted(value)), ("3-define.md", 2, quoted(value))], "--stage", "3"
+                )
+                for problem in data["problems"]:
+                    self.assertIn("`confirmed: YYYY-MM-DD`", problem["message"])
+
+    def test_quoted_date_is_accepted(self) -> None:
+        self.edit("1-frame.md", "confirmed: 2026-11-30", "confirmed: \"2026-11-30\"")
+        self.assert_passes()
+
+    def test_requirements_without_confirmed(self) -> None:
+        self.edit("3-define.md", "confirmed: 2026-12-01\n", "")
+        for stage in ("3", "6"):
+            with self.subTest(stage=stage):
+                self.assert_problems([("3-define.md", 0, self.DEFINE)], "--stage", stage)
+        self.assert_passes("--stage", "2")
+
+    def test_requirements_without_front_matter(self) -> None:
+        self.edit("3-define.md", "---\nconfirmed: 2026-12-01\n---\n", "")
+        self.assert_problems([("3-define.md", 0, self.DEFINE)])
+
+    def test_requirements_with_an_empty_confirmed(self) -> None:
+        self.edit("3-define.md", "confirmed: 2026-12-01", "confirmed:")
+        self.assert_problems([("3-define.md", 2, self.DEFINE)])
+
+
+class ExampleConfirmedTest(ExampleTestCase):
+    def test_the_example_holds_both_dates(self) -> None:
+        self.edit("1-frame.md", "confirmed: 2026-11-30", "confirmed:")
+        self.assert_problem(1, "1-frame.md", 3, "the owner has not confirmed the frame")
+        self.edit("3-define.md", "confirmed: 2026-12-01", "confirmed: soon")
+        self.assert_problem(3, "3-define.md", 2, '"soon"')
+
+    def test_the_untouched_templates_have_no_date(self) -> None:
+        for stage, name, fragment in ((1, "1-frame.md", "confirmed the frame"), (3, "3-define.md", "agreed to the requirements")):
+            with self.subTest(template=name):
+                shutil.copyfile(str(TEMPLATES / name), str(self.record / name))
+                self.assert_problem(stage, name, None, fragment)
+
+
+class ModelSourceTest(RecordTestCase):
+    def test_users_or_data_fact_from_a_model(self) -> None:
+        for fact_class, source in (("data", "model"), ("users", "Model run 2"), ("data", "`MODEL`"), ("users", "a model's summary")):
+            with self.subTest(fact_class=fact_class, source=source):
+                self.reset()
+                self.edit("2-evidence.md", FACT_1, "| FACT-1 | 38%% of sessions end at the address form | %s | %s |" % (fact_class, source))
+                data = self.assert_problems(
+                    [("2-evidence.md", self.line("2-evidence.md", "| FACT-1 |"), "FACT-1 has class %s" % fact_class)]
+                )
+                self.assertIn("a model is not a source", data["problems"][0]["message"])
+                self.assertIn("class synthetic", data["problems"][0]["message"])
+
+    def test_model_inside_another_word_or_another_class(self) -> None:
+        for fact_class, source in (("data", "modelling export"), ("users", "remodel interviews"), ("owner", "the model, said the owner")):
+            with self.subTest(fact_class=fact_class, source=source):
+                self.reset()
+                self.edit("2-evidence.md", FACT_1, "| FACT-1 | 38%% of sessions end at the address form | %s | %s |" % (fact_class, source))
+                self.assert_passes()
+
+
+class SyntheticSourceTest(RecordTestCase):
+    FACT_4 = "| FACT-4 | A generated persona asked for a guest path | synthetic | model |"
+
+    def synthetic(self, *numbers: int) -> None:
+        rows = "\n".join("| FACT-%d | Persona %d agreed | synthetic | model |" % (number, number) for number in numbers)
+        self.add_row("2-evidence.md", self.FACT_4, rows)
+
+    def test_synthetic_fact_whose_source_is_not_model(self) -> None:
+        for source in ("persona run 3", "a model", "ChatGPT", "models"):
+            with self.subTest(source=source):
+                self.reset()
+                self.edit("2-evidence.md", self.FACT_4, self.FACT_4.replace("| model |", "| %s |" % source))
+                self.assert_problems(
+                    [("2-evidence.md", self.line("2-evidence.md", "| FACT-4 |"), "FACT-4 has class synthetic, so its Source must be model")]
+                )
+
+    def test_model_in_any_case_and_marks(self) -> None:
+        for source in ("Model", "`model`", "**MODEL**"):
+            with self.subTest(source=source):
+                self.reset()
+                self.edit("2-evidence.md", self.FACT_4, self.FACT_4.replace("| model |", "| %s |" % source))
+                self.assert_passes()
+
+    def test_three_synthetic_facts_pass(self) -> None:
+        self.synthetic(5, 6)
+        self.assertEqual(self.assert_passes()["summary"]["items"]["FACT"], 6)
+
+    def test_fourth_and_later_synthetic_facts(self) -> None:
+        self.synthetic(5, 6, 7, 8)
+        self.assert_problems(
+            [
+                ("2-evidence.md", self.line("2-evidence.md", "| FACT-7 |"), "FACT-7 is the fourth synthetic FACT"),
+                ("2-evidence.md", self.line("2-evidence.md", "| FACT-8 |"), "at most three"),
+            ]
+        )
+
+
+class RepoLineTest(RecordTestCase):
+    def source(self, value: str) -> None:
+        self.edit("2-evidence.md", FACT_3, FACT_3.replace("`src/checkout/form.py:1`", value))
+
+    def fact_line(self) -> int:
+        return self.line("2-evidence.md", "| FACT-3 |")
+
+    def test_line_beyond_the_file(self) -> None:
+        for value in ("`src/checkout/form.py:13`", "src/checkout/form.py:0", "`src/checkout/form.py`:40", "src/checkout/form.py:3-13"):
+            with self.subTest(value=value):
+                self.reset()
+                self.source(value)
+                data = self.assert_problems([("2-evidence.md", self.fact_line(), "FACT-3 has class repo")])
+                self.assertIn("has 12 lines", data["problems"][0]["message"])
+
+    def test_line_within_the_file(self) -> None:
+        for value in ("src/checkout/form.py:1", "src/checkout/form.py:12", "src/checkout/form.py:3-9", "src/checkout:40"):
+            with self.subTest(value=value):
+                self.reset()
+                self.source(value)
+                self.assert_passes()
+
+    def test_line_number_longer_than_any_file(self) -> None:
+        self.source("src/checkout/form.py:" + "9" * 5000)
+        data = self.assert_problems([("2-evidence.md", self.fact_line(), "has 12 lines")])
+        self.assertLess(len(data["problems"][0]["message"]), 300)
+
+    def test_line_number_with_leading_zeros(self) -> None:
+        self.source("src/checkout/form.py:" + "0" * 5000 + "7")
+        self.assert_passes()
+
+    def test_last_line_without_a_line_break(self) -> None:
+        write(self.repo / "src" / "short.py", "a\nb")
+        self.source("src/short.py:2")
+        self.assert_passes()
+        self.reset()
+        self.source("src/short.py:3")
+        self.assert_problems([("2-evidence.md", self.fact_line(), "has 2 lines")])
+
+    def test_empty_file(self) -> None:
+        write(self.repo / "src" / "empty.py", "")
+        self.source("src/empty.py:1")
+        self.assert_problems([("2-evidence.md", self.fact_line(), "has 0 lines")])
+
+    def test_line_is_not_checked_once_the_qa_file_exists(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.source("src/checkout/form.py:99")
+        self.assert_passes()
+
+    def test_file_larger_than_5_mb_is_not_read(self) -> None:
+        write(self.repo / "src" / "big.txt", "x" * (5 * 1024 * 1024 + 1))
+        self.source("src/big.txt:99")
+        self.build()
+        opened: List[str] = []
+        real_open = io.open
+
+        def watched_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+            opened.append(str(file))
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch("io.open", watched_open), mock.patch("builtins.open", watched_open):
+            status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        self.assertEqual((status, json.loads(output)["problems"]), (0, []))
+        self.assertTrue(opened)
+        self.assertFalse([name for name in opened if name.endswith("big.txt")])
+
+    def test_link_out_is_refused_before_the_file_is_read(self) -> None:
+        write(self.base / "outside" / "form.py", "pass\n")
+        self.source("src/checkout/form.py:5")
+        self.build()
+        (self.repo / "src" / "checkout" / "form.py").unlink()
+        (self.repo / "src" / "checkout" / "form.py").symlink_to(self.base / "outside" / "form.py")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
+        messages = [problem["message"] for problem in json.loads(output)["problems"]]
+        self.assertEqual(status, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("through a link", messages[0])
+        self.assertNotIn("lines", messages[0])
+
+
+class AssumedMustTest(RecordTestCase):
+    REQ_4 = "| REQ-4 | A guest is remembered next time | must | %s |"
+    FRAGMENT = "REQ-4 is a must that rests on no BRIEF and no FACT that is not synthetic"
+
+    def add_must(self, cites: str) -> None:
+        self.add_row("3-define.md", REQ_3, self.REQ_4 % cites)
+
+    def add_decision(self, name: str, cells: str) -> None:
+        self.files[name] += table(DECISION_HEADER, "| DECISION-2 | Accept the belief | %s | Wait for the trial |" % cells)
+
+    def req_line(self) -> int:
+        return self.line("3-define.md", "| REQ-4 |")
+
+    def test_must_on_assumptions_only(self) -> None:
+        for cites in ("ASSUME-1", "ASSUME-1, FACT-4"):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.add_must(cites)
+                data = self.assert_problems([("3-define.md", self.req_line(), self.FRAGMENT)], "--stage", "3")
+                message = data["problems"][0]["message"]
+                self.assertIn("cite a fact or a frame row it rests on", message)
+                self.assertIn("a DECISION of type assumption that cites REQ-4", message)
+
+    def test_must_with_a_frame_row_or_a_fact(self) -> None:
+        for cites in ("ASSUME-1, BRIEF-2", "ASSUME-1, FACT-1", "ASSUME-1, FACT-3", "FACT-4, FACT-2"):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.add_must(cites)
+                self.assert_passes("--stage", "3")
+
+    def test_owner_accepts_the_belief(self) -> None:
+        for name in ("3-define.md", "4-structure.md"):
+            with self.subTest(file=name):
+                self.reset()
+                self.add_must("ASSUME-1")
+                self.add_decision(name, "assumption | owner | REQ-4, ASSUME-1")
+                self.assert_passes("--stage", "3")
+
+    def test_decision_that_does_not_accept_it(self) -> None:
+        cases = [
+            "assumption | agent | REQ-4, ASSUME-1",
+            "`Assumption` | agent | REQ-4, ASSUME-1",
+            "evidence | owner | REQ-4, FACT-1",
+            "assumption | owner | REQ-1, ASSUME-1",
+        ]
+        for cells in cases:
+            with self.subTest(cells=cells):
+                self.reset()
+                self.add_must("ASSUME-1")
+                self.add_decision("3-define.md", cells)
+                self.assert_problems([("3-define.md", self.req_line(), self.FRAGMENT)], "--stage", "3")
+
+    def test_other_priorities_and_earlier_stages(self) -> None:
+        for priority in ("should", "could", "out"):
+            with self.subTest(priority=priority):
+                self.reset()
+                self.add_row("3-define.md", REQ_3, "| REQ-4 | A guest is remembered next time | %s | ASSUME-1 |" % priority)
+                self.assert_passes("--stage", "3")
+        self.reset()
+        self.add_must("ASSUME-1")
+        self.assert_passes("--stage", "2")
+
+    def test_all_synthetic_must_keeps_its_own_problem(self) -> None:
+        self.add_must("FACT-4")
+        self.assert_problems([("3-define.md", self.req_line(), "REQ-4 rests only on synthetic facts")], "--stage", "3")
+
+
+class ConstraintTest(RecordTestCase):
+    FRAGMENT = "a DECISION of type constraint must cite at least one BRIEF of kind limit or one FACT that is not synthetic"
+
+    def decide(self, cites: str) -> None:
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("| evidence | agent | REQ-1, FACT-1 |", "| constraint | agent | %s |" % cites))
+
+    def test_constraint_without_its_limit(self) -> None:
+        for cites in ("REQ-1", "BRIEF-1", "FACT-4", "REQ-1, ASSUME-1", "BRIEF-3, FACT-4"):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.decide(cites)
+                self.assert_problems([("3-define.md", self.line("3-define.md", "| DECISION-1 |"), self.FRAGMENT)])
+
+    def test_constraint_with_its_limit(self) -> None:
+        for cites in ("BRIEF-2", "FACT-3", "FACT-1", "REQ-1, BRIEF-2", "FACT-4, FACT-2"):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.decide(cites)
+                self.assert_passes()
+
+    def test_constraint_in_a_later_file(self) -> None:
+        self.files["4-structure.md"] += table(DECISION_HEADER, "| DECISION-2 | Steps in one page | constraint | owner | STEP-1 | Two pages |")
+        self.assert_problems([("4-structure.md", self.line("4-structure.md", "| DECISION-2 |"), self.FRAGMENT)], "--stage", "4")
+
+
+class ExampleConstraintTest(ExampleTestCase):
+    def test_constraint_that_loses_its_fact(self) -> None:
+        self.edit("4-structure.md", "| FACT-5, REQ-2 |", "| REQ-2 |")
+        self.assert_problem(4, "4-structure.md", self.line("4-structure.md", "| DECISION-4 |"), "type constraint must cite")
+
+
+class OutStepTest(RecordTestCase):
+    REQ_4 = "| REQ-4 | Pay by wallet | out | BRIEF-2 |"
+    REQ_5 = "| REQ-5 | Pay by voucher | Out | BRIEF-2 |"
+
+    def add_step(self, cites: str) -> None:
+        self.add_row("3-define.md", REQ_3, "%s\n%s" % (self.REQ_4, self.REQ_5))
+        self.add_row("4-structure.md", STEP_2, "| STEP-3 | Pick a wallet | Review | %s |" % cites)
+
+    def test_step_for_requirements_that_are_out(self) -> None:
+        for cites, named in (("REQ-4", "REQ-4"), ("REQ-4, REQ-5", "REQ-4, REQ-5"), ("REQ-5, BRIEF-1", "REQ-5")):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.add_step(cites)
+                data = self.assert_problems(
+                    [("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), "STEP-3 cites only requirements of priority out (%s)" % named)],
+                    "--stage", "4",
+                )
+                self.assertIn("not built", data["problems"][0]["message"])
+
+    def test_step_with_another_requirement(self) -> None:
+        for cites in ("REQ-4, REQ-1", "REQ-3, REQ-5"):
+            with self.subTest(cites=cites):
+                self.reset()
+                self.add_step(cites)
+                self.assert_passes("--stage", "4")
+
+    def test_out_step_is_checked_from_stage_4(self) -> None:
+        self.add_step("REQ-4")
+        self.assert_passes("--stage", "3")
 
 
 if __name__ == "__main__":

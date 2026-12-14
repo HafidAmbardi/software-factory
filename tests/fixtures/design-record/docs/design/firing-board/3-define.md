@@ -1,3 +1,7 @@
+---
+confirmed: 2026-12-01
+---
+
 # Define: room in the next firing
 
 ## Requirements

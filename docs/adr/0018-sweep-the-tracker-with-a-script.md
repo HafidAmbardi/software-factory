@@ -20,11 +20,12 @@ Anyone who can open an issue can also write comments. If a model with a shell re
 
 - Writing is off at first. `sweep.writes` goes from `none` to `labels` to `judged`, and the owner raises it after a week of reports that were right.
 - The model judges one thing: whether an issue by a person with write access can be built as it stands. Everything else follows from fields and from a few fixed patterns, such as a line that begins with "Blocked by".
-- Every write goes through the script, which reads the item again first and refuses a label outside a fixed list, a mention of an account, a text that is too long, and anything that the plan would not do now.
+- Every write goes through the script, which reads the item again first and refuses a mention of an account, a text that is too long, a verdict on an issue that changed since the model read it, and anything that the plan would not do now.
 - The state is on the item, in labels and in one comment with a hidden marker. A fresh clone or another maintainer can run the next sweep, and no file has to be kept.
-- The settings come from the default branch. A branch that raises `sweep.writes` or trusts its own author changes nothing before it is merged.
-- A text counts as its author's only while nobody without write access has edited it. An issue that was made from another post counts as a stranger's, even when a maintainer made it. Such an issue needs a brief by a trusted person before it can be built.
-- The Queue lane builds what the sweep calls `queue`, and what the user names. Before, a `ready-for-agent` label was enough, whoever had set it. The sweep queues an issue by a stranger only with the brief that a trusted person wrote under it, never with its own text.
+- The settings come from the default branch. A branch that raises `sweep.writes` changes nothing before it is merged.
+- A text counts as its author's only while nobody without write access has edited it. The lines that it quotes are left out, because they are somebody else's. An issue that was made from another post or by mail counts as a stranger's, even when a maintainer made it. Such an issue needs a brief by a trusted person before it can be built.
+- The Queue lane builds the issues that the user names, or without names those that the sweep calls `queue`. Before, a `ready-for-agent` label was enough, whoever had set it. A text that an account without write access wrote or edited goes to no builder and no reviewer, not even when the user names the issue. The user first writes a brief under it, and that is what gets built.
+- A person with write access stops a ticket by commenting on it after the label was set, and the switch `AGENTS_ENABLED` stops the whole queue. A comment by anybody else stops nothing, because otherwise a stranger could stall the queue.
 - Nothing merges, approves, closes or answers a stranger.
 - An issue by a stranger arrives in the report as a number. The owner has to open it. That is the cost of the boundary.
 - GitLab gets the plan and the report. Its part was written from the documentation and tested with made-up answers, and has never run against a live GitLab server.

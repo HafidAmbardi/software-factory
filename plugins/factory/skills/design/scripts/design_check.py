@@ -92,8 +92,9 @@ Problems reported:
   comment or a heading, or a row followed by a row of dashes;
 - a missing or invalid required cell, and an empty cell in an item row;
 - a Cites entry that is not an id or is not defined; an item that cites none
-  of the kinds it must cite; a citation of a later stage file, or of the
-  item's own file unless the item is a DECISION or an ISSUE;
+  of the kinds it must cite; a citation of a later stage file, unless a
+  DECISION cites an ISSUE, and of the item's own file unless the item is a
+  DECISION or an ISSUE;
 - a desk FACT whose Source holds no http:// or https:// URL, and a repo FACT
   whose Source does not start with a path that exists under the repository
   root (backticks and a trailing :line are dropped). Once 7-qa.md exists, the
@@ -228,6 +229,7 @@ KINDS: Dict[str, Kind] = {
     "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 7-qa.md a CHECK"),
 }
 KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
+LATER_CITATIONS = (("DECISION", "ISSUE"),)
 PRODUCED: Dict[int, str] = {1: "BRIEF", 2: "FACT", 3: "REQ", 4: "STEP", 5: "STATE", 6: "SPEC", 7: "CHECK"}
 COVERAGE = (
     ("BRIEF", "REQ", 3, "outcome BRIEF"),
@@ -704,11 +706,11 @@ def check_citations(items: List[Item], by_id: Dict[str, Item], problems: List[Pr
                 problems.append(Problem(
                     name, item.line, "%s cites %s, which is not defined in the record" % (item.id, cited_id),
                 ))
-            elif cited.stage > item.stage:
+            elif cited.stage > item.stage and (item.prefix, cited.prefix) not in LATER_CITATIONS:
                 problems.append(Problem(
                     name, item.line,
-                    "%s cites %s, which is defined in a later stage file (%s); an item rests only on earlier stages"
-                    % (item.id, cited_id, file_of(cited)),
+                    "%s cites %s, which is defined in a later stage file (%s); an item rests only on earlier stages, "
+                    "and only a DECISION may cite an ISSUE that a later stage found" % (item.id, cited_id, file_of(cited)),
                 ))
             elif cited.stage == item.stage and item.prefix not in KINDS_THAT_CITE_THEIR_OWN_FILE:
                 problems.append(Problem(

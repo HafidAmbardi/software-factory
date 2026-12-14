@@ -793,6 +793,28 @@ class CitationTest(RecordTestCase):
         message = "STEP-1, which is defined in a later stage file (4-structure.md)"
         self.assert_problems([("3-define.md", self.line("3-define.md", "| DECISION-1 |"), message)])
 
+    def test_decision_may_cite_an_issue_of_a_later_file(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("REQ-1, FACT-1", "REQ-1, FACT-1, ISSUE-1"))
+        self.files["6-surface.md"] += table(
+            DECISION_HEADER, "| DECISION-2 | Total on its own line | evidence | agent | ISSUE-2, SPEC-2 | A clipped total |"
+        )
+        self.assert_passes()
+
+    def test_citation_cycle_through_a_later_issue_ends(self) -> None:
+        self.edit("3-define.md", DECISION_1, DECISION_1.replace("REQ-1, FACT-1", "REQ-1, FACT-1, ISSUE-1"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| REQ-1, DECISION-1 |"))
+        self.assert_passes()
+
+    def test_only_a_decision_may_cite_a_later_issue(self) -> None:
+        self.files["7-qa.md"] = QA
+        self.edit("5-skeleton.md", ISSUE_1, ISSUE_1.replace("| STATE-2 |", "| STATE-2, ISSUE-2 |"))
+        self.edit("4-structure.md", STEP_1, STEP_1.replace("| REQ-1 |", "| REQ-1, ISSUE-1 |"))
+        self.assert_problems([
+            ("4-structure.md", self.line("4-structure.md", "| STEP-1 |"), "ISSUE-1, which is defined in a later stage file"),
+            ("5-skeleton.md", self.line("5-skeleton.md", "| ISSUE-1 |"), "ISSUE-2, which is defined in a later stage file"),
+        ])
+
     def test_only_decisions_and_issues_cite_their_own_file(self) -> None:
         self.edit("4-structure.md", STEP_2, STEP_2.replace("REQ-2, REQ-1", "REQ-2, REQ-1, STEP-1"))
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-2 |"), "STEP-1 from its own file")])

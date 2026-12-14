@@ -10,6 +10,7 @@ Start here. Each page has one job, and each question below has one page that ans
 | Which tool does which job, at which version? What is deliberately left out? | [toolbox.md](toolbox.md) |
 | What exactly does each setting, hook and script do? | [reference.md](reference.md) |
 | How are issues, pull requests and comments handled? | `plugins/factory/skills/intake/sweep.md` and [decision 0018](adr/0018-sweep-the-tracker-with-a-script.md) |
+| Is a product ready to launch? | `plugins/factory/skills/launch-check/SKILL.md` and [decision 0021](adr/0021-check-a-product-before-launch.md) |
 | Is the setup still current? | [factory/audits/](factory/audits/) |
 | Was this tool looked at before, and what was the verdict? | [factory/watchlist.md](factory/watchlist.md) |
 | Which skills were measured, and did they help? | [factory/evals/](factory/evals/README.md) |
@@ -31,7 +32,7 @@ Each kind of event leaves one kind of record. Nothing is recorded twice.
 | Something goes wrong during work | a line in `docs/factory/findings.md` | the lane that hit it, or you |
 | The setup is checked against new releases | a report in `docs/factory/audits/` | `/factory:audit` |
 | A tool is looked at for a job | a line in `docs/factory/watchlist.md`, whatever the verdict | `/factory:audit`, or the owner by hand |
-| The eval cases are run | a file in `docs/factory/evals/` | the owner, with `scripts/run_evals.py` |
+| The eval cases are run | a file in `docs/factory/evals/` | `scripts/run_evals.py`, when the owner or an improvement cycle asks for a run |
 | The factory considers a change to its own setup | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
 | The owner asks for a change to the setup | the owner's words, quoted in the pull request and in the changelog entry | the lane that builds it |
 | A part of the setup is found broken or wrong | a finding, then a pull request that shows the failing test or the reproduced failure | the lane that fixes it |

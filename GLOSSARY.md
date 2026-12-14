@@ -89,6 +89,11 @@ _Avoid_: theme, style guide, look and feel, aesthetic
 **Critic**:
 A subagent in a fresh context that sees only rendered screenshots and the product's point of view, and returns at most seven findings.
 _Avoid_: design reviewer, judge, evaluator
+### Before a launch
+
+**Launch check**:
+A look at a **Product repo** before a launch: legal pages, store rules, attacks and the basics of a marketing page. The owner starts it, and it ends in a report that says whether to launch and what blocks it.
+_Avoid_: compliance audit, pre-flight, go-live review
 
 ### Keeping the factory honest
 
@@ -101,8 +106,8 @@ A periodic check of the **Factory** against new Claude Code releases and new **U
 _Avoid_: health check, review
 
 **Sweep**:
-One pass over a repository's open issues and pull requests that gives each its next step. A script decides, and text from people without write access stays out of it.
-_Avoid_: triage (the upstream skill the owner starts for one item), tracker scan
+One pass over a repository's open issues and pull requests that gives each its next step, or says what it waits for. A script decides, and text from people without write access stays out of it.
+_Avoid_: triage (the upstream skill that only the owner starts, and that reads anybody's text), tracker scan
 
 **Scouting**:
 The step of an **Audit** that looks for a better owner for a **Job**. It starts from the **Watchlist** and from a few quiet sources, never from what is popular.

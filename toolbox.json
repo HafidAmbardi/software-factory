@@ -5,12 +5,12 @@
       "name": "mattpocock-skills",
       "what": "Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow.",
       "repo": "mattpocock/skills",
-      "tracking": "official-marketplace",
+      "tracking": "pinned",
       "pinned_sha": "49dd158d1076134a641b33efb035946536778336",
       "paths": ["skills/engineering", "skills/productivity", ".claude-plugin"],
       "license": "MIT",
       "required": true,
-      "install": "claude plugin install mattpocock-skills@claude-plugins-official",
+      "install": "claude plugin install mattpocock-skills@software-factory",
       "jobs": [
         "clarify",
         "glossary-and-decision-records",
@@ -25,11 +25,10 @@
         "architecture-survey",
         "plan-oversized-work",
         "prototype",
-        "issue-triage",
         "tracker-conventions"
       ],
-      "last_reviewed": "2026-12-13",
-      "review_scope": "Front matter of 27 skills at head 7dd7987; full text of ask-matt, grill-with-docs, to-spec, to-tickets, implement, retro, code-review and domain-modeling. Scripts and remaining skills not read."
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At the pin: all 190 files in full, except the lock file of its own build, where only the sources, the hashes and the install scripts were checked. No hook, server or program loads with it. Nothing was run or installed."
     },
     {
       "name": "pstack",
@@ -62,15 +61,95 @@
         "deep-security-audit"
       ],
       "last_reviewed": "2026-12-13",
-      "review_scope": "File listing and README install section only. Skill text and scripts not read. The repo has no plugin manifest, so install from this marketplace is not yet exercised."
+      "review_scope": "At the pin: SKILL.md, the instructions of the diff and unit reviews, and the files on web protocols, attack classes, resource limits, data isolation and framework defaults. Its scripts were not read and it has not been run. The repo has no plugin manifest, so install from this marketplace is not yet exercised."
+    },
+    {
+      "name": "betterleaks",
+      "what": "Scans the git history, the commits about to be pushed and a built bundle for secrets.",
+      "repo": "betterleaks/betterleaks",
+      "tracking": "playbook",
+      "pinned_sha": "39d5bdcf34db54e944facac5cf6e8b03db5e2b99",
+      "paths": [
+        "README.md",
+        "docs/config.md",
+        "docs/scanning.md",
+        "cmd/root.go",
+        "cmd/git.go",
+        "cmd/directory.go",
+        "config/config.go",
+        "report/finding.go",
+        "report/json.go",
+        "sources/git_history.go"
+      ],
+      "license": "MIT",
+      "required": false,
+      "jobs": ["secret-scan"],
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At v1.10.1: the documentation, and the source of the flags, the ignore file, the config, the reports and the git scan. At v2.0.0-rc.21: the migration guide and the flags. Nothing was run."
+    },
+    {
+      "name": "zizmor",
+      "what": "Checks GitHub workflow files for unsafe patterns.",
+      "repo": "zizmorcore/zizmor",
+      "tracking": "playbook",
+      "pinned_sha": "0af0be985a4cae71ecfaa64ef574a94b35dc722a",
+      "paths": [
+        "docs/usage.md",
+        "docs/configuration.md",
+        "docs/audits.md",
+        "crates/zizmor/src/audit/dangerous_triggers.rs",
+        "crates/zizmor/src/audit/excessive_permissions.rs"
+      ],
+      "license": "MIT",
+      "required": false,
+      "jobs": ["workflow-lint"],
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At v1.33.1: the pages on the flags, the config, the ignore marks and the audits that the playbook names, and the source of the audits for triggers and permissions. Nothing was run."
+    },
+    {
+      "name": "osv-scanner",
+      "what": "Google's check of dependencies against the known vulnerabilities in OSV.dev.",
+      "repo": "google/osv-scanner",
+      "tracking": "playbook",
+      "pinned_sha": "02f96a40691c2d155fdda799af436e111231e365",
+      "paths": [
+        "docs/usage.md",
+        "docs/scan-source.md",
+        "docs/configuration.md",
+        "docs/output.md"
+      ],
+      "license": "Apache-2.0",
+      "required": false,
+      "jobs": ["dependency-audit"],
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At v2.7.1: the pages on scanning a source folder, the config and the exit codes. The source was not read and nothing was run."
+    },
+    {
+      "name": "supabase-cli",
+      "what": "Supabase's command line. Its lint finds tables and views without row level security in the local database.",
+      "repo": "supabase/cli",
+      "tracking": "playbook",
+      "pinned_sha": "24b49f242c9fbf3a268f0b47cc15de8278f225b5",
+      "paths": [
+        "apps/cli/docs/supabase/issues.md",
+        "apps/cli/docs/supabase/test/db.md",
+        "apps/cli/src/commands/issues",
+        "apps/cli/src/commands/db/start",
+        "apps/cli/src/command-internal/advisors/advisors.lints-sql.ts"
+      ],
+      "license": "MIT",
+      "required": false,
+      "jobs": ["database-lint"],
+      "last_reviewed": "2026-12-14",
+      "review_scope": "At v3.6.0: the pages on issues, start, db reset and test db, and the source of the issues and db start commands and of the lints. Nothing was run."
     }
   ],
   "builtin": [
     { "name": "code-review", "what": "Claude Code's built-in diff review for bugs, with effort levels.", "jobs": ["review-bugs"] },
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
-    { "name": "simplify", "what": "Claude Code's built-in cleanup pass on changed code.", "jobs": ["cleanup"] },
+    { "name": "/run", "what": "Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy.", "jobs": ["start-the-app"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
-    { "name": "Auto-fix and /steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on.", "jobs": ["keep-pull-request-green"] },
+    { "name": "/steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch.", "jobs": ["keep-pull-request-green"] },
     { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },
     { "name": "skill-doctor", "what": "`/skill-doctor`: per-skill context cost and recent use.", "jobs": ["skill-usage-report"] },
     { "name": "doctor-prompt-audit", "what": "`/doctor prompt-audit`: finds conflicting or outdated lines in instruction files.", "jobs": ["instruction-audit"] },
@@ -101,6 +180,7 @@
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
     { "name": "factory:design", "what": "Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots.", "jobs": ["design-flow", "design-record-check", "design-critique"] },
+    { "name": "factory:launch-check", "what": "Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code.", "jobs": ["launch-check"] },
     { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
   ]
 }

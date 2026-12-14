@@ -14,7 +14,7 @@ Read the limits from `.factory/config.json` under `improve` and `alarms`.
 Read the records in `docs/factory/experiments/`.
 
 - A record with status `running` exists: continue that one from its step. Start nothing new.
-- The last `improve.pause_after_no_change_cycles` records all have status `no-change`: the loop is paused. Go on only when something is newer than the last of them: an alarm in step 2, a line under `## Open` in `docs/factory/findings.md` dated after it, or a `remove`, `replace` or `bump` in an audit dated after it. Otherwise say the loop is paused and what would lift the pause, and stop. A pause that is lifted still needs the evidence of step 3.
+- The last `improve.pause_after_no_change_cycles` records all have status `no-change`: the loop is paused. Go on only for an alarm in step 2, or a line under `## Open` in `docs/factory/findings.md` dated after the last of them. Otherwise say so and what would lift the pause, and stop. A lifted pause still needs the evidence of step 3.
 
 ## 2. Take a snapshot
 
@@ -50,9 +50,9 @@ Done when the record says what result would count as a rejection.
 
 ## 6. Make and test the change
 
-Work on a branch.
+Work on a branch. Download or run a tool that is not installed yet only after the user has said yes to that tool at that commit.
 
-- A skill or hook change: run `claude plugin eval <plugin directory> --case <affected cases> --no-publish --max-cost-usd <improve.max_cost_usd>` on the branch and on the default branch, with the same pinned `--model`. Compare the two. The first run in a plugin directory asks the user to confirm that they trust it; leave that answer to the user.
+- A skill or hook change: run `claude plugin eval <plugin directory> --case <affected cases> --no-publish --max-cost-usd <improve.max_cost_usd>` on the branch and on the default branch, with the same pinned `--model`. Compare the two. The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage. In the factory's own repository, record the branch's result with `python3 scripts/run_evals.py --from-json <its aggregate-result.json>`. Otherwise the audit still calls the skill unmeasured.
 - A deterministic check: show it failing on the recorded failure and passing after the fix.
 - A configuration switch or upstream bump with no eval case that covers it: mark the record as a live trial with an end date and the metric that will decide it. The cycle ends here until that date.
 
@@ -68,4 +68,4 @@ Fill in the result and its evidence. Move the findings that led here to `## Hand
 
 ## 8. Hand over
 
-Open a pull request titled `factory: <change>` that contains the change and the record. If it touches a risk path, the user merges it. Tell the user the verdict and the one number behind it.
+Take the branch through steps 5 to 7 of the Full lane in [lanes.md](../intake/lanes.md). The pull request is titled `factory: <change>` and holds the change and the record. Tell the user the verdict and the one number behind it.

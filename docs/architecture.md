@@ -15,6 +15,7 @@ flowchart TB
     audit[audit: finds stale and redundant parts, scouts for better ones]
     improve[improve: one measured change per cycle]
     design[design: seven checked stages for a new screen]
+    launch[launch-check: looks at a product before a launch]
   end
 
   subgraph tools [Maintained tools: the method]
@@ -36,6 +37,7 @@ flowchart TB
   intake --> verify
   intake -->|when you want it| design
   design --> records
+  launch --> records
   setup --> instructions
   setup --> verify
   audit --> records
@@ -48,10 +50,12 @@ flowchart TB
 |---|---|---|
 | `intake` skill | `plugins/factory/skills/intake/` | Pick one of four lanes for a request, say which, and run its steps; go through the open issues and pull requests when asked |
 | `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
-| `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count what is loaded into every session, look for a better owner of each job, and report |
+| `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count the text this repository loads into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
 | `design` skill | `plugins/factory/skills/design/` | Take a new or reshaped screen through seven checked stages, when the owner wants it; the full lane reads it, and no session loads it otherwise |
 | Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, note overdue maintenance |
+| `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a launch and report whether to launch, what blocks it, what the owner decides and what needs a lawyer; only the owner starts it |
+| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |
 | Verify command | `scripts/verify` in each product repo | Say whether the repository is healthy; CI runs the same command |
 | Records | `docs/adr/`, `docs/factory/` | Keep the reasons and the results |
@@ -70,11 +74,11 @@ flowchart TD
   size -- yes --> build[Build test-first]
   size -- no --> typed[You type three commands: spec, tickets, implement] --> build
   build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
-  lane -- queue --> q1[Tickets labelled ready-for-agent] --> q2[One worktree per ticket] --> build
+  lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] -- each gets a lane --> lane
 
-  pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
-  risk -- yes --> human[You approve and merge]
-  risk -- no --> auto[Merges when checks pass]
+  pr[Pull request with evidence] --> trust{Does the trust level let it merge?}
+  trust -- no --> human[You approve and merge]
+  trust -- yes --> auto[Merges when checks pass]
 ```
 
 The design flow, when you want it, runs inside the full lane and has [a diagram of its own](#the-design-flow).
@@ -119,7 +123,7 @@ flowchart TD
 
   evidence -- no --> nochange[Record: no change]
   nochange --> paused{Three such cycles in a row?}
-  paused -- yes --> sleep[Loop pauses until new evidence arrives]
+  paused -- yes --> sleep[Loop pauses until an alarm or a new finding]
   paused -- no --> work
 
   evidence -- yes --> plan[Write the record first: hypothesis, metric, decision rule]

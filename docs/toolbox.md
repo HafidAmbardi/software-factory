@@ -9,14 +9,18 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 <!-- generated:toolbox-tools:start -->
 | Tool | Kind | What it is | Jobs |
 |---|---|---|---|
-| `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, issue-triage, tracker-conventions |
+| `mattpocock-skills` | upstream | Matt Pocock's engineering skills: the interview, spec, ticket, test-first build and two-axis review flow. | clarify, glossary-and-decision-records, spec, tickets, build-test-first, diagnose-bug, review-spec-and-standards, pull-request-body, session-retro, module-design, architecture-survey, plan-oversized-work, prototype, tracker-conventions |
 | `pstack` | upstream | Lauren Tan's skills, Claude Code build: generates a per-repo skill that drives the real app, and sweeps comments. | real-app-verification-skill, comment-sweep |
 | `security-audit` | upstream | Cloudflare's multi-agent security audit skill, for scheduled deep audits. | deep-security-audit |
+| `betterleaks` | upstream | Scans the git history, the commits about to be pushed and a built bundle for secrets. | secret-scan |
+| `zizmor` | upstream | Checks GitHub workflow files for unsafe patterns. | workflow-lint |
+| `osv-scanner` | upstream | Google's check of dependencies against the known vulnerabilities in OSV.dev. | dependency-audit |
+| `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
-| `simplify` | built-in | Claude Code's built-in cleanup pass on changed code. | cleanup |
+| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy. | start-the-app |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
-| `Auto-fix and /steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner switches either one on. | keep-pull-request-green |
+| `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
 | `skill-doctor` | built-in | `/skill-doctor`: per-skill context cost and recent use. | skill-usage-report |
 | `doctor-prompt-audit` | built-in | `/doctor prompt-audit`: finds conflicting or outdated lines in instruction files. | instruction-audit |
@@ -30,6 +34,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
 | `factory:design` | local | Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots. | design-flow, design-record-check, design-critique |
+| `factory:launch-check` | local | Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
 | `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
 <!-- generated:toolbox-tools:end -->
 
@@ -38,15 +43,19 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 <!-- generated:toolbox-upstreams:start -->
 | Upstream | Source | Version tracking | Reviewed pin | Licence | Required | Last reviewed |
 |---|---|---|---|---|---|---|
-| mattpocock-skills | mattpocock/skills | official-marketplace | `49dd158` | MIT | yes | 2026-12-13 |
+| mattpocock-skills | mattpocock/skills | pinned | `49dd158` | MIT | yes | 2026-12-14 |
 | pstack | cursor/plugins | pinned | `67f6abc` | MIT | no | 2026-12-13 |
 | security-audit | cloudflare/security-audit-skill | pinned | `b76cf16` | MIT | no | 2026-12-13 |
+| betterleaks | betterleaks/betterleaks | playbook | `39d5bdc` | MIT | no | 2026-12-14 |
+| zizmor | zizmorcore/zizmor | playbook | `0af0be9` | MIT | no | 2026-12-14 |
+| osv-scanner | google/osv-scanner | playbook | `02f96a4` | Apache-2.0 | no | 2026-12-14 |
+| supabase-cli | supabase/cli | playbook | `24b49f2` | MIT | no | 2026-12-14 |
 <!-- generated:toolbox-upstreams:end -->
 
 "Version tracking" says who moves the version.
 
-- `official-marketplace`: Anthropic's marketplace holds a commit it has screened and moves it over time. The pin shown is the one seen at the last audit.
 - `pinned`: this repository's marketplace file holds the commit. Only a reviewed pull request moves it, after the audit has read what changed.
+- `playbook`: a [setup playbook](../plugins/factory/skills/setup/playbooks/git-github.md#security-checks) names the release, and the pin shown is the commit of that release. A product repository installs the tool itself and holds its hash.
 
 ## Deliberately not used
 
@@ -54,12 +63,12 @@ Ideas and kinds of tool that were decided against. Each row says what would chan
 
 | Tool or idea | Why it is left out | What would bring it in |
 |---|---|---|
-| A session-memory tool | Its measured benefit came from having a rule written down, which a rule file gives at about half the tokens. Claude Code's built-in memory covers the rest. | Recorded findings that built-in memory and written rules failed to prevent |
-| A code-graph tool | Plain search ties on small repositories and simple lookups. The gain appears on reference-finding in large ones. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
+| A session-memory tool | In the one outside test found, typing the rule again did as well for about half the tokens. Claude Code's built-in memory and written rules cover the rest. | Recorded findings that built-in memory and written rules failed to prevent |
+| A code-graph tool | In the one large test a graph cost less than plain search, in a codebase of about 400,000 lines, but was not clearly more accurate. It is one more index to keep fresh. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
 | An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
 | Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |
 | A reviewer from another model vendor | The owner's plan covers Claude models only. | A plan change |
-| Community UI and UX skill packs | The design flow names one owner for each design job. The packs surveyed add hooks, telemetry or a large always-loaded listing, and none has a measured gain. | A recorded experiment in which a pack beats `frontend-design` on the owner's blind pick |
+| UI and UX skills | Deferred by the owner. | The owner's decision |
 | A separate template repository | It would drift from the plugin and cannot update a project made from it. | Nothing foreseen |
 
-The reasons and sources are in the decision records: [0003](adr/0003-depend-on-maintained-upstreams.md), [0006](adr/0006-three-maintained-reviewers.md), [0008](adr/0008-search-and-language-servers-first.md), [0009](adr/0009-one-root-instruction-file.md) and [0020](adr/0020-every-design-item-cites-its-ground.md).
+The reasons and sources are in the decision records: [0003](adr/0003-depend-on-maintained-upstreams.md), [0006](adr/0006-three-maintained-reviewers.md), [0008](adr/0008-search-and-language-servers-first.md) and [0009](adr/0009-one-root-instruction-file.md).

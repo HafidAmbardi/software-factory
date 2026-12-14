@@ -50,7 +50,7 @@ A baseline is always `no-change`.
 | Repository checks | 10 ran, no problems | `python3 scripts/check_repo.py` |
 | Plugin validation | passes for the marketplace and the plugin | `claude plugin validate . --strict`, Claude Code 2.1.345 |
 | Eval cases | 6 written, 0 run | `plugins/factory/evals/` |
-| Merged pull requests in the window | not read (no remote yet) | [metrics/2026-12-14.json](../metrics/2026-12-14.json) |
+| Merged pull requests in the window | not read (no remote yet) | `docs/factory/metrics/2026-12-14.json` at commit `c5187d1`; release 0.2.0 wrote a new one on the same day |
 | Sessions, typed prompts | 4, 5 | the same snapshot |
 | Output tokens, subagents included | about 1.25 million | the same snapshot |
 

@@ -18,6 +18,7 @@ Code-graph tools and session-memory tools promise that an agent finds its way fa
 - Setup recommends one language-server plugin per typed language.
 - When a repository passes about 100,000 lines, or findings show repeated regressions across files, one graph tool becomes a candidate for an improvement cycle.
 - `docs/toolbox.md` lists both tools under "Deliberately not used", so an audit does not keep proposing them without new evidence.
+- Corrected on 14 December 2026: the test of claude-mem had no rule file. Typing the rule again did as well as the tool for about half the tokens, in three runs each, with another company's model. <https://hackernoon.com/claude-mem-tested-perfect-recall-but-at-a-cost-of-5200-tokens-per-request>
 
 ## Evidence
 

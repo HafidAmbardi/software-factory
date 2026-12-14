@@ -7,7 +7,7 @@ description: Route a new request that will change files in this repository to a 
 
 Pick one lane, say which, then run it. The lane sets how much ceremony the change gets.
 
-One request has no lane: going through the open issues, pull requests and their comments. That is a sweep. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/sweep.py" plan --repo-dir .` and follow [sweep.md](sweep.md) instead of the steps below.
+One request has no lane: going through the open issues, pull requests and their comments. That is a sweep. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/sweep.py" plan --repo-dir . --format report` and follow [sweep.md](sweep.md) instead of the steps below.
 
 ## 1. Read the settings
 
@@ -22,7 +22,7 @@ Done when you know the quick and full verify commands and the risk paths.
 | fast | The change is small and its expected behaviour is not in doubt: a few files, no risk path, no change to a public interface or a data schema. |
 | bug | Something that worked is now broken, failing or slow. |
 | full | A new feature, a refactor across modules, unclear requirements, or any change that touches a risk path, a public interface or a data schema. |
-| queue | The user asks to work through tickets that are already labelled `ready-for-agent`. |
+| queue | The user asks to work through tickets, by the label `ready-for-agent` or by number. |
 
 When two lanes fit, take the heavier one. A change that touches a risk path is never fast.
 
@@ -36,7 +36,7 @@ Done when that line is in your reply.
 
 ## 3. Run the lane
 
-Read only the section for the chosen lane in [lanes.md](lanes.md) and follow its steps in order.
+In [lanes.md](lanes.md), read what stands above the first lane and the section of the chosen lane, and no other. Follow its steps in order.
 
 ## Rules for every lane
 

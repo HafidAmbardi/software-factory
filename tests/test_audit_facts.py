@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,8 @@ from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "audit" / "scripts" / "audit_facts.py"
 PINNED_LOCAL = "1" * 40
-PINNED_OFFICIAL = "2" * 40
+PINNED_MATCHING = "2" * 40
+PINNED_SCANNER = "4" * 40
 HEAD = "3" * 40
 
 
@@ -56,13 +58,22 @@ def build_fixture(root: Path) -> None:
                 "jobs": ["clarify"],
             },
             {
-                "name": "official-one",
-                "repo": "owner/official",
-                "tracking": "official-marketplace",
-                "pinned_sha": PINNED_OFFICIAL,
+                "name": "matching-pinned",
+                "repo": "owner/matching",
+                "tracking": "pinned",
+                "pinned_sha": PINNED_MATCHING,
                 "paths": ["skills"],
                 "license": "MIT",
                 "jobs": ["spec"],
+            },
+            {
+                "name": "playbook-scanner",
+                "repo": "owner/scanner",
+                "tracking": "playbook",
+                "pinned_sha": PINNED_SCANNER,
+                "paths": ["README.md"],
+                "license": "MIT",
+                "jobs": ["secret-scan"],
             },
         ],
         "builtin": [{"name": "code-review", "jobs": ["review-bugs", "clarify"]}],
@@ -78,6 +89,7 @@ def build_fixture(root: Path) -> None:
                 "name": "local-pinned",
                 "source": {"source": "git-subdir", "url": "https://github.com/owner/local.git", "path": "skills/a", "sha": "9" * 40},
             },
+            {"name": "matching-pinned", "source": {"source": "github", "repo": "owner/matching", "sha": PINNED_MATCHING}},
         ],
     }
     write(root / ".claude-plugin" / "marketplace.json", json.dumps(marketplace))
@@ -107,9 +119,7 @@ def build_fixture(root: Path) -> None:
 
 def fake_gh(args: List[str]) -> Any:
     target = args[-1]
-    if "claude-plugins-official" in target:
-        return {"plugins": [{"name": "official-one", "source": {"source": "github", "repo": "owner/official", "sha": PINNED_OFFICIAL}}]}
-    if target in ("repos/owner/local", "repos/owner/official"):
+    if target in ("repos/owner/local", "repos/owner/matching", "repos/owner/scanner"):
         return {"default_branch": "main"}
     if target.endswith("/commits/main"):
         return {"sha": HEAD}
@@ -137,6 +147,45 @@ class HasEvalsTest(unittest.TestCase):
             self.assertFalse(audit_facts.has_evals(plugin, "audit"))
             self.assertTrue(audit_facts.has_evals(plugin, "intake"))
             self.assertTrue(audit_facts.has_evals(plugin, "improve"))
+
+
+class InstalledVersionTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.scratch = Path(self.tmp.name)
+        self.on_path = self.scratch / "bin" / "claude"
+        self.running = self.fake_claude(self.scratch / "running", "2.0.2")
+
+    def fake_claude(self, path: Path, version: str) -> Path:
+        write(path, "#!/bin/sh\necho '%s (Claude Code)'\n" % version)
+        path.chmod(0o755)
+        return path
+
+    def version(self, running: Path, claude_bin: Any = None) -> Any:
+        environment = {"PATH": str(self.on_path.parent), "CLAUDE_CODE_EXECPATH": str(running)}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            report = audit_facts.build_report(self.scratch, True, claude_bin, gh=forbidden_gh)
+        return report["claude_code"]["installed_version"]
+
+    def test_is_that_of_the_running_session_when_no_claude_is_on_the_path(self) -> None:
+        self.assertEqual(self.version(self.running), "2.0.2")
+
+    def test_the_running_claude_code_wins_over_the_path(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        self.assertEqual(self.version(self.running), "2.0.2")
+
+    def test_a_running_claude_code_that_cannot_run_falls_through_to_the_path(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        not_executable = self.scratch / "plain-file"
+        write(not_executable, "#!/bin/sh\necho '2.0.3 (Claude Code)'\n")
+        for stale in (self.scratch / "gone", not_executable, self.scratch):
+            with self.subTest(stale=stale.name):
+                self.assertEqual(self.version(stale), "2.0.1")
+
+    def test_nothing_stands_in_for_a_given_command_that_cannot_run(self) -> None:
+        self.fake_claude(self.on_path, "2.0.1")
+        self.assertIsNone(self.version(self.running, str(self.scratch / "gone")))
 
 
 class AuditFactsTest(unittest.TestCase):
@@ -229,6 +278,11 @@ class AuditFactsTest(unittest.TestCase):
         self.assertFalse(report["overdue"]["audit"])
         self.assertFalse(report["overdue"]["improve"])
 
+    def test_second_audit_of_a_day_is_the_newer_one(self) -> None:
+        for name in ("2026-03-01.md", "2026-03-01b.md"):
+            write(self.root / "docs" / "factory" / "audits" / name, "---\ndate: 2026-03-01\n---\n")
+        self.assertEqual(self.report()["last_audit"]["file"], "docs/factory/audits/2026-03-01b.md")
+
     def test_config_errors(self) -> None:
         config = self.report()["config"]
         self.assertTrue(config["present"])
@@ -244,7 +298,8 @@ class AuditFactsTest(unittest.TestCase):
         self.assertIsNone(local["behind"])
         self.assertEqual(local["marketplace_pin"], "9" * 40)
         self.assertTrue(local["pin_mismatch"])
-        self.assertIsNone(upstreams["official-one"]["marketplace_pin"])
+        self.assertEqual(upstreams["matching-pinned"]["marketplace_pin"], PINNED_MATCHING)
+        self.assertIs(upstreams["matching-pinned"]["pin_mismatch"], False)
 
     def test_offline_command_line(self) -> None:
         buffer = io.StringIO()
@@ -269,11 +324,45 @@ class AuditFactsTest(unittest.TestCase):
         self.assertEqual(local["marketplace_pin"], "9" * 40)
         self.assertTrue(local["pin_mismatch"])
         self.assertIsNone(local["error"])
-        official = upstreams["official-one"]
-        self.assertEqual(official["marketplace_pin"], PINNED_OFFICIAL)
-        self.assertFalse(official["pin_mismatch"])
-        self.assertEqual(official["changed_paths"], ["skills/a/SKILL.md", "skills/ab/x.md"])
-        self.assertFalse(official["license_changed"])
+        matching = upstreams["matching-pinned"]
+        self.assertEqual(matching["marketplace_pin"], PINNED_MATCHING)
+        self.assertFalse(matching["pin_mismatch"])
+        self.assertEqual(matching["changed_paths"], ["skills/a/SKILL.md", "skills/ab/x.md"])
+        self.assertFalse(matching["license_changed"])
+
+    def test_a_tool_that_a_playbook_names_has_no_marketplace_pin(self) -> None:
+        for offline, gh, behind, changed in ((True, forbidden_gh, None, None), (False, fake_gh, 7, ["README.md"])):
+            with self.subTest(offline=offline), mock.patch.object(audit_facts, "run_gh", gh):
+                report = audit_facts.build_report(self.root, offline, str(self.root / "no-claude"))
+                scanner = {u["name"]: u for u in report["upstreams"]}["playbook-scanner"]
+                self.assertIsNone(scanner["error"])
+                self.assertIsNone(scanner["marketplace_pin"])
+                self.assertIsNone(scanner["pin_mismatch"])
+                self.assertEqual((scanner["behind"], scanner["changed_paths"]), (behind, changed))
+
+    def test_a_cut_list_of_changed_files_is_an_error(self) -> None:
+        for changed, expected in ((299, None), (300, "GitHub names only the first 300 changed files")):
+            def many_files(args: List[str]) -> Any:
+                if "/compare/" in args[-1]:
+                    return {"ahead_by": 7, "files": [{"filename": "docs/%d.md" % n} for n in range(changed)]}
+                return fake_gh(args)
+
+            with self.subTest(changed=changed), mock.patch.object(audit_facts, "run_gh", many_files):
+                report = audit_facts.build_report(self.root, False, str(self.root / "no-claude"))
+                scanner = {u["name"]: u for u in report["upstreams"]}["playbook-scanner"]
+                self.assertEqual(scanner["changed_paths"], [])
+                if expected:
+                    self.assertIn(expected, scanner["error"] or "")
+                else:
+                    self.assertIsNone(scanner["error"])
+
+    def test_an_unknown_tracking_value_is_an_error(self) -> None:
+        toolbox = json.loads((self.root / "toolbox.json").read_text(encoding="utf-8"))
+        toolbox["upstream"][0]["tracking"] = "playbok"
+        write(self.root / "toolbox.json", json.dumps(toolbox))
+        report = audit_facts.build_report(self.root, True, str(self.root / "no-claude"))
+        self.assertEqual(report["upstreams"][0]["error"], "unknown tracking value")
+        self.assertTrue(report["upstreams"][0]["pin_mismatch"])
 
     def test_gh_failure_becomes_error(self) -> None:
         def failing(args: List[str]) -> Any:
@@ -284,6 +373,63 @@ class AuditFactsTest(unittest.TestCase):
         for entry in report["upstreams"]:
             self.assertIn("gh is not installed", entry["error"])
             self.assertIsNone(entry["head_sha"])
+
+
+class SkillHashTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        self.skill = self.fill(self.root / "plugins" / "one" / "skills" / "alpha")
+
+    def fill(self, folder: Path) -> Path:
+        write(folder / "SKILL.md", skill_text("alpha", "Does one thing."))
+        write(folder / "scripts" / "run.py", "print(1)\n")
+        write(folder / "templates" / ".github" / "flow.yml", "on: push\n")
+        return folder
+
+    def hashes(self) -> List[str]:
+        report = audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
+        return [skill["hash"] for skill in report["skills"]]
+
+    def test_changes_with_each_name_and_each_byte_in_the_folder(self) -> None:
+        script = self.skill / "scripts" / "run.py"
+        changes = {
+            "another description": lambda: write(self.skill / "SKILL.md", skill_text("alpha", "Does two things.")),
+            "another script": lambda: write(script, "print(2)\n"),
+            "another file name": lambda: script.rename(script.with_name("start.py")),
+            "another file in a dotted folder": lambda: write(self.skill / "templates" / ".github" / "flow.yml", "on: x\n"),
+            "an empty file more": lambda: write(self.skill / "notes.md", ""),
+        }
+        seen = self.hashes()
+        self.assertRegex(seen[0], r"^[0-9a-f]{64}$")
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                change()
+                found = self.hashes()
+                self.assertEqual(len(found), 1)
+                self.assertNotIn(found[0], seen)
+                seen += found
+
+    def test_caches_and_hidden_files_are_left_out(self) -> None:
+        before = self.hashes()
+        write(self.skill / ".DS_Store", "x")
+        write(self.skill / "scripts" / "run.pyc", "x")
+        write(self.skill / "scripts" / "__pycache__" / "run.txt", "x")
+        self.assertEqual(self.hashes(), before)
+
+    def test_every_skill_has_one_that_does_not_depend_on_its_place(self) -> None:
+        self.fill(self.root / ".claude" / "skills" / "beta")
+        found = self.hashes()
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[0], found[1])
+
+    def test_a_file_that_cannot_be_read_does_not_stop_the_script(self) -> None:
+        (self.skill / "gone.md").symlink_to("nowhere.md")
+        locked = self.skill / "locked.md"
+        write(locked, "x")
+        locked.chmod(0)
+        self.assertEqual(len(self.hashes()), 1)
 
 
 ROUTING_SOURCE = (
@@ -327,15 +473,12 @@ def listed_characters(*skills: Any) -> int:
     return sum(len(name) + len(description) + len(extra) for name, description, extra in skills)
 
 
-def git(root: Path, *args: str, date: str = "") -> None:
+def git(root: Path, *args: str) -> None:
     env = dict(os.environ)
     env.update({
         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
     })
-    if date:
-        env["GIT_AUTHOR_DATE"] = date + "T12:00:00"
-        env["GIT_COMMITTER_DATE"] = date + "T12:00:00"
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=env, timeout=30)
 
 
@@ -352,18 +495,11 @@ class PromptBudgetTest(unittest.TestCase):
         build_budget_fixture(self.root, config)
         return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)["prompt_budget"]
 
-    def test_instruction_characters_do_not_count_an_import_twice(self) -> None:
-        budget = self.budget()
+    def test_a_file_and_the_file_it_imports_count_with_all_their_text(self) -> None:
         self.assertEqual(
-            budget["instruction_characters"],
-            [{"path": "AGENTS.md", "characters": 11}, {"path": "CLAUDE.md", "characters": 0}],
+            self.budget()["instruction_characters"],
+            [{"path": "CLAUDE.md", "characters": 11}, {"path": "AGENTS.md", "characters": 11}],
         )
-
-    def test_claude_md_own_text_is_counted(self) -> None:
-        build_budget_fixture(self.root)
-        write(self.root / "CLAUDE.md", "@AGENTS.md\nExtra.\n")
-        budget = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["prompt_budget"]
-        self.assertEqual(budget["instruction_characters"][1], {"path": "CLAUDE.md", "characters": 7})
 
     def test_listed_skips_user_only_skills_and_plugins_without_manifest(self) -> None:
         budget = self.budget()
@@ -393,7 +529,7 @@ class PromptBudgetTest(unittest.TestCase):
                 )
                 self.assertEqual(budget["per_prompt_characters"], per_prompt)
                 listed = sum(entry["characters"] for entry in budget["listed"])
-                self.assertEqual(budget["session_start_characters"], 11 + 0 + listed + session)
+                self.assertEqual(budget["session_start_characters"], 11 + 11 + listed + session)
 
     def test_similar_descriptions(self) -> None:
         budget = self.budget()
@@ -452,6 +588,8 @@ class PromptBudgetTest(unittest.TestCase):
             "wrong type: scout.enabled should be a boolean",
             "unknown key: scout.extra",
             "wrong type: sweep.max_items should be a integer",
+            "unknown key: sweep.trusted_logins",
+            "unknown key: sweep.host",
             "unknown key: sweep.extra",
         ]))
         self.assertEqual(report["prompt_budget"]["limits"]["session_start_characters"], 5400)
@@ -461,12 +599,129 @@ class PromptBudgetTest(unittest.TestCase):
         config = {
             "budget": {"description_characters": 1.5, "listed_skills": True},
             "scout": {"max_looked_at": "1", "max_proposals": None, "min_age_days": [], "recheck_days": "x"},
-            "sweep": {"writes": 1, "stale_days": "x", "trusted_logins": "me", "host": 1},
+            "sweep": {"writes": 1, "stale_days": "x"},
         }
         build_budget_fixture(self.root, config)
         errors = audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["config"]["errors"]
-        self.assertEqual(len(errors), 10)
+        self.assertEqual(len(errors), 8)
         self.assertTrue(all(e.startswith("wrong type: ") for e in errors))
+
+
+class SessionStartTextTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        self.claude = self.root / ".claude"
+        self.claude.mkdir(parents=True)
+
+    def report(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
+
+    def loaded(self) -> Dict[str, int]:
+        return {entry["path"]: entry["characters"] for entry in self.report()["prompt_budget"]["instruction_characters"]}
+
+    def test_agents_md_loads_only_when_there_is_no_claude_md(self) -> None:
+        names = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/AGENTS.md"]
+        for name in names:
+            write(self.root / name, "0123456789")
+        for removed, loaded in (([], names[:3]), (names[:2], names[2:3]), (names[2:3], names[3:]), (names[3:], [])):
+            for name in removed:
+                (self.root / name).unlink()
+            with self.subTest(loaded=loaded):
+                self.assertEqual(self.loaded(), {name: 10 for name in loaded})
+
+    def test_imports_count_once_each_and_up_to_four_hops_away(self) -> None:
+        docs = self.root / "docs"
+        write(self.root / "CLAUDE.md", "\n".join([
+            "See @docs/one.md and again @docs/one.md",
+            "`@docs/code.md` \"@docs/quoted.md\" me@docs/mail.md @docs @docs/missing.md @../outside.md",
+            "```",
+            "@docs/fenced.md",
+            "```",
+            "@docs/a\\ space.md @%s" % (docs / "absolute.md"),
+        ]))
+        imported = {
+            "one.md": "@two.md @../CLAUDE.md", "two.md": "@sub/three.md", "sub/three.md": "@../four.md",
+            "four.md": "@five.md", "a space.md": "x", "absolute.md": "x",
+        }
+        for name, content in imported.items():
+            write(docs / name, content)
+        for name in ("five.md", "code.md", "quoted.md", "mail.md", "fenced.md"):
+            write(docs / name, "x")
+        write(self.root.parent / "outside.md", "x")
+        loaded = self.loaded()
+        self.assertGreater(loaded.pop("CLAUDE.md"), 100)
+        self.assertEqual(loaded, {"docs/" + name: len(content) for name, content in imported.items()})
+
+    def test_a_linked_file_counts_once(self) -> None:
+        write(self.root / "AGENTS.md", "x" * 1000)
+        (self.root / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.assertEqual(self.loaded(), {"AGENTS.md": 1000})
+
+    def test_rules_count_unless_they_are_limited_to_paths(self) -> None:
+        rules = self.claude / "rules"
+        write(rules / "always.md", "Always.\n")
+        write(rules / "api" / "errors.md", "---\nowner: me\n---\nErrors. @../../../docs/codes.md\n")
+        write(rules / "api" / "scoped.md", "---\npaths:\n  - \"src/**\"\n---\nScoped.\n")
+        write(rules / "notes.txt", "Notes.\n")
+        write(self.root / "docs" / "codes.md", "Codes.\n")
+        write(self.root / "CLAUDE.md", "@.claude/rules/always.md\n")
+        self.assertEqual(self.loaded(), {
+            "CLAUDE.md": 25, ".claude/rules/always.md": 8, ".claude/rules/api/errors.md": 32, "docs/codes.md": 7,
+        })
+
+    def test_html_comments_on_lines_of_their_own_do_not_count(self) -> None:
+        kept = "Text <!-- here -->\n```html\n<!-- An example -->\n```\n"
+        write(self.root / "CLAUDE.md", "<!-- A note\n@docs/more.md -->\n" + kept)
+        write(self.root / "docs" / "more.md", "x")
+        self.assertEqual(self.loaded(), {"CLAUDE.md": len(kept)})
+
+    def test_the_own_skills_and_commands_of_the_project_are_listed(self) -> None:
+        skills, commands = self.claude / "skills", self.claude / "commands"
+        write(skills / "deploy" / "SKILL.md", skill_text("deploy", "Ships it.", "when_to_use: \"On request.\"\n"))
+        write(skills / "first-line" / "SKILL.md", "---\nname: first-line\n---\n\nThe first line.\nMore.\n")
+        write(skills / "long" / "SKILL.md", skill_text("long", "x" * 2000))
+        write(skills / "quiet" / "SKILL.md", skill_text("quiet", "Quiet.", "disable-model-invocation: 1\n"))
+        write(skills / "group" / "inner" / "SKILL.md", skill_text("inner", "Claude Code does not look here."))
+        write(self.root / "shared" / "linked" / "SKILL.md", skill_text("linked", "Linked."))
+        for name in ("linked", "linked-again"):
+            (skills / name).symlink_to("../../shared/linked")
+        write(commands / "tidy.md", "---\ndescription: Tidies.\n---\nGo.\n")
+        write(commands / "web" / "check.md", "Checks the web.\n")
+        write(commands / "deploy.md", "The skill of the same name hides this.\n")
+        write(commands / "manual.md", "---\ndisable-model-invocation: true\n---\nManual.\n")
+        budget = self.report()["prompt_budget"]
+        characters = listed_characters(
+            ("deploy", "Ships it.", "On request."), ("first-line", "The first line.", ""), ("long", "x" * 1536, ""),
+            ("linked", "Linked.", ""), ("tidy", "Tidies.", ""), ("web:check", "Checks the web.", ""),
+        )
+        self.assertEqual(budget["listed"], [{"plugin": None, "skills": 6, "characters": characters}])
+        self.assertEqual(budget["session_start_characters"], characters)
+
+    def test_a_plugin_skill_linked_into_the_project_counts_once(self) -> None:
+        build_budget_fixture(self.root)
+        (self.claude / "skills").mkdir()
+        (self.claude / "skills" / "beta").symlink_to("../../plugins/two/skills/beta")
+        listed = self.report()["prompt_budget"]["listed"]
+        self.assertEqual([entry["plugin"] for entry in listed], ["one", "two"])
+
+    def test_the_own_skills_of_the_project_are_held_to_the_description_limit_and_compared(self) -> None:
+        build_budget_fixture(self.root, {"budget": {"description_characters": 62, "listed_skills": 1}})
+        shutil.rmtree(self.root / "plugins" / "one")
+        for name in ("own", "other"):
+            write(self.claude / "skills" / name / "SKILL.md", skill_text(name, ALPHA_DESCRIPTION, "when_to_use: wtu\n"))
+        budget = self.report()["prompt_budget"]
+        length = len(ALPHA_DESCRIPTION) + 3
+        self.assertEqual(budget["over"], [
+            "The description of skill %s is %d characters, over the limit of 62." % (name, length)
+            for name in ("other", "own")
+        ])
+        self.assertEqual(budget["similar_descriptions"], [
+            {"skills": ["other", "own"], "overlap": 1.0},
+            {"skills": ["beta", "other"], "overlap": 0.8},
+            {"skills": ["beta", "own"], "overlap": 0.8},
+        ])
 
 
 class EvalsTest(unittest.TestCase):
@@ -489,8 +744,8 @@ class EvalsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def evals(self, now: Any = None) -> Dict[str, Any]:
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+    def evals(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["evals"]
 
     def test_coverage_by_name_prefix_and_tag(self) -> None:
         evals = self.evals()
@@ -502,9 +757,10 @@ class EvalsTest(unittest.TestCase):
         })
         self.assertEqual(evals["skills_without_case"], ["review", "setup"])
 
-    def test_no_results_folder(self) -> None:
+    def test_without_a_record_no_skill_is_measured(self) -> None:
         evals = self.evals()
-        self.assertIsNone(evals["results"])
+        self.assertEqual(evals["results"], {})
+        self.assertEqual(evals["no_gain"], [])
         self.assertEqual(evals["unmeasured"], [
             {"skill": "intake", "reason": "no recorded result"},
             {"skill": "quiet", "reason": "no recorded result"},
@@ -513,141 +769,131 @@ class EvalsTest(unittest.TestCase):
             {"skill": "tagged", "reason": "no recorded result"},
         ])
 
-    def test_results_file_and_changes_after_it(self) -> None:
-        git(self.root, "init", "-q")
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", "first", date="2026-01-10")
-        write(self.root / "plugins" / "one" / "skills" / "tagged" / "SKILL.md", skill_text("tagged", "Changed."))
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", "second", date="2026-03-01")
-        results = self.root / "docs" / "factory" / "evals"
-        write(results / "2026-02-01.json", "{}")
-        write(results / "2026-01-05-run.md", "old")
-        write(results / "README.md", "not dated")
-        write(results / "latest.json", "not dated")
-        now = dt.datetime(2026, 2, 11, 9, 0).astimezone()
-        evals = self.evals(now)
-        self.assertEqual(evals["results"], dict(
-            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=10,
-        ))
-        self.assertEqual(evals["no_gain"], [])
-        self.assertEqual(evals["unmeasured"], [
-            {"skill": "review", "reason": "no eval case"},
-            {"skill": "setup", "reason": "no eval case"},
-            {"skill": "tagged", "reason": "changed after the last recorded result"},
-        ])
 
-    def test_uncommitted_skill_without_git_counts_as_measured(self) -> None:
-        write(self.root / "docs" / "factory" / "evals" / "2026-02-01.json", "{}")
-        unmeasured = self.evals()["unmeasured"]
-        self.assertEqual([u["skill"] for u in unmeasured], ["review", "setup"])
+NO_DIFFERENCE = "no difference recorded: the run was cut short or had no baseline"
+CHANGED = "changed since it was measured"
 
 
-PLAIN_RESULTS = {
-    "cases_passed": None, "cases_total": None, "mean_delta": None,
-    "claude_version": None, "partial": None, "cases": [],
-}
-
-
-def eval_case(name: str, score: Any, delta: Any) -> Dict[str, Any]:
-    return {"name": name, "aggregates": {"score": score, "delta": delta}}
-
-
-class EvalResultsTest(unittest.TestCase):
+class EvalRecordsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "repo"
-        self.root.mkdir()
+        self.skills = self.root / "plugins" / "one" / "skills"
+        self.records = self.root / "docs" / "factory" / "evals"
         plugin_manifest(self.root, "one")
-        skills = self.root / "plugins" / "one" / "skills"
-        evals = self.root / "plugins" / "one" / "evals"
-        cases = {
-            "gain": ["gain-a", "gain-b"], "zero": ["zero-a"], "neg": ["neg-a"], "nulled": ["nulled-a"],
-            "missing": ["missing-a"], "partly": ["partly-a", "partly-b"], "nocase": [],
-        }
-        for skill, names in cases.items():
-            write(skills / skill / "SKILL.md", skill_text(skill, "Does %s." % skill))
-            for name in names:
-                write(evals / name / "prompt.md", "prompt\n")
-        self.results = self.root / "docs" / "factory" / "evals"
+        for skill, cases in (("alpha", ["alpha-a", "alpha-b"]), ("beta", ["beta-a"]), ("nocase", [])):
+            write(self.skills / skill / "SKILL.md", skill_text(skill, "Does %s." % skill))
+            for case in cases:
+                write(self.root / "plugins" / "one" / "evals" / case / "prompt.md", "prompt\n")
 
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+    def report(self) -> Dict[str, Any]:
+        return audit_facts.build_report(self.root, True, str(self.root / "no-claude"), gh=forbidden_gh)
 
     def evals(self) -> Dict[str, Any]:
-        now = dt.datetime(2026, 2, 3, 9, 0).astimezone()
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh, now=now)["evals"]
+        return self.report()["evals"]
 
-    def test_json_results_document(self) -> None:
-        document = {
-            "schemaVersion": 1,
-            "claudeVersion": "2.1.400",
-            "partial": False,
-            "aggregates": {"casesPassed": 5, "casesTotal": 6, "meanDelta": 0.05},
-            "cases": [
-                eval_case("gain-a", 1.0, 0.3),
-                eval_case("gain-b", 1.0, 0),
-                eval_case("zero-a", 0.5, 0),
-                eval_case("neg-a", 0.2, -0.4),
-                eval_case("nulled-a", 0.9, None),
-                eval_case("partly-a", 0.9, -0.1),
-                {"name": "bare"},
-            ],
-        }
-        write(self.results / "2026-02-01.json", json.dumps(document))
+    def reasons(self) -> Dict[str, str]:
+        return {entry["skill"]: entry["reason"] for entry in self.evals()["unmeasured"]}
+
+    def case(self, name: str, delta: Any = 0.5) -> Dict[str, Any]:
+        hashes = {skill["name"]: skill["hash"] for skill in self.report()["skills"]}
+        skill = name.split("-")[0]
+        return {"name": name, "aggregates": {"score": 1.0, "delta": delta}, "skills": {skill: hashes[skill]}}
+
+    def record(self, day: str, *cases: Any) -> None:
+        write(self.records / (day + ".json"), json.dumps({"schemaVersion": 1, "cases": list(cases)}))
+
+    def test_one_case_with_a_difference_and_the_same_hash_measures_a_skill(self) -> None:
+        self.record("2026-02-01", self.case("alpha-b"), self.case("beta-a", 0))
+        self.assertEqual(self.reasons(), {"nocase": "no eval case"})
+
+    def test_a_skill_is_compared_by_its_content_and_not_by_a_date(self) -> None:
+        self.record("2999-01-01", self.case("alpha-a"), self.case("beta-a"))
+        script = self.skills / "beta" / "scripts" / "run.py"
+        write(script, "print(1)\n")
+        self.assertEqual(self.reasons(), {"beta": CHANGED, "nocase": "no eval case"})
+        script.unlink()
+        self.assertNotIn("beta", self.reasons())
+
+    def test_a_case_goes_by_the_name_that_its_prompt_gives(self) -> None:
+        prompt = self.root / "plugins" / "one" / "evals" / "beta-a" / "prompt.md"
+        write(prompt, "---\nname: First of beta\n---\nprompt\n")
+        self.record("2026-02-01", dict(self.case("beta-a"), name="First of beta"))
+        self.assertEqual(self.evals()["by_skill"]["beta"], ["First of beta"])
+        self.assertNotIn("beta", self.reasons())
+
+    def test_each_case_counts_by_the_newest_record_that_holds_it(self) -> None:
+        self.record("2026-02-01", self.case("alpha-a", 0.4), self.case("beta-a", 0.3))
+        self.record("2026-02-03", self.case("beta-a", -0.2))
+        write(self.records / "README.md", "No record.\n")
+        write(self.records / "latest.json", "No record either.\n")
         evals = self.evals()
         self.assertEqual(evals["results"], {
-            "file": "docs/factory/evals/2026-02-01.json", "date": "2026-02-01", "age_days": 2,
-            "cases_passed": 5, "cases_total": 6, "mean_delta": 0.05,
-            "claude_version": "2.1.400", "partial": False,
-            "cases": [
-                {"name": "gain-a", "score": 1.0, "delta": 0.3},
-                {"name": "gain-b", "score": 1.0, "delta": 0},
-                {"name": "zero-a", "score": 0.5, "delta": 0},
-                {"name": "neg-a", "score": 0.2, "delta": -0.4},
-                {"name": "nulled-a", "score": 0.9, "delta": None},
-                {"name": "partly-a", "score": 0.9, "delta": -0.1},
-                {"name": "bare", "score": None, "delta": None},
-            ],
+            "alpha-a": {"file": "docs/factory/evals/2026-02-01.json", "delta": 0.4},
+            "beta-a": {"file": "docs/factory/evals/2026-02-03.json", "delta": -0.2},
         })
-        self.assertEqual(evals["no_gain"], [
-            {"skill": "neg", "cases": ["neg-a"]},
-            {"skill": "zero", "cases": ["zero-a"]},
-        ])
-        self.assertEqual(evals["unmeasured"], [
-            {"skill": "missing", "reason": "not in the last recorded result"},
-            {"skill": "nocase", "reason": "no eval case"},
-        ])
+        self.assertEqual(evals["unmeasured"], [{"skill": "nocase", "reason": "no eval case"}])
+        self.assertEqual(evals["no_gain"], [{"skill": "beta", "cases": ["beta-a"]}])
+        self.record("2026-02-04", self.case("beta-a", None))
+        self.assertEqual(self.reasons()["beta"], NO_DIFFERENCE)
 
-    def test_missing_fields_become_null(self) -> None:
-        write(self.results / "2026-02-01.json", json.dumps({"schemaVersion": 1}))
-        evals = self.evals()
-        self.assertEqual(evals["results"], dict(
-            PLAIN_RESULTS, file="docs/factory/evals/2026-02-01.json", date="2026-02-01", age_days=2,
-        ))
-        self.assertEqual(evals["no_gain"], [])
-        reasons = {u["skill"]: u["reason"] for u in evals["unmeasured"]}
-        self.assertEqual(reasons["gain"], "not in the last recorded result")
+    def test_what_measured_nothing_never_counts_and_the_reason_says_what_it_was(self) -> None:
+        case = self.case("beta-a")
+        unread = "no recorded result; docs/factory/evals/2026-02-01.json "
+        for content, reason in (
+            ("{ broken", unread + "is not valid JSON"),
+            ("[" * 200000, unread + "is not valid JSON"),
+            ("[]", unread + "is not a record with schemaVersion 1"),
+            (json.dumps({"schemaVersion": 2, "cases": [case]}), unread + "is not a record with schemaVersion 1"),
+            (json.dumps({"schemaVersion": 1}), "no recorded result"),
+            (json.dumps({"schemaVersion": 1, "cases": {"beta-a": case}}), "no recorded result"),
+        ):
+            with self.subTest(content=content[:80]):
+                write(self.records / "2026-02-01.json", content)
+                self.assertTrue(self.reasons()["beta"].startswith(reason), self.reasons()["beta"])
+                self.assertEqual(self.evals()["no_gain"], [])
+        for changes, reason in (
+            ({"name": ["beta-a"]}, unread + "holds a case whose name is not text"),
+            ({"name": None}, unread + "holds a case whose name is not text"),
+            ({"aggregates": {"score": 0, "delta": None}}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0}}, NO_DIFFERENCE),
+            ({"aggregates": None}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0, "delta": "0.5"}}, NO_DIFFERENCE),
+            ({"aggregates": {"score": 0, "delta": float("nan")}}, NO_DIFFERENCE),
+            ({"skills": {}}, "no recorded result"),
+            ({"skills": None}, "no recorded result"),
+            ({"skills": {"beta": ["a list"]}}, CHANGED),
+        ):
+            with self.subTest(changes=changes):
+                self.record("2026-02-01", dict(case, **changes), "not an object")
+                self.assertIn(reason, self.reasons()["beta"])
+                self.assertEqual(self.evals()["no_gain"], [])
 
-    def test_plain_shape_for_other_results_files(self) -> None:
-        documents = {
-            "2026-02-01.md": "# Not JSON\n",
-            "2026-02-01.json": "{ broken",
-            "2026-02-01-v2.json": json.dumps({"schemaVersion": 2, "cases": [eval_case("neg-a", 0, -1)]}),
-        }
-        for name, content in documents.items():
-            with self.subTest(file=name):
-                for old in self.results.glob("*") if self.results.is_dir() else []:
-                    old.unlink()
-                write(self.results / name, content)
-                evals = self.evals()
-                self.assertEqual(evals["results"], dict(
-                    PLAIN_RESULTS, file="docs/factory/evals/" + name, date="2026-02-01", age_days=2,
-                ))
-                self.assertEqual(evals["no_gain"], [])
-                self.assertEqual(evals["unmeasured"], [{"skill": "nocase", "reason": "no eval case"}])
+    def test_a_record_that_cannot_be_read_does_not_hide_an_older_one(self) -> None:
+        self.record("2026-02-01", self.case("alpha-a"))
+        write(self.records / "2026-02-02.json", "<<<<<<< HEAD\n")
+        reasons = self.reasons()
+        self.assertNotIn("alpha", reasons)
+        self.assertIn("2026-02-02.json is not valid JSON", reasons["beta"])
 
-    def test_no_results_file_gives_empty_no_gain(self) -> None:
+    def test_two_cases_that_fail_in_two_ways_give_two_reasons(self) -> None:
+        outdated = dict(self.case("alpha-a"), skills={"alpha": "0" * 64})
+        self.record("2026-02-01", outdated, self.case("alpha-b", None))
+        self.assertEqual(self.reasons()["alpha"], "%s; %s" % (CHANGED, NO_DIFFERENCE))
+
+    def test_no_gain_needs_a_measured_difference_of_zero_or_less_in_every_case(self) -> None:
+        for second, expected in (
+            (self.case("alpha-b", -0.3), [{"skill": "alpha", "cases": ["alpha-a", "alpha-b"]}]),
+            (self.case("alpha-b", 0.1), []),
+            (self.case("alpha-b", None), []),
+            (dict(self.case("alpha-b", -0.3), skills={"alpha": "0" * 64}), []),
+        ):
+            with self.subTest(second=second):
+                self.record("2026-02-01", self.case("alpha-a", 0), second)
+                self.assertEqual(self.evals()["no_gain"], expected)
+                self.assertNotIn("alpha", self.reasons())
+        self.record("2026-02-01", self.case("alpha-a", 0))
         self.assertEqual(self.evals()["no_gain"], [])
 
 
@@ -660,8 +906,18 @@ class HandledByPullRequestTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def handled(self) -> Dict[str, Any]:
-        return audit_facts.build_report(self.root, True, None, gh=forbidden_gh)["handled_by_pull_request"]
+    def handled(self, root: Any = None) -> Dict[str, Any]:
+        root = root or self.root
+        return audit_facts.build_report(root, True, str(root / "no-claude"), gh=forbidden_gh)["handled_by_pull_request"]
+
+    def write_report(self, day: str = "2026-03-01", text: str = "") -> None:
+        write(self.root / "docs" / "factory" / "audits" / (day + ".md"), "---\ndate: %s\n---\n%s" % (day, text))
+
+    def commit(self) -> None:
+        if not (self.root / ".git").exists():
+            git(self.root, "init", "-q")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "x")
 
     def write_findings(self) -> None:
         write(self.root / "docs" / "factory" / "findings.md", "\n".join([
@@ -686,17 +942,73 @@ class HandledByPullRequestTest(unittest.TestCase):
             "",
         ]))
 
+    def add_handled(self, line: str) -> None:
+        path = self.root / "docs" / "factory" / "findings.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("\n## Later\n", line + "\n\n## Later\n"), encoding="utf-8")
+
     def test_no_file(self) -> None:
-        self.assertEqual(self.handled(), {"total": 0, "since_last_audit": 0, "areas": {}})
+        self.assertEqual(self.handled(), {"total": 0, "since_last_audit": 0, "areas": {}, "counted_by": None})
 
     def test_no_audit_counts_everything(self) -> None:
         self.write_findings()
-        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 4, "areas": {"verify": 3, "review": 1}})
+        self.assertEqual(self.handled(), {
+            "total": 4, "since_last_audit": 4, "areas": {"verify": 3, "review": 1}, "counted_by": None,
+        })
 
-    def test_lines_before_and_after_the_last_audit(self) -> None:
+    def test_counts_the_lines_that_the_commit_of_the_last_report_did_not_have(self) -> None:
         self.write_findings()
-        write(self.root / "docs" / "factory" / "audits" / "2026-03-01.md", "---\ndate: 2026-03-01\n---\n")
-        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 2, "areas": {"verify": 1, "review": 1}})
+        self.write_report()
+        self.commit()
+        self.assertEqual(self.handled(), {"total": 4, "since_last_audit": 0, "areas": {}, "counted_by": "commit"})
+        self.add_handled("- 2026-01-01 | hooks | open at the audit | x -> pull request #7")
+        self.commit()
+        self.add_handled("- 2026-01-02 | hooks | open at the audit | caf\u00e9 -> pull request #8")
+        self.assertEqual(
+            self.handled(), {"total": 6, "since_last_audit": 2, "areas": {"hooks": 2}, "counted_by": "commit"}
+        )
+        self.write_report(text="Corrected.\n")
+        self.commit()
+        self.assertEqual(self.handled()["since_last_audit"], 2, "a corrected report is not a new audit")
+
+    def test_every_line_is_new_when_the_commit_of_the_last_report_had_no_findings_file(self) -> None:
+        self.write_report()
+        self.commit()
+        self.write_findings()
+        handled = self.handled()
+        self.assertEqual((handled["since_last_audit"], handled["counted_by"]), (4, "commit"))
+
+    def test_works_in_a_folder_of_a_larger_repository(self) -> None:
+        outer = self.root
+        self.root = outer / "product"
+        self.write_findings()
+        self.write_report()
+        self.root, inner = outer, self.root
+        self.commit()
+        self.assertEqual(self.handled(inner)["since_last_audit"], 0)
+        self.assertEqual(self.handled(inner)["counted_by"], "commit")
+
+    def test_falls_back_to_the_dates_without_the_commit_of_the_last_report(self) -> None:
+        by_date = {"total": 4, "since_last_audit": 2, "areas": {"verify": 1, "review": 1}, "counted_by": "date"}
+        self.write_findings()
+        self.write_report()
+        with self.subTest("no git repository"):
+            self.assertEqual(self.handled(), by_date)
+        with self.subTest("no git program"), mock.patch.dict(os.environ, {"PATH": ""}):
+            self.assertEqual(self.handled(), by_date)
+        self.commit()
+        self.add_handled("- 2026-03-06 | review | after the audit | x -> pull request #7")
+        self.commit()
+        clone = self.root / "clone"
+        git(self.root, "clone", "-q", "--depth", "1", "file://%s" % self.root, str(clone))
+        with self.subTest("a shallow clone"):
+            self.assertEqual(self.handled(clone), {
+                "total": 5, "since_last_audit": 3, "areas": {"verify": 1, "review": 2}, "counted_by": "date",
+            })
+        self.write_report("2026-03-05")
+        with self.subTest("a report that is not committed yet"):
+            self.assertEqual(self.handled(), {
+                "total": 5, "since_last_audit": 1, "areas": {"review": 1}, "counted_by": "date",
+            })
 
 
 class ThisRepositoryTest(unittest.TestCase):
@@ -714,6 +1026,7 @@ class ThisRepositoryTest(unittest.TestCase):
         ):
             self.assertIn(key, data)
         self.assertEqual(data["config"]["errors"], [])
+        self.assertEqual([upstream["name"] for upstream in data["upstreams"] if upstream["error"]], [])
 
 
 if __name__ == "__main__":

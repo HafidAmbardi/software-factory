@@ -26,7 +26,7 @@ The intervals for the first two also live in `.factory/config.json` under `caden
 
 ## What each scheduled prompt must say
 
-A scheduled run starts with no memory. Its prompt states: the one job to do, the verify command, what it may touch, when to stop, and that every result is a pull request or a report file, never a push to the default branch.
+A scheduled run starts with no memory. Its prompt opens with the switch: run `gh variable get AGENTS_ENABLED`, and stop if that prints `false`, `0`, `off` or `no`. No such variable means on. Then it states: the one job to do, the verify command, what it may touch, when to stop, and that every result is a pull request or a report file, never a push to the default branch.
 
 For a sweep, for example:
 

@@ -1,15 +1,17 @@
 # Lanes
 
-Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review`, `security-review` and `simplify` are built into Claude Code. If a named skill is not available, do the step with plain judgement and say in the final report which plugin is missing.
+Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review` and `security-review` are built into Claude Code. If a named skill is not available, do the step with plain judgement and say in the final report which plugin is missing.
 
-Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, `.github/`, `.claude/` and infrastructure code; two review rounds; small changes open a pull request.
+Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, infrastructure code, and every file that instructs agents or decides a check (`.github/`, `.claude/`, `.factory/`, `AGENTS.md`, `REVIEW.md`, `scripts/verify`, a scanner's ignore file and the like); two review rounds; small changes open a pull request.
+
+Without a remote, leave out each push and pull request, and nothing else. The report says so. With one, the description of a pull request keeps the headings of the repository's template, and `mattpocock-skills:pr` says how to fill them.
 
 ## Fast
 
 1. Make the change. Where behaviour changes, write the test first with `mattpocock-skills:tdd`. Done when the diff holds the change and, for a behaviour change, a test that failed before it.
 2. Run the quick verify command. Fix and rerun until it passes.
 3. Review the diff with the built-in `code-review` skill at effort `low`.
-4. Commit. If `pull_requests.fast_lane` is true and the repository has a remote, push the branch and open a pull request labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
+4. Commit. If `pull_requests.fast_lane` is true, push the branch and open a pull request labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
 
 ## Bug
 
@@ -17,7 +19,7 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
 2. Commit the failing test on its own, before the fix, so the history shows red then green.
 3. Fix the cause, not the symptom. Rerun the same command, then the full verify command. Done when both pass.
 4. Review the diff with the built-in `code-review` skill at effort `medium`.
-5. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
+5. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
 6. If an existing check should have caught this bug, append one line to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what slipped through> | <pull request or file>`.
 
 ## Full
@@ -32,17 +34,17 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - It is too unclear to size: tell the user to type `/mattpocock-skills:wayfinder`.
 4. Build with `mattpocock-skills:tdd`, one behaviour at a time, at the seams agreed in step 1.
 5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved. With the design flow on, its stage 7 runs here, before the review.
-6. Review. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
-   - bugs: the built-in `code-review` skill at effort `high`;
-   - spec and standards: `mattpocock-skills:code-review`, with the merge base of the default branch as its fixed point;
-   - security, only when a risk path changed: the built-in `security-review` skill.
-7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
+6. Commit, then review, in every round: the reviewers see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
+   - bugs: the built-in `code-review` skill at effort `high`, with the target `<merge base with the default branch>..HEAD`;
+   - spec and standards: `mattpocock-skills:code-review`, with the same merge base as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
+   - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
+7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
 8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
 
 ## Queue
 
-1. Run the sweep's plan, as [SKILL.md](SKILL.md) shows, and take the issues whose action is `queue`, oldest first. The label `ready-for-agent` alone is not enough, because the plan also checks who set it. Skip any whose blocking issues are still open.
+1. Print the sweep's report, as [SKILL.md](SKILL.md) shows. If it says that the AGENTS_ENABLED switch is off, stop and say so. When the user names issues, take those and no others. Else take what is under "Ready for the queue", oldest first. The label `ready-for-agent` is not enough: the sweep checks who set it and what blocks the issue.
 2. Count open pull requests labelled `agent`. If the count has reached `queue.wip_limit`, stop and say so.
-3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the text that `build_from` names (the issue's body, or the one comment with that id and nothing else from the issue), its acceptance criteria and the verify commands. It follows the Fast lane, or the Full lane from step 4 when the ticket came from a spec, and opens a draft pull request labelled `agent` that closes the ticket.
+3. For each ticket, up to the limit: start a subagent in its own worktree. Give it the verify commands and, with the script's full path, the command `sweep.py plan --repo-dir . --item N`. Only the subagent and its reviewers run it, and nobody opens the issue. The subagent picks the lane by the table in [SKILL.md](SKILL.md), starts the Full lane at step 4, and opens a draft pull request labelled `agent` that closes the ticket. When the ticket leaves a question open, it builds nothing and returns the question. If the command prints no `build_from`, somebody without write access wrote or edited the text, and it is not built: the user first writes a brief, a comment with the heading "Agent Brief". On GitLab it never prints a text, so the user gives the brief here.
 4. When a ticket has failed `queue.max_attempts` times, relabel it `ready-for-human`, comment with what was tried, and move on.
 5. Report one line per ticket: its number, the pull request or the reason it was handed back.

@@ -17,13 +17,17 @@
     "plugins/**/skills/**",
     "plugins/**/evals/**",
     "scripts/**",
-    "tests/**"
+    "tests/**",
+    ".betterleaks*",
+    ".gitleaks*",
+    "zizmor.*",
+    "**/osv-scanner.toml"
   ],
   "protected_paths": [],
   "review": { "max_rounds": 2 },
   "pull_requests": { "fast_lane": true },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
-  "sweep": { "writes": "none", "max_items": 10, "stale_days": 14, "trusted_logins": [] },
+  "sweep": { "writes": "none", "max_items": 10, "stale_days": 14 },
   "trust_level": 0,
   "routing": { "reminder": "session" },
   "hooks": {

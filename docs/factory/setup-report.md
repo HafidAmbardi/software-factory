@@ -10,6 +10,8 @@ Setup was run on this repository on 2026-12-14, by hand from the steps in `plugi
 | Changed | `.claude/settings.json` | The owner asked for Claude's attribution lines to be turned off. The settings template got the same block, so the two are identical again. |
 | Identical to the template | `CLAUDE.md` | |
 | Left alone | `.factory/config.json`, `.github/workflows/verify.yml`, `AGENTS.md`, `CODING_STANDARDS.md`, `docs/architecture.md`, `docs/factory/findings.md`, `scripts/verify` | Each is this repository's own, filled-in version of the template. The pull request that carries this report changed all of them except `docs/architecture.md`. Its description gives the reason for each, and none of those changes came from copying a template. |
+| Not copied | `REVIEW.md` | The template came later. It asks about sign-in, access rules and calls that cost money, and this repository has none of them. Copy it when that changes. |
+| Not copied | `scripts/pre-push` | The template came later. It needs Betterleaks on every machine that pushes. Here the secret scan runs in CI, after the push. |
 
 ## Baseline
 
@@ -19,8 +21,9 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 - The repository is private.
 - Merge commits are the only merge method, and a merged branch is deleted. Agents open stacked pull requests here, and squash merging breaks them. The GitHub playbook has the reason.
+- `origin/HEAD` is set in this clone. Claude Code's built-in security review does not start without it, and a repository that was created here and then pushed does not have it.
 - The seven factory labels exist: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `agent`, `risk:high`.
-- CI runs `scripts/verify` on every pull request and on every push to `main`.
+- CI runs `scripts/verify` on every pull request and on every push to `main`. The same job scans the git history for secrets, the workflow files for unsafe patterns and the lock file for known vulnerabilities. Those three tools are not part of `scripts/verify`, which would then need them on every machine. Their first run on 2026-12-14 reported two secrets, both invented passwords in tests, and `.betterleaksignore` now names them. The workflow file and the nine packages of the lock file had no finding. The dependency audit blocks from the first day, without the playbook's trial week, because it has only that one lock file to read.
 
 ## What only the owner can do
 
@@ -53,7 +56,7 @@ The first audit report and experiment record 0001 already existed, so setup took
    JSON
    ```
 
-2. **Install the plugins.** `factory` from this marketplace and `mattpocock-skills` from the official one. Until then a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
+2. **Install the plugins.** `factory` and `mattpocock-skills`, both from this repository's marketplace; the [README](../../README.md#quick-start) has the two commands. Until then a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
 3. **Run the upstream setup command.** After the install, type `/mattpocock-skills:setup-matt-pocock-skills`. Its author lets only the user start it. It sets the issue tracker, the triage labels and the layout of the domain docs.
 4. **Trust the plugin folder for eval runs.** `claude plugin eval` asks once, and only a person may answer. No eval case has been run yet.
 5. **Choose a licence.** The repository has none. The plugin validator reports it, and nobody else may use the code until one is chosen.
@@ -65,4 +68,4 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 1. Decide how `main` is protected (item 1 above).
 2. Run the eval cases once and record the result where the audit can read it.
-3. Review the `mattpocock-skills` pin, which the first audit found 61 commits behind.
+3. Compare Claude Code's own `/run` with `pstack` for trying a change in the running app, on one product repository ([second audit](audits/2026-12-14b.md), finding 8).

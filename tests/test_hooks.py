@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from typing import Any, Dict, List, Optional, Union
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS_DIR = os.path.join(REPO_ROOT, "plugins", "factory", "hooks")
@@ -28,6 +29,11 @@ def isolated_environment(project_dir: str, data_dir: str) -> Dict[str, str]:
     environment["CLAUDE_PROJECT_DIR"] = project_dir
     environment["CLAUDE_PLUGIN_DATA"] = data_dir
     return environment
+
+
+def guard_time_limit() -> float:
+    with open(os.path.join(HOOKS_DIR, "hooks.json"), encoding="utf-8") as handle:
+        return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
 
 
 class HookTestCase(unittest.TestCase):
@@ -51,7 +57,9 @@ class HookTestCase(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(content)
 
-    def run_hook(self, script: str, payload: Union[Dict[str, Any], str]) -> subprocess.CompletedProcess:
+    def run_hook(
+        self, script: str, payload: Union[Dict[str, Any], str], timeout: float = 60
+    ) -> subprocess.CompletedProcess:
         stdin = payload if isinstance(payload, str) else json.dumps(payload)
         return subprocess.run(
             [sys.executable, script],
@@ -59,7 +67,7 @@ class HookTestCase(unittest.TestCase):
             capture_output=True,
             text=True,
             env=isolated_environment(self.project_dir, self.data_dir),
-            timeout=60,
+            timeout=timeout,
         )
 
     def git(self, *args: str) -> None:
@@ -345,16 +353,23 @@ class FingerprintBudgetTest(HookTestCase):
 
 
 class GuardBashTest(HookTestCase):
-    def decision_for(self, command: str, tool_name: str = "Bash") -> Optional[str]:
-        result = self.run_hook(GUARD_BASH, {"tool_name": tool_name, "tool_input": {"command": command}})
+    def answer_for(
+        self, command: str, tool_name: str = "Bash", timeout: float = 60, folder: str = "."
+    ) -> Dict[str, str]:
+        cwd = os.path.normpath(os.path.join(self.project_dir, folder))
+        payload = {"cwd": cwd, "tool_name": tool_name, "tool_input": {"command": command}}
+        result = self.run_hook(GUARD_BASH, payload, timeout)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stderr, "")
         if not result.stdout.strip():
-            return None
-        output = json.loads(result.stdout)["hookSpecificOutput"]
-        self.assertEqual(output["hookEventName"], "PreToolUse")
-        self.assertTrue(output["permissionDecisionReason"])
-        return output["permissionDecision"]
+            return {}
+        answer = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(answer["hookEventName"], "PreToolUse")
+        self.assertRegex(answer["permissionDecisionReason"], r"^The factory guard (?:(?!\. ).)+\.$")
+        return answer
+
+    def decision_for(self, command: str, **options: Any) -> Optional[str]:
+        return self.answer_for(command, **options).get("permissionDecision")
 
     def assert_decisions(self, expected: Optional[str], commands: List[str]) -> None:
         for command in commands:
@@ -390,6 +405,9 @@ class GuardBashTest(HookTestCase):
                 "flyctl volumes destroy vol_123",
                 "kubectl delete namespace prod",
                 "kubectl --context prod delete ns staging",
+                "git push --force \\\n  origin main",
+                "git push -f origin HEAD:refs/heads/main",
+                "(cd app && git push -f origin main)",
             ],
         )
 
@@ -403,6 +421,10 @@ class GuardBashTest(HookTestCase):
                 'psql -c "TRUNCATE TABLE events"',
                 "git reset --hard HEAD~1",
                 "git clean -fdx",
+                "git clean -fd; ls",
+                "(cd app && git clean -fd)",
+                "git reset \\\n  --hard",
+                "git " + "-c a=b " * 25 + "reset --hard",
                 "git push origin feature --force-with-lease",
                 "git push -f origin feature",
                 "git push origin main-feature --force-with-lease",
@@ -442,6 +464,12 @@ class GuardBashTest(HookTestCase):
         self.git("checkout", "-q", "-B", name)
         self.write_config()
 
+    def start_on_main_beside_a_worktree(self) -> None:
+        self.start_on_branch("main")
+        self.write_file("app/code.txt", "hello\n")
+        self.git("branch", "my-branch")
+        self.git("worktree", "add", "-q", os.path.join(self.project_dir, "ignored", "side"), "my-branch")
+
     def test_asks_before_a_push_that_names_the_default_branch(self) -> None:
         self.start_on_branch("my-branch")
         self.assert_decisions(
@@ -455,8 +483,12 @@ class GuardBashTest(HookTestCase):
                 "git push origin +main",
                 "git push origin --delete main",
                 "git push --all origin",
+                "git push --branches origin",
                 "git push --mirror origin",
                 "git -C some/dir push origin main",
+                "git -c http.proxy=x push origin main",
+                "git --git-dir app/.git --work-tree app push origin main",
+                "/usr/bin/git push origin main",
                 "npm test && git push origin main",
                 "cd app; git push origin 'main' 2>&1 | tail -3",
                 "git push origin master",
@@ -467,7 +499,15 @@ class GuardBashTest(HookTestCase):
         self.start_on_branch("main")
         self.assert_decisions(
             "ask",
-            ["git push", "git push origin", "git push -u origin HEAD", "git push --follow-tags", "git push 2>&1 | cat"],
+            [
+                "git push",
+                "git push origin",
+                "git push \\\n  origin",
+                "git push -u origin HEAD",
+                "git push origin @",
+                "git push --follow-tags",
+                "git push 2>&1 | cat",
+            ],
         )
 
     def test_asks_before_a_merge_on_github(self) -> None:
@@ -478,6 +518,8 @@ class GuardBashTest(HookTestCase):
                 "gh pr merge 3 --merge",
                 "gh pr merge --auto --squash",
                 "gh api -X PUT repos/o/r/pulls/3/merge",
+                "gh api -XPUT repos/o/r/pulls/3/merge",
+                "gh api --method=PUT repos/o/r/pulls/3/merge",
                 "gh api repos/o/r/pulls/3/merge --method PUT -f merge_method=merge",
             ],
         )
@@ -506,6 +548,308 @@ class GuardBashTest(HookTestCase):
             ],
         )
 
+    def test_finds_a_push_or_merge_wherever_a_command_can_start(self) -> None:
+        self.start_on_branch("my-branch")
+        self.assert_decisions(
+            "ask",
+            [
+                "(cd app && git push origin main)",
+                "if git push origin main; then echo ok; fi",
+                "if ! git push origin main; then exit 1; fi",
+                "timeout 60 git push origin main",
+                "git push \\\n  origin main",
+                'GIT_SSH_COMMAND="ssh -i key" git push origin main',
+                "echo done # don't stop\ngit push origin main",
+                "git push origin 'refs/heads/*'",
+                "gh -R o/r pr merge 3",
+                "gh pr --repo o/r merge 3 --squash",
+                "gh api \\\n  --method PUT \\\n  /repos/o/r/pulls/3/merge",
+                "gh api -X PUT repos/o/r/pulls/$PR/merge",
+                "gh pr list --json number -q '.[].number' | xargs -n1 gh pr merge --squash",
+                'echo "$(git push origin main 2>&1)"',
+                "echo `git push origin main`",
+                "out=$(gh pr merge 3 --squash) && echo $out",
+                "git push origin HEAD:heads/main",
+                "cat > notes.md <<'EOF'\nIt isn't run\nEOF\ngit push origin main",
+                "git commit -m \"$(cat <<'EOF'\nIt isn't run\nEOF\n)\" && git push origin main",
+                "echo $((1 << 3))\ngit push origin main",
+                'cat <<< ""; git push origin main',
+                'while read -r line; do echo "$line"; done < <(git push origin main 2>&1)',
+                "git commit -m $'It\\'s done' && git push origin main",
+                'open "$URL"#top; git push origin main',
+            ],
+        )
+
+    def test_finds_a_push_behind_every_keyword_and_wrapper(self) -> None:
+        self.write_config()
+        for around in (
+            "for i in 1 2; do {0} && break; done",
+            "while ! {0}; do sleep 5; done",
+            "until {0}; do sleep 5; done",
+            "if a; then {0}; fi",
+            "if a; then b; elif {0}; then c; fi",
+            "if a; then b; else {0}; fi",
+            "release() {{ {0}; }}",
+            "command {0}",
+            "env A=b {0}",
+            "exec {0}",
+            "nohup {0}",
+            "GIT=/usr/bin/git sudo -u me {0}",
+            "time {0}",
+        ):
+            self.assert_decisions("ask", [around.format("git push origin main")])
+
+    def test_finds_a_merge_in_a_graphql_query(self) -> None:
+        self.write_config()
+        mutation = 'mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'
+        self.assert_decisions(
+            "ask",
+            [
+                "gh api graphql -f query='" + mutation + "'",
+                "gh api graphql -f query=\"$(cat <<'EOF'\n" + mutation + '\nEOF\n)"',
+                "QUERY='" + mutation + "'\ngh api graphql -f query=\"$QUERY\"",
+                "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+            ],
+        )
+        self.assert_decisions(
+            None,
+            [
+                "gh api repos/o/r/issues/3/comments -f body='It runs mergePullRequest'",
+                "gh search code graphql mergePullRequest",
+            ],
+        )
+
+    def test_follows_a_branch_change_earlier_in_the_command(self) -> None:
+        self.start_on_main_beside_a_worktree()
+        self.git("branch", "app")
+        self.assert_decisions(
+            None,
+            [
+                "git switch -c fix && git commit -am x && git push -u origin HEAD",
+                "git checkout -b fix; git push",
+                "git checkout app && git push",
+                "git fetch origin && git checkout their-branch && git push",
+                "git checkout my-branch && git push",
+                "git switch -c fix && cd app && git push",
+                "git checkout -b fix && git -C app push",
+                "gh pr checkout 12 && git commit -am x && git push",
+            ],
+        )
+        self.assert_decisions(
+            None,
+            [
+                "git {0} fix origin/main && git push".format(create)
+                for create in ("checkout -b", "checkout -B", "switch -c", "switch -C", "switch --create")
+            ],
+        )
+        self.assert_decisions(
+            "ask",
+            [
+                "git checkout README.md && git push",
+                "git checkout . && git push",
+                "git checkout -- removed.txt && git push",
+                "git checkout my-branch -- README.md && git push",
+            ],
+        )
+        self.git("checkout", "-q", "-b", "other")
+        self.assert_decisions(
+            "ask",
+            [
+                "git checkout main && git merge --no-ff my-branch && git push",
+                "git switch main; git push origin HEAD",
+                "git checkout main && cd app && git push",
+                "git -C . checkout main && git -C . push",
+            ],
+        )
+        self.assert_decisions(
+            None,
+            [
+                "git checkout main && git pull --ff-only; git checkout - && git push",
+                "git checkout main README.md && git push",
+            ],
+        )
+
+    def test_a_branch_that_exists_is_not_created_again(self) -> None:
+        self.start_on_branch("main")
+        self.git("branch", "fix")
+        self.assert_decisions(
+            "ask",
+            [
+                "git checkout -b fix\ngit commit -am x\ngit push",
+                "git switch -c fix; git push",
+                "git switch --create fix origin/main; git push",
+            ],
+        )
+        self.assert_decisions(None, ["git checkout -B fix; git push", "git switch -C fix; git push"])
+
+    def test_a_dash_leads_back_to_the_branch_before(self) -> None:
+        self.start_on_branch("main")
+        self.git("checkout", "-q", "-b", "fix")
+        self.assert_decisions(
+            "ask", ["git checkout - && git merge fix && git push", "git switch -; git push origin HEAD"]
+        )
+        self.assertIsNone(self.decision_for("git checkout - && git pull && git checkout - && git push"))
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.decision_for("git checkout - && git push"))
+
+    def test_follows_a_change_of_folder_earlier_in_the_command(self) -> None:
+        self.start_on_main_beside_a_worktree()
+        self.assert_decisions(
+            None,
+            [
+                "cd ignored/side && git push",
+                "git -C ignored/side push -u origin HEAD",
+                "cd app && cd ../ignored/side && git push",
+                "pushd ignored/side && git push",
+                "git worktree add -b fix ../fix && cd ../fix && git push -u origin HEAD",
+            ],
+        )
+        self.assert_decisions(
+            "ask",
+            [
+                "cd app && git push",
+                "cd -P app && git push",
+                "(cd ignored/side && npm test); git push",
+                "cd ignored/side && npm test && cd - && git push",
+                "pushd ignored/side && npm test && popd && git push",
+                'cd "$(git rev-parse --show-toplevel)" && git push',
+            ],
+        )
+        with mock.patch.dict(os.environ, {"HOME": self.project_dir}):
+            self.assertEqual(self.decision_for("cd ~/app && git push"), "ask")
+
+    def test_the_current_branch_is_that_of_the_folder_the_session_is_in(self) -> None:
+        self.start_on_main_beside_a_worktree()
+        for folder, expected in (("app", "ask"), ("ignored/side", None), ("removed", "ask")):
+            with self.subTest(folder=folder):
+                self.assertEqual(self.decision_for("git push", folder=folder), expected)
+
+    def test_reads_only_refspecs_as_refspecs(self) -> None:
+        self.start_on_branch("main")
+        self.assert_decisions(
+            "ask",
+            [
+                "git push origin > push.log 2>&1",
+                'git push origin > "push-$(date +%s).log"',
+                "git push -o ci.skip origin",
+                "git push --push-option ci.skip origin",
+                'git push -u origin "$(git branch --show-current)"',
+                "git push -u origin $(git rev-parse --abbrev-ref HEAD)",
+                "git push origin `git symbolic-ref --short HEAD`",
+                'git push origin "HEAD:refs/heads/$(git branch --show-current)"',
+                "git remote | xargs -n1 git push",
+            ],
+        )
+        self.assert_decisions(
+            None,
+            [
+                "git push origin my-branch > main",
+                "git push --tags",
+                "git push -n origin main",
+                "git push origin 'refs/tags/*'",
+                "git push origin 'refs/heads/feature/*'",
+                "git branch -r --merged | sed 's/origin.//' | xargs -n1 git push origin --delete",
+                "git push --help",
+                "git push -h",
+                "gh api repos/o/r/pulls/3/merge",
+                "gh api -X PUT repos/o/r/pulls/3/update-branch && gh pr view 3 --json mergeable",
+                "gh pr merge --help",
+                "gh pr merge 3 --disable-auto",
+            ],
+        )
+
+    def test_passes_every_shape_when_it_is_only_mentioned(self) -> None:
+        shapes = [
+            "git push origin main",
+            "git push -u origin main",
+            "git push origin HEAD:main",
+            "git push origin my-branch:main",
+            "git push origin refs/heads/my-branch:refs/heads/main",
+            "git push origin +main",
+            "git push origin --delete main",
+            "git push --all origin",
+            "git -C some/dir push origin main",
+            "git push",
+            "git push origin",
+            "git push -u origin HEAD",
+            "npm test && git push origin main",
+            "gh pr merge 3 --merge",
+            "gh pr merge --auto --squash",
+            "gh api -X PUT repos/o/r/pulls/3/merge",
+        ]
+        self.start_on_branch("main")
+        for mention in (
+            'echo "{}"',
+            "git commit -m 'Run the tests, then {}'",
+            'git commit -m "Say why:\n{}\nasks"',
+            "cat > notes.md <<'EOF'\nIt isn't run:\n{}\nEOF",
+            "git commit -m \"$(cat <<'EOF'\nIt isn't run:\n{}\nEOF\n)\"",
+        ):
+            self.assert_decisions(None, [mention.format(shape) for shape in shapes])
+
+    def test_finds_the_end_of_a_here_document(self) -> None:
+        self.start_on_branch("main")
+        for start, end in (
+            ("<<'END-OF-TEXT'", "END-OF-TEXT"),
+            ('<< "END OF TEXT"', "END OF TEXT"),
+            ("<<\\EOF", "EOF"),
+            ("<<-EOF", "\tEOF"),
+        ):
+            document = "cat > notes.md " + start + "\n{0}\n" + end + "\n"
+            self.assert_decisions(None, [document.format("git push") + "git status"])
+            self.assert_decisions("ask", [document.format("It isn't run") + "git push"])
+        self.assertIsNone(self.decision_for("cat > notes.md <<EOF\n\tEOF\ngit push\nEOF"))
+        self.assertEqual(self.decision_for("sleep $((1 << tries))\ngit push origin main"), "ask")
+
+    def test_a_long_command_is_judged_well_within_the_time_limit(self) -> None:
+        self.start_on_branch("my-branch")
+        units = [
+            "rm ", "git clean ", "git -c ", "kubectl ", "\n", "a;", "a ", "(", "$(", "`", "git push ", "git push;",
+            "git push origin b;", "cd app;git push;cd ..;", "git push 'x", "gh api graphql;",
+        ]
+        commands = [unit * (400000 // len(unit)) + "\ngit push origin my-branch" for unit in units]
+        commands += ["rm " * 60000 + "-" + "r" * 200000 + "!", "git push " * 20000 + "-" + "f" * 200000 + "!"]
+        commands += ["git push origin " + "a" * 400000]
+        commands += ["git push origin b\ncat <<EOF\n" + "KEY=value\n" * 40000 + "EOF"]
+        commands += ["cd " + "a/" * 458 + ";" + "".join("git -C %d checkout x;" % n for n in range(16000)) + "git push"]
+        for command in commands:
+            with self.subTest(command=command[:40]):
+                self.assertIsNone(self.decision_for(command, timeout=guard_time_limit() / 2))
+        self.assertEqual(self.decision_for("git push <<A\n" * 30000, timeout=guard_time_limit() / 2), "ask")
+
+    def test_asks_when_it_cannot_find_out_in_time(self) -> None:
+        self.start_on_branch("my-branch")
+        many = "".join("git -C repo{0} push;".format(n) for n in range(20000))
+        self.assertEqual(self.decision_for(many, timeout=guard_time_limit()), "ask")
+        self.assertIsNone(self.decision_for("cd " + "a/" * 5000 + " && git push"))
+        self.write_file("ignored/bin/git", '#!/bin/sh\nexec sleep "$SECONDS_PER_ANSWER"\n')
+        os.chmod(os.path.join(self.project_dir, "ignored", "bin", "git"), 0o755)
+        slow_first = os.path.join(self.project_dir, "ignored", "bin") + os.pathsep + os.environ["PATH"]
+        for seconds, command in (
+            ("20", "git push"),
+            ("20", "git push origin main"),
+            ("1", "".join("git -C repo{0} push;".format(n) for n in range(10))),
+        ):
+            with self.subTest(command=command):
+                with mock.patch.dict(os.environ, {"PATH": slow_first, "SECONDS_PER_ANSWER": seconds}):
+                    self.assertEqual(self.decision_for(command, timeout=guard_time_limit()), "ask")
+
+    def test_a_push_to_main_asks_when_git_gives_no_answer(self) -> None:
+        self.start_on_branch("my-branch")
+        with mock.patch.dict(os.environ, {"PATH": self.data_dir}):
+            self.assert_decisions("ask", ["git push origin main", "git push origin my-branch main"])
+            self.assertIsNone(self.decision_for("git push"))
+        self.assert_decisions("ask", ["cd 'a\0b' && git push origin my-branch main"])
+        self.git("symbolic-ref", "HEAD", os.fsdecode(b"refs/heads/caf\xe9"))
+        self.assert_decisions("ask", ["git push origin main", "git push origin HEAD main"])
+        self.assertIsNone(self.decision_for("git push"))
+
+    def test_a_tag_with_the_name_of_the_branch_changes_nothing(self) -> None:
+        self.start_on_branch("main")
+        self.git("tag", "main")
+        self.assert_decisions("ask", ["git push", "git push -u origin HEAD", "git push origin refs/heads/main"])
+        self.assertIsNone(self.decision_for("git push origin refs/tags/main"))
+
     def test_the_default_branch_can_have_another_name(self) -> None:
         self.start_on_branch("trunk")
         self.assertIsNone(self.decision_for("git push"))
@@ -522,20 +866,60 @@ class GuardBashTest(HookTestCase):
         self.assertIsNone(self.decision_for("terraform destroy", tool_name="Write"))
 
     def test_guard_allow_skips_the_guard(self) -> None:
-        self.write_config({"guard": {"allow": ["^terraform destroy -target=module\\.scratch", "("]}})
+        unusable = ["(", "a{99999999999999999999}", "(" * 5000]
+        self.write_config({"guard": {"allow": ["^terraform destroy -target=module\\.scratch", *unusable]}})
         self.assertIsNone(self.decision_for("terraform destroy -target=module.scratch"))
         self.assertEqual(self.decision_for("terraform destroy"), "deny")
+
+    def test_the_documented_pattern_for_auto_merge_allows_nothing_else(self) -> None:
+        pattern = "^gh pr merge --auto --merge( [0-9]+)?$"
+        with open(os.path.join(REPO_ROOT, "docs", "reference.md"), encoding="utf-8") as handle:
+            self.assertIn(pattern, handle.read())
+        self.write_config({"guard": {"allow": [pattern]}})
+        self.assert_decisions(None, ["gh pr merge --auto --merge", "gh pr merge --auto --merge 12"])
+        self.assert_decisions(
+            "ask", ["gh pr merge --merge 12", "gh pr merge --auto --merge 12\ngit push origin main"]
+        )
+        self.assert_decisions(
+            "deny",
+            [
+                "git push --force origin main && gh pr merge --auto --merge",
+                "gh pr merge --auto --merge; git push --force origin main",
+            ],
+        )
 
     def test_disabled_guard_does_nothing(self) -> None:
         self.write_config({"hooks": {"guard_bash": False}})
         self.assertIsNone(self.decision_for("rm -rf /"))
 
+    def test_the_reason_says_what_the_command_would_do(self) -> None:
+        self.start_on_branch("main")
+        for effect, commands in {
+            "pushes to the default branch": ["git push", "git push origin my-branch main", "git push --all origin"],
+            "overwrites the default branch": [
+                "git push origin +main",
+                "git push --mirror origin",
+                "git push --force",
+                "git push -uf origin HEAD",
+                "git push --force-with-lease=main origin 'main'",
+            ],
+            "deletes the default branch": [
+                "git push origin --delete main",
+                "git push -d origin main",
+                "git push origin :main",
+                "git push origin :refs/heads/main",
+            ],
+            "merges a pull request": ["gh pr merge 3", "gh api -X PUT repos/o/r/pulls/3/merge"],
+        }.items():
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertIn(effect, self.answer_for(command)["permissionDecisionReason"])
+
     def test_reasons_do_not_mention_the_escape_hatch(self) -> None:
         self.write_config()
-        for command in ("terraform destroy", "git reset --hard"):
+        for command in ("terraform destroy", "git reset --hard", "git push origin main", "gh pr merge 3"):
             with self.subTest(command=command):
-                result = self.run_hook(GUARD_BASH, {"tool_name": "Bash", "tool_input": {"command": command}})
-                reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                reason = self.answer_for(command)["permissionDecisionReason"]
                 self.assertNotIn("guard.allow", reason)
                 self.assertNotIn("config.json", reason)
 

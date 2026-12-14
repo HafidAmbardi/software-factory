@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 
 quick() {
   python3 scripts/check_repo.py
-  python3 -m unittest discover -s tests
+  files="$(find tests -name 'test*.py' -exec basename {} \;)"
+  printf '%s\n' "${files:-test*.py}" |
+    xargs -n 1 -P "$(getconf _NPROCESSORS_ONLN)" python3 -m unittest discover -q -s tests -p
 }
 
 runnable() {

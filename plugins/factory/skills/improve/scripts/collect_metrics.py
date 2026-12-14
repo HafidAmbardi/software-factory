@@ -43,6 +43,13 @@ GH_TIMEOUT_SECONDS = 20
 PR_LIST_LIMIT = 200
 CHECK_LOOKUP_LIMIT = 100
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
+COMMITS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(first: 100) { nodes { commit { message statusCheckRollup { state } } } }
+    }
+  }
+}"""
 CO_AUTHOR_CLAUDE = re.compile(r"^\s*co-authored-by:.*claude", re.IGNORECASE | re.MULTILINE)
 SNAPSHOT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
 GITHUB_REMOTE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
@@ -130,20 +137,16 @@ def rate(numerator: int, denominator: int) -> Optional[float]:
     return round(numerator / denominator, 4)
 
 
-def is_agent_pr(pr: Dict[str, Any]) -> bool:
+def is_agent_pr(pr: Dict[str, Any]) -> Optional[bool]:
     labels = pr.get("labels") if isinstance(pr.get("labels"), list) else []
     for label in labels:
         name = label.get("name") if isinstance(label, dict) else label
         if isinstance(name, str) and name.strip().lower() == "agent":
             return True
-    commits = pr.get("commits") if isinstance(pr.get("commits"), list) else []
-    for commit in commits:
-        if not isinstance(commit, dict):
-            continue
-        message = commit.get("message")
-        if isinstance(message, str) and CO_AUTHOR_CLAUDE.search(message):
-            return True
-    return False
+    commits = pr.get("commits")
+    if not commits:
+        return None
+    return any(CO_AUTHOR_CLAUDE.search(commit["message"]) for commit in commits)
 
 
 def is_revert_pr(pr: Dict[str, Any]) -> bool:
@@ -174,7 +177,7 @@ def summarize_pull_requests(
 ) -> Dict[str, Any]:
     start = as_utc(now) - dt.timedelta(days=days)
     merged = 0
-    agent_merged = 0
+    by_agent: List[Optional[bool]] = []
     reverts = 0
     added = 0
     deleted = 0
@@ -188,8 +191,7 @@ def summarize_pull_requests(
         if merged_at is None or merged_at < start:
             continue
         merged += 1
-        if is_agent_pr(pr):
-            agent_merged += 1
+        by_agent.append(is_agent_pr(pr))
         if is_revert_pr(pr):
             reverts += 1
         added += int_value(pr.get("additions"))
@@ -204,7 +206,7 @@ def summarize_pull_requests(
                 passed += 1
     return {
         "merged": merged,
-        "agent_merged": agent_merged,
+        "agent_merged": None if None in by_agent else by_agent.count(True),
         "first_pass_ci_rate": rate(passed, checked),
         "median_hours_to_merge": round(statistics.median(hours), 2) if hours else None,
         "reverts": reverts,
@@ -461,14 +463,19 @@ def git_origin_slug(repo: Path) -> Optional[str]:
     return "%s/%s" % (match.group(1), match.group(2))
 
 
-def commits_of(answer: Any) -> List[Dict[str, str]]:
-    commits: List[Dict[str, str]] = []
-    for row in answer if isinstance(answer, list) else []:
-        sha = row.get("sha") if isinstance(row, dict) else None
-        detail = row.get("commit") if isinstance(row, dict) else None
-        message = detail.get("message") if isinstance(detail, dict) else None
-        if isinstance(sha, str) and sha:
-            commits.append({"oid": sha, "message": message if isinstance(message, str) else ""})
+def commits_of(answer: Any) -> List[Dict[str, Any]]:
+    for key in ("data", "repository", "pullRequest", "commits", "nodes"):
+        answer = answer.get(key) if isinstance(answer, dict) else None
+    commits: List[Dict[str, Any]] = []
+    for node in answer if isinstance(answer, list) else []:
+        detail = node.get("commit") if isinstance(node, dict) else None
+        if isinstance(detail, dict):
+            message = detail.get("message")
+            checks = detail.get("statusCheckRollup")
+            commits.append({
+                "message": message if isinstance(message, str) else "",
+                "state": checks.get("state") if isinstance(checks, dict) else None,
+            })
     return commits
 
 
@@ -481,7 +488,7 @@ def fetch_pull_requests(
         prs = gh([
             "pr", "list", "--repo", slug, "--state", "merged",
             "--limit", str(PR_LIST_LIMIT), "--search", "merged:>=%s" % since,
-            "--json", "number,title,body,createdAt,mergedAt,headRefName,additions,deletions,labels",
+            "--json", "number,title,body,createdAt,mergedAt,additions,deletions,labels",
         ])
     except _GhError as exc:
         return None, ["Pull request data unavailable: %s." % exc]
@@ -489,6 +496,7 @@ def fetch_pull_requests(
         return None, ["Pull request data unavailable: unexpected response from gh."]
     if len(prs) >= PR_LIST_LIMIT:
         notes.append("The pull request list hit the limit of %d; older ones in the window are missing." % PR_LIST_LIMIT)
+    owner, name = slug.split("/", 1)
     conclusions: Dict[int, List[Any]] = {}
     failures = 0
     looked_up = 0
@@ -500,21 +508,25 @@ def fetch_pull_requests(
             continue
         looked_up += 1
         try:
-            pr["commits"] = commits_of(gh(["api", "repos/%s/pulls/%d/commits?per_page=100" % (slug, pr["number"])]))
-            if not pr["commits"]:
-                continue
-            data = gh(["api", "repos/%s/commits/%s/check-runs?per_page=100" % (slug, pr["commits"][0]["oid"])])
+            pr["commits"] = commits_of(gh([
+                "api", "graphql", "-f", "query=" + COMMITS_QUERY,
+                "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=%d" % pr["number"],
+            ]))
         except _GhError:
             failures += 1
             continue
-        runs = data.get("check_runs") if isinstance(data, dict) else None
-        if isinstance(runs, list):
-            conclusions[pr["number"]] = [r.get("conclusion") for r in runs if isinstance(r, dict)]
+        conclusions[pr["number"]] = [commit["state"] for commit in pr["commits"] if commit["state"]][:1]
     if failures:
         notes.append(
             "Commits or check runs could not be read for %d pull requests; they are left out of the rate." % failures
         )
-    return summarize_pull_requests(prs, conclusions, now, days), notes
+    block = summarize_pull_requests(prs, conclusions, now, days)
+    if block["agent_merged"] is None:
+        notes.append(
+            "agent_merged is null: it depends on the commits of pull requests without the label `agent`, "
+            "and some of those were not read."
+        )
+    return block, notes
 
 
 def project_folder(projects: Path, checkout: Path) -> Path:

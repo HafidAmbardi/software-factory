@@ -4,7 +4,6 @@ import datetime as dt
 import importlib.util
 import io
 import json
-import re
 import sys
 import tempfile
 import unittest
@@ -44,11 +43,10 @@ def pr(number: int, hours: float, title: str = "Change", body: str = "", labels:
         "body": body,
         "createdAt": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mergedAt": merged.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "headRefName": "branch-%d" % number,
         "additions": 10,
         "deletions": 2,
         "labels": labels or [],
-        "commits": commits or [{"oid": "%040d" % number, "message": "Do it"}],
+        "commits": commits or [{"message": "Do it"}],
     }
 
 
@@ -60,7 +58,7 @@ class SummarizePullRequestsTest(unittest.TestCase):
     def test_counts_and_rates(self) -> None:
         prs = [
             pr(1, 2, labels=[{"name": "agent"}]),
-            pr(2, 4, commits=[{"oid": "a", "message": "Fix\n\nBody\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
+            pr(2, 4, commits=[{"message": "Fix\n\nBody\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"}]),
             pr(3, 6, title="Revert \"Change\""),
             pr(4, 8, body="This reverts commit abc."),
             pr(5, 10),
@@ -88,6 +86,11 @@ class SummarizePullRequestsTest(unittest.TestCase):
         self.assertIsNone(result["first_pass_ci_rate"])
         self.assertIsNone(result["revert_rate"])
         self.assertIsNone(result["median_hours_to_merge"])
+
+    def test_a_lookup_that_gave_no_commits_leaves_the_number_of_agent_pull_requests_unknown(self) -> None:
+        result = collect_metrics.summarize_pull_requests([dict(pr(1, 1), commits=[]), pr(2, 1)], {}, NOW, 30)
+        self.assertEqual(result["merged"], 2)
+        self.assertIsNone(result["agent_merged"])
 
     def test_no_check_runs_gives_null_rate(self) -> None:
         result = collect_metrics.summarize_pull_requests([pr(1, 1)], {}, NOW, 30)
@@ -307,25 +310,32 @@ class CommandLineTest(unittest.TestCase):
         previous = collect_metrics.read_previous(self.out, "2000-02-01.json")
         self.assertEqual(previous["pull_requests"]["first_pass_ci_rate"], 1.0)
 
-    def network_snapshot(self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = ()) -> Dict[str, Any]:
+    def network_snapshot(
+        self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = (), states: Any = None
+    ) -> Dict[str, Any]:
         self.calls: List[List[str]] = []
+
+        def commits_of(number: int) -> List[Dict[str, Any]]:
+            if number in broken:
+                raise collect_metrics._GhError("gh exited with status 1")
+            return [
+                {
+                    "message": (messages or {}).get(number, "Do it") if index == 0 else "Go on",
+                    "statusCheckRollup": {"state": state} if state else None,
+                }
+                for index, state in enumerate((states or {}).get(number, ["SUCCESS", None]))
+            ]
 
         def fake_gh(args: List[str]) -> Any:
             self.calls.append(args)
             if args[:2] == ["pr", "list"]:
                 return [{key: value for key, value in entry.items() if key != "commits"} for entry in prs]
-            commits = re.match(r"repos/o/r/pulls/(\d+)/commits\?per_page=100$", args[-1])
-            if commits:
-                number = int(commits.group(1))
-                if number in broken:
-                    raise collect_metrics._GhError("gh exited with status 1")
-                return [
-                    {"sha": "%d-first" % number, "commit": {"message": (messages or {}).get(number, "Do it")}},
-                    {"sha": "%d-second" % number, "commit": {"message": "Fix the first"}},
-                ]
-            if re.match(r"repos/o/r/commits/\d+-first/check-runs\?per_page=100$", args[-1]):
-                return {"check_runs": [{"conclusion": "success"}]}
-            raise AssertionError(args)
+            self.assertEqual(args[:2], ["api", "graphql"])
+            self.assertIn("owner=o", args)
+            self.assertIn("name=r", args)
+            number = int(args[-1].replace("number=", ""))
+            nodes = [{"commit": commit} for commit in commits_of(number)]
+            return {"data": {"repository": {"pullRequest": {"commits": {"nodes": nodes}}}}}
 
         return collect_metrics.build_snapshot(
             self.root, "o/r", 30, [self.transcripts], self.out, False, NOW, gh=fake_gh,
@@ -337,6 +347,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 1.0)
         self.assertAlmostEqual(snapshot["per_merged_pr"]["user_prompts"], round(1 / 12, 2))
         self.assertEqual(snapshot["alarms"], [])
+
+    def test_the_first_pass_rate_reads_the_first_push_and_not_the_first_commit(self) -> None:
+        snapshot = self.network_snapshot([pr(1, 1), pr(2, 1), pr(3, 1)], states={
+            1: [None, None, "SUCCESS"],
+            2: [None, "FAILURE", "SUCCESS"],
+            3: [None, None],
+        })
+        self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 0.5)
 
     def test_the_list_call_leaves_out_commits_which_github_refuses_for_more_than_49_pull_requests(self) -> None:
         self.network_snapshot([pr(1, 1)])
@@ -356,10 +374,26 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 1.0)
         self.assertTrue(any("could not be read for 1 pull requests" in note for note in snapshot["notes"]), snapshot["notes"])
 
+    def test_the_number_of_agent_pull_requests_is_null_when_commits_it_depends_on_were_not_read(self) -> None:
+        labelled = pr(101, 1, labels=[{"name": "agent"}])
+        outside = pr(101, 1, merged_days_ago=30.5)
+        hundred = [pr(i, 1) for i in range(1, 101)]
+        for name, prs, broken, expected in (
+            ("a lookup failed", [pr(1, 1), pr(2, 1), labelled], (2,), None),
+            ("a lookup was not made", hundred + [pr(101, 1)], (), None),
+            ("the label decides without a lookup", hundred + [labelled], (), 1),
+            ("merged before the window", hundred + [outside], (), 0),
+        ):
+            with self.subTest(name):
+                snapshot = self.network_snapshot(prs, broken=broken)
+                self.assertEqual(snapshot["pull_requests"]["agent_merged"], expected)
+                notes = [note for note in snapshot["notes"] if note.startswith("agent_merged is null")]
+                self.assertEqual(len(notes), 1 if expected is None else 0, snapshot["notes"])
+
     def test_commits_and_checks_are_read_for_the_first_hundred_only(self) -> None:
         snapshot = self.network_snapshot([pr(i, 1) for i in range(1, 103)])
         self.assertEqual(snapshot["pull_requests"]["merged"], 102)
-        self.assertEqual(sum(1 for call in self.calls if "/pulls/" in call[-1]), 100)
+        self.assertEqual(sum(1 for call in self.calls if call[0] == "api"), 100)
         self.assertTrue(any("first 100 pull requests only" in note for note in snapshot["notes"]), snapshot["notes"])
 
 

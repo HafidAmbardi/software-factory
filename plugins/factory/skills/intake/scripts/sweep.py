@@ -26,7 +26,8 @@ sets the label when the rules still ask for exactly that, and then removes the
 other state labels. It prints added (a count for each label), refused (a list of
 item and reason) and left (how many wait for another run). A refused item and a
 failed call leave the exit status at 0. The run ends early when no write is
-allowed any more, or at HTTP 403 or 429, GitHub's answers to too many requests.
+allowed any more, or when GitHub says that there were too many requests: by HTTP
+403 or 429, or by the words "rate limit" whatever the status.
 
 judge records a verdict on one issue, first in the sweep's one comment there and
 then as the label ready-for-agent, needs-info or ready-for-human. It prints
@@ -94,7 +95,8 @@ ACTIONS = READ_ACTIONS + (JUDGE,) + tuple(SET_LABEL + label for label in SETTABL
 LOOKUP_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 WRITE_PERMISSIONS = ("admin", "write")
 SWITCH_OFF_VALUES = ("false", "0", "off", "no")
-RATE_LIMIT_STATUSES = (403, 429)
+RATE_LIMIT = "rate limit"
+TOO_MANY_REQUESTS = ("HTTP 403", "HTTP 429", RATE_LIMIT)
 FAILED_BUCKETS = ("fail", "cancel")
 NOT_MERGEABLE_YET = {
     "BLOCKED": "GitHub does not let it merge yet: a required check or review is missing",
@@ -114,7 +116,7 @@ BLOCKED_BY = re.compile(r"^[^\w\n]*blocked by\b.*(?:\n[ \t]*(?:[-*].*)?\r?$)*", 
 CLOSING_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 MENTION = re.compile(r"@[A-Za-z0-9_]")
-HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
+HTTP_STATUS = re.compile(r"\bHTTP \d{3}\b")
 SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(\S+)$")
 HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?")
 PATH_SEGMENT = re.compile(r"(?!\.+\Z)[A-Za-z0-9_.-]+")
@@ -169,9 +171,9 @@ class GateClosed(Refused):
 
 
 class ApiFailure(SweepError):
-    def __init__(self, call: str, status: Optional[int] = None) -> None:
-        super().__init__("%s failed%s" % (call, " (HTTP %d)" % status if status else ""))
-        self.status = status
+    def __init__(self, call: str, why: str = "") -> None:
+        super().__init__("%s failed%s" % (call, " (%s)" % why if why else ""))
+        self.why = why
 
 
 @dataclass
@@ -330,6 +332,12 @@ def unexpected(call: str) -> SweepError:
     return SweepError("%s gave an answer the sweep cannot read" % call)
 
 
+def failure_of(call: str, stderr: str) -> ApiFailure:
+    # gh and glab say why only on stderr. GitHub answers a used-up GraphQL limit with status 200, so only the words tell it.
+    status = HTTP_STATUS.search(stderr)
+    return ApiFailure(call, RATE_LIMIT if RATE_LIMIT in stderr.lower() else status.group(0) if status else "")
+
+
 def parse_remote(url: str) -> Optional[Tuple[str, str]]:
     text = url.strip()
     if "://" in text:
@@ -401,7 +409,7 @@ def load_settings(read: Callable[[], Any]) -> Settings:
         config = read()
     except ApiFailure as failure:
         config = None
-        if failure.status == 404:
+        if failure.why == "HTTP 404":
             problem = "does not exist on the default branch"
     if not isinstance(config, dict):
         settings.notes.append("%s %s, so the defaults hold." % (CONFIG_FILE, problem))
@@ -435,7 +443,7 @@ class Api:
         except FileNotFoundError as exc:
             raise SweepError("%s is not installed" % self.program) from exc
         except subprocess.TimeoutExpired as exc:
-            raise ApiFailure(call) from exc
+            raise ApiFailure(call, "no answer within %d seconds" % timeout) from exc
         except OSError as exc:
             raise SweepError("%s could not be started" % self.program) from exc
 
@@ -455,9 +463,7 @@ class Api:
         call = "%s %s" % (method, path)
         completed = self.run(arguments, call, payload, PAGED_TIMEOUT_SECONDS if paginate else API_TIMEOUT_SECONDS)
         if completed.returncode != 0:
-            # gh and glab report a failed request only on stderr, as "<program>: <message> (HTTP <status>)".
-            status = HTTP_STATUS.search(completed.stderr)
-            raise ApiFailure(call, int(status.group(1)) if status else None)
+            raise failure_of(call, completed.stderr)
         try:
             return parse_documents(completed.stdout)
         except ValueError as exc:
@@ -511,7 +517,7 @@ class Tracker:
                 self.access[login] = self.has_write_access(account)
             except ApiFailure as failure:
                 if ends_the_run(failure):
-                    raise ApiFailure("the lookup of an account", failure.status) from failure
+                    raise ApiFailure("the lookup of an account", failure.why) from failure
                 raise Unread("the write access of an account could not be read") from failure
         return "trusted" if self.access[login] else "untrusted"
 
@@ -605,7 +611,7 @@ class GitHub(Tracker):
         try:
             answer = self.api.get("%s/collaborators/%s/permission" % (self.base, quote(account.login, safe="")))
         except ApiFailure as failure:
-            if failure.status == 404 or (viewer and failure.status == 403):
+            if failure.why == "HTTP 404" or (viewer and failure.why == "HTTP 403"):
                 return False
             raise
         return dig(answer, "permission") in WRITE_PERMISSIONS
@@ -615,7 +621,7 @@ class GitHub(Tracker):
         try:
             value = dig(self.api.get("%s/actions/variables/AGENTS_ENABLED" % self.base), "value")
         except ApiFailure as failure:
-            return (True, None) if failure.status == 404 else (False, unreadable)
+            return (True, None) if failure.why == "HTTP 404" else (False, unreadable)
         if not isinstance(value, str):
             return False, unreadable
         return value.strip().lower() not in SWITCH_OFF_VALUES, None
@@ -835,7 +841,7 @@ class GitHub(Tracker):
         try:
             return [text_of(dig(row, "bucket")) for row in json.loads(completed.stdout)]
         except (TypeError, ValueError) as exc:
-            raise ApiFailure(call) from exc
+            raise failure_of(call, completed.stderr) from exc
 
     def comments_since_the_push(self, item: Dict[str, Any], author: Account) -> Optional[int]:
         pushes = [parse_time(dig(row, "commit", "committedDate")) for row in nodes(item, "commits")]
@@ -912,7 +918,7 @@ class GitLab(Tracker):
         try:
             member = self.api.get("%s/members/all/%d" % (self.base, account.user_id))
         except ApiFailure as failure:
-            if failure.status == 404:
+            if failure.why == "HTTP 404":
                 return False
             raise
         if not is_count(dig(member, "access_level")) or member["access_level"] < GITLAB_WRITE_LEVEL:
@@ -1252,7 +1258,7 @@ def live_entry(tracker: GitHub, number: int, action: str, now: dt.datetime) -> E
 
 
 def ends_the_run(problem: Exception) -> bool:
-    return isinstance(problem, GateClosed) or (isinstance(problem, ApiFailure) and problem.status in RATE_LIMIT_STATUSES)
+    return isinstance(problem, GateClosed) or (isinstance(problem, ApiFailure) and problem.why in TOO_MANY_REQUESTS)
 
 
 def run_label(tracker: GitHub, now: dt.datetime) -> Dict[str, Any]:

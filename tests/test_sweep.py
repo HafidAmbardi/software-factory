@@ -2949,7 +2949,7 @@ class ExitStatusTest(unittest.TestCase):
                 world = GitHubWorld(self)
                 for number in (1, 2):
                     world.green_pull(number)
-                world.route(*call.split(" "), {"errors": [{"type": "RATE_LIMITED"}]}, error=error)
+                world.route(*call.split(" "), raw='{"errors": []}' if call.startswith("QUERY") else "", error=error)
                 self.assertEqual(world.run("plan"), (2, "", "sweep: %s failed (rate limit)\n" % reason))
                 self.assertEqual(world.requested()[-1], call)
 

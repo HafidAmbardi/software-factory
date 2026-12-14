@@ -1725,9 +1725,9 @@ class SecurityTest(unittest.TestCase):
             with self.subTest(number=item["number"]):
                 self.assertNotIn("title", item)
                 self.assertNotIn("body", item)
-        for form in ("json", "report"):
+        for form in ((), ("--format", "report"), *(("--item", str(number)) for number in range(1, 5))):
             with self.subTest(form=form):
-                status, out, err = world.run("plan", "--format", form)
+                status, out, err = world.run("plan", *form)
                 self.assertEqual(status, 0)
                 self.assertNotIn(self.token, out + err)
 

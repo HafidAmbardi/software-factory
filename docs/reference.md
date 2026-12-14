@@ -245,7 +245,7 @@ Plans and carries out one sweep of the open issues and pull requests (decision 0
 What it trusts:
 
 - An account is trusted when it has write or admin permission, or on GitLab the Developer role or a higher one. A bot never is. A lookup that fails is not kept, and the item it was needed for is only reported.
-- A text is trusted when its author is, and everybody else who edited it by GitHub's own history. Never trusted is an issue that holds GitHub's line "Originally posted by", because it was made from another post, and a text that came by mail, because it holds the mail that it answers. Only a trusted title, body or comment is printed.
+- A text is trusted when its author is, and everybody else who edited it by GitHub's own history. An issue that holds GitHub's line "Originally posted by" is not, because it was made from another post, and neither is a text that came by mail, because it holds the mail that it answers. Only a trusted title, body or comment is printed.
 - A trusted text can repeat somebody else's. So `[quoted text left out]` stands in place of each run of lines that begin with `>`, and a pull request's title is not printed when it is `Revert` or `Reapply` with another title in quotation marks.
 - The rest of the output is numbers, the names of the repository, the viewer and trusted authors, the factory's own labels and the script's own words.
 - `sweep.*` comes from the file on the default branch, never from the checkout. A missing file or a value that is not valid means the default, with a note.

@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built claim sheet, 375 px. The same, full width.

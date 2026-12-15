@@ -32,6 +32,8 @@ Run `python3 "${CLAUDE_SKILL_DIR}/scripts/apply_templates.py" --target . --var P
 
 For each path the report lists under `differs`, show the difference between the existing file and the template and propose the smallest merge. Never replace the file.
 
+The templates for a user interface are in `templates-ui`. They are copied in step 5 by the front-end playbook, and only when the repository has a user interface.
+
 Done when the report lists nothing under `missing_vars` and every `differs` path is merged or explicitly left alone.
 
 ## 5. Fill in what is specific to this repository
@@ -43,6 +45,7 @@ Read only the playbooks that match the detection.
 | Python | [playbooks/python.md](playbooks/python.md) | `scripts/verify`, lint and comment rules, type strictness, import contracts, CI steps |
 | TypeScript or JavaScript | [playbooks/typescript.md](playbooks/typescript.md) | the same, for that toolchain |
 | A GitHub remote | [playbooks/git-github.md](playbooks/git-github.md) | branch rules, labels, code owners, workflow hardening |
+| A user interface | [playbooks/frontend.md](playbooks/frontend.md) | the UI rule, the checks on rendered pages, and the design files the design flow will write |
 | Any database signal | [playbooks/database.md](playbooks/database.md) | how the agent gets a database, and what it must never hold |
 | Always | [playbooks/scheduling.md](playbooks/scheduling.md) | how audits, improvement cycles and the queue run on a schedule |
 | Docs or tickets that live outside the repository | [playbooks/connectors.md](playbooks/connectors.md) | which connectors to use and how their content reaches the repository |
@@ -55,7 +58,7 @@ Done when `scripts/verify --quick` and `scripts/verify` run real checks and no p
 
 ## 6. Upstream plugins
 
-Run `claude plugin list --json` and compare it with [upstream-plugins.md](upstream-plugins.md). For each plugin that is missing, show its install command and what it is for, and ask before running it. Required plugins come first.
+Run `claude plugin list --json` and compare it with [upstream-plugins.md](upstream-plugins.md). For each plugin that is missing, show its install command and what it is for, and ask before running it. Required plugins come first. Leave out a plugin whose job this repository does not have: `frontend-design` is for a repository with a user interface.
 
 Then tell the user to type `/mattpocock-skills:setup-matt-pocock-skills`. Its author allows only the user to start it. It sets the issue tracker, the triage labels and the layout of the domain docs. Tell them to keep the five default label names, because the sweep and the Queue lane know no others.
 

@@ -147,7 +147,7 @@
   "builtin": [
     { "name": "code-review", "what": "Claude Code's built-in diff review for bugs, with effort levels.", "jobs": ["review-bugs"] },
     { "name": "security-review", "what": "Claude Code's built-in security review of the branch's changes.", "jobs": ["review-security"] },
-    { "name": "/run", "what": "Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy.", "jobs": ["start-the-app"] },
+    { "name": "/run", "what": "Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy, and the design flow takes its screenshots there.", "jobs": ["start-the-app"] },
     { "name": "plugin-eval", "what": "`claude plugin eval`: runs eval cases with and without a plugin and reports the difference.", "jobs": ["skill-evals"] },
     { "name": "/steward", "what": "Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch.", "jobs": ["keep-pull-request-green"] },
     { "name": "scheduled tasks", "what": "Claude Code's desktop and cloud schedules.", "jobs": ["run-on-a-schedule"] },
@@ -166,6 +166,12 @@
       "what": "Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions.",
       "jobs": ["skill-authoring"],
       "install": "claude plugin install skill-creator@claude-plugins-official"
+    },
+    {
+      "name": "frontend-design",
+      "what": "Anthropic's plugin for the look of a user interface and its words, maintained against the models' current defaults. For a repository with a user interface.",
+      "jobs": ["visual-direction", "interface-copy"],
+      "install": "claude plugin install frontend-design@claude-plugins-official"
     }
   ],
   "local": [
@@ -173,6 +179,7 @@
     { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
+    { "name": "factory:design", "what": "Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots.", "jobs": ["design-flow", "design-record-check", "design-critique"] },
     { "name": "factory:launch-check", "what": "Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code.", "jobs": ["launch-check"] },
     { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
   ]

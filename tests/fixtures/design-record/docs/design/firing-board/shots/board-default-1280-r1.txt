@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built board, default, 1280 px, after tabular numbers. The three headings line up.

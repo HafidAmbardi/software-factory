@@ -27,6 +27,10 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
+| `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
+| `docs/design/<slug>/1-frame.md` to `7-qa.md`, `README.md` | design | The design record of one piece of user interface work, one page for each stage, and its index (section 6) |
+| `docs/design/<slug>/shots/` | design | Screenshots of the directions and of the built screens. They show seed or invented data only |
+| `docs/design/DESIGN.md`, `docs/design/design.tokens.json` | design | The product's visual direction and its design tokens. The first design record sets them, or writes them from the look the product already has, and later records inherit them |
 
 The factory repo adds `toolbox.json` (section 3), `docs/factory/watchlist.md` and `docs/factory/evals/YYYY-MM-DD.json` (section 6), `.claude-plugin/marketplace.json` and `plugins/factory/`.
 
@@ -312,6 +316,21 @@ The writes:
 
 GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports, and refuses every write. It does not read comments, reviews, edits, sub-issues, the label history or the switch there, so it prints no title and no text, queues nothing and never says that only the merge is missing. That part has never run against a live GitLab server: it was written from GitLab's documentation and tested with made-up answers.
 
+### `skills/design/scripts/design_check.py`
+
+`design_check.py --dir PATH [--stage N] [--repo PATH] [--json | --index]`
+
+Checks a design record (decision 0020). It never writes and makes no network call. Exit status 0 with no problem, 1 with problems, 2 for a usage error. Each problem is one line, `<file>:<line>: <message>`. Every value it prints from the record or the token file has its non-printable characters escaped, so a value cannot add lines that look like the check's own.
+
+The module docstring is the one list of the rules and of the columns the check reads. This section holds only what other parts rely on.
+
+- `--stage N` checks the record as if it must be complete up to stage N. Without it the check goes up to the highest stage whose file exists. Stage N+1 starts only when stage N passes.
+- The text report ends with a summary. Stage 6 takes the key screen from its line "screens by must requirements".
+- `--index` prints the record's index as a Markdown page: the stage pages with the dates of the owner's yes, of the inspection and of the critiques; one row for each requirement with what it rests on and the steps, states, specifications and checks built from it; and what is still open. The flow saves it as `README.md` in the record folder. The check does not read that file.
+- `--json` prints one object with `stage`, `size`, `problems` and `summary`. The tests read it.
+- A path in the record that leaves the repository or the record folder, through a link too, is refused.
+- It proves that the chain is complete, not that the design is good.
+
 ### `skills/audit/scripts/audit_facts.py`
 
 `audit_facts.py [--repo PATH] [--offline] [--claude-bin PATH]`
@@ -481,6 +500,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
+**Design record**, `docs/design/<slug>/` (product repo): seven files, one for each stage, copied from `plugins/factory/skills/design/templates/`. `1-frame.md` starts with `size: medium`, `large` or `xlarge`, and `6-surface.md` with `direction: new` or `inherited`. `1-frame.md` and `3-define.md` each hold `confirmed: YYYY-MM-DD`, the date of the owner's yes to that table. `5-skeleton.md` holds `inspected: YYYY-MM-DD`, the date a subagent in a fresh context inspected the skeleton. `6-surface.md` holds `critiqued: YYYY-MM-DD` when its direction is `new`, the date the critic looked at the rendered directions, and `7-qa.md` holds it for the critic's look at the built screens. `README.md` is the record's index, printed by the check with `--index` after each stage and never edited by hand. The folder `shots/` beside them holds the screenshots. Nothing in a record identifies a real person. `tests/fixtures/design-record/` holds a complete, invented example, and a test runs the check on it.
 **Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says whether to launch and that this is not legal advice. Six headings follow: `## Blocks the launch`, `## Can wait`, `## For the owner to decide`, `## Needs a lawyer`, `## Not checked` and `## Checked`. The last one names the commit, the areas that applied and the date the rules were read. A second report on the same day gets a suffix.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.

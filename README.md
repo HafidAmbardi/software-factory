@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.2.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.3.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -99,15 +99,18 @@ flowchart LR
 
 The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.
 
+**The design flow** is optional. When a change adds or reshapes a screen, the full lane asks once whether to run it. It takes the screen through seven stages, from the problem to built screens that were checked against their specification, and writes one page of documentation for each stage. Every item cites what it rests on, a script stops the flow when something rests on nothing, and an index page shows for every requirement what it rests on and what was built from it. You pick the look from two or three directions that differ. It is thorough and slow: a few screens take some hours, so skip it when you only want a change built. ([decisions 0019](docs/adr/0019-design-flow-inside-the-factory.md) and [0020](docs/adr/0020-every-design-item-cites-its-ground.md))
+
 **The sweep** is not a lane. A script goes through the open issues and pull requests and gives each its next step from labels, permissions, checks and dates. Text by people without write access never reaches the model. A sweep changes no code, and nothing on GitHub until you allow it. On GitLab it only reports. ([decision 0018](docs/adr/0018-sweep-the-tracker-with-a-script.md))
 
 ## What you can type
 
-Intake starts by itself. Only you can start setup and the launch check. The audit and the improvement cycle also start on a plain request or on a schedule.
+Intake starts by itself. Only you can start setup, the design flow and the launch check. The audit and the improvement cycle also start on a plain request or on a schedule.
 
 | You type | What happens |
 |---|---|
 | `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
+| `/factory:design` | Designs a new or reshaped screen in seven checked stages, before and after it is built. The full lane offers it too. |
 | `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a launch. It is not legal advice. |
 | `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
 | `/factory:improve` | Runs one improvement cycle and records the verdict. |
@@ -130,7 +133,7 @@ On 14 December 2026:
 
 - **Checked.** Unit tests for the hooks and scripts, the repository checks and Claude Code's plugin validator run on every pull request. ([workflow](.github/workflows/verify.yml))
 - **Measured.** The guard asks before all 16 tested ways to push to the default branch or merge. Before, it asked before none. Replaying 1,890 real shell commands, seven of them pushes, raised no needless question. ([experiment 0002](docs/factory/experiments/0002-guard-default-branch-and-merges.md))
-- **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
+- **Not done yet.** A live session with the plugin installed, an eval run, a launch check on a product, a design flow on a real product, a sweep on GitLab. ([first audit report](docs/factory/audits/2026-12-14.md), [decision 0021](docs/adr/0021-check-a-product-before-launch.md))
 
 ## Documentation
 

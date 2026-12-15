@@ -1,0 +1,4 @@
+/sign-in      phone sign-in
+/tablet/who   the wall tablet's member picker
+/home         one member's pieces and their stage
+/admin/firings  the manager schedules firings

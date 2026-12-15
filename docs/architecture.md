@@ -14,6 +14,7 @@ flowchart TB
     setup[setup: makes a repository ready]
     audit[audit: finds stale and redundant parts, scouts for better ones]
     improve[improve: one measured change per cycle]
+    design[design: seven checked stages for a new screen]
     launch[launch-check: looks at a product before a launch]
   end
 
@@ -34,6 +35,8 @@ flowchart TB
   intake --> backbone
   intake --> builtin
   intake --> verify
+  intake -->|when you want it| design
+  design --> records
   launch --> records
   setup --> instructions
   setup --> verify
@@ -49,6 +52,7 @@ flowchart TB
 | `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
 | `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count the text this repository loads into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
+| `design` skill | `plugins/factory/skills/design/` | Take a new or reshaped screen through seven checked stages, when the owner wants it; the full lane reads it, and no session loads it otherwise |
 | `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a launch and report whether to launch, what blocks it, what the owner decides and what needs a lawyer; only the owner starts it |
 | Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |
@@ -76,7 +80,35 @@ flowchart TD
   trust -- yes --> auto[Merges when checks pass]
 ```
 
+The design flow, when you want it, runs inside the full lane and has [a diagram of its own](#the-design-flow).
+
 Three things hold on every path. The verify command decides whether work is done. Review stops after two rounds. A change to a risk path always waits for you.
+
+## The design flow
+
+It is for a new or reshaped screen, and you can always skip it. The grey steps are the full lane's own. Each stage builds on items of the stages before it, and a script stops the flow when something rests on nothing.
+
+```mermaid
+flowchart TD
+  request[A request that adds or reshapes a screen] --> want{Do you want the design flow?}
+  want -- no --> clarify[Clarify] --> check
+  want -- yes --> s1[1 Frame: the problem, the people, the outcome, the limits. You answer]
+  s1 --> s2[2 Evidence: facts with a source, beliefs with a test]
+  s2 --> s3[3 Define: requirements and trade-offs. You answer]
+  s3 --> s4[4 Structure: flows, step by step]
+  s4 --> s5[5 Skeleton: every state of every screen, in words]
+  s5 --> check[Design check: data model, modules]
+  check --> surface{Flow on?}
+  surface -- yes --> s6[6 Surface: two or three directions, a critic, you pick] --> build
+  surface -- no --> build[Build test-first, full verify]
+  build --> qa{Flow on?}
+  qa -- yes --> s7[7 QA: each specification shown on the built screen] --> review
+  qa -- no --> review[Review and pull request]
+  class clarify,check,build,review lane
+  classDef lane fill:#e5e7eb,stroke:#6b7280,color:#111827
+```
+
+The interview comes first and comes back once: about the problem before any evidence exists, and about trade-offs after it does. The build makes each screen with the same skill that drew the direction. Work that is split into tickets runs stage 7 once, as its last ticket. [Decision 0019](adr/0019-design-flow-inside-the-factory.md) has the reasons and the sources.
 
 ## The improvement loop
 

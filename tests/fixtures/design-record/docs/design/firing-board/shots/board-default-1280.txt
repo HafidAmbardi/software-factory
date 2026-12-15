@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built board, default, 1280 px. Three stacks; counts 5, 11 and 12 halves free. The headings sit at different widths.

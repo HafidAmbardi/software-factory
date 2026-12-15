@@ -18,7 +18,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `supabase-cli` | upstream | Supabase's command line. Its lint finds tables and views without row level security in the local database. | database-lint |
 | `code-review` | built-in | Claude Code's built-in diff review for bugs, with effort levels. | review-bugs |
 | `security-review` | built-in | Claude Code's built-in security review of the branch's changes. | review-security |
-| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy. | start-the-app |
+| `/run` | built-in | Claude Code's own way to start the app of a product repo. The launch check runs its page checks on that local copy, and the design flow takes its screenshots there. | start-the-app |
 | `plugin-eval` | built-in | `claude plugin eval`: runs eval cases with and without a plugin and reports the difference. | skill-evals |
 | `/steward` | built-in | Claude Code's own watch over one open pull request: failing checks, conflicts, review comments. The owner starts it in a session on the branch. | keep-pull-request-green |
 | `scheduled tasks` | built-in | Claude Code's desktop and cloud schedules. | run-on-a-schedule |
@@ -28,10 +28,12 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `built-in search` | built-in | Grep, glob, read and the Explore agent. | code-search |
 | `language-server plugins` | built-in | Anthropic's official language-server plugins: exact definitions, references and type errors, one plugin per language. | code-navigation |
 | `skill-creator` | built-in | Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions. | skill-authoring |
+| `frontend-design` | built-in | Anthropic's plugin for the look of a user interface and its words, maintained against the models' current defaults. For a repository with a user interface. | visual-direction, interface-copy |
 | `factory:intake` | local | Picks a lane for each request and runs it. Sweeps the open issues and pull requests. | route, tracker-sweep |
 | `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
+| `factory:design` | local | Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots. | design-flow, design-record-check, design-critique |
 | `factory:launch-check` | local | Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
 | `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
 <!-- generated:toolbox-tools:end -->

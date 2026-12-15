@@ -20,6 +20,12 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 - 2026-12-14 | review | the first look at pull requests #1 to #8 as one result found eleven places where two texts, or a text and the code, contradict each other; each part had passed its own review rounds, and in most cases the same rule stood in several places | pull request #8
 - 2026-12-14 | verify | nothing measures how long `verify.quick` takes, here or in a product, so it can outgrow the time limit of the stop hook unnoticed | .factory/config.json
 - 2026-12-14 | verify | `scripts/verify`, here and in the template, starts with a `cd` that follows an exported `CDPATH`, so it can check another folder and pass; a reviewer of pull request #9 reproduced it | plugins/factory/skills/setup/templates/scripts/verify
+- 2026-12-14 | design | in one trial of the design flow, ten of 24 specification rows that were written before their screens existed were wrong: the build corrected seven and stage 7 failed three more | plugins/factory/skills/design/stages/6-surface.md
+- 2026-12-14 | design | in the same trial the skeleton, after an inspection with 34 issues, still lacked eleven sets of words that the build had to choose, each a variant of data inside a state | plugins/factory/skills/design/stages/5-skeleton.md
+- 2026-12-14 | design | the revised direction is never shown to the critic, and in the trial the built screens then drew two issues of severity 3, one of them the reason the owner had given for turning another direction down | plugins/factory/skills/design/stages/6-surface.md
+- 2026-12-14 | scope | a trial of the design flow led to eight new checker rules and some thirty added sentences in one day, each answering one entry of the trial's log; the owner asked what took so long, and three rules and most of a playbook were cut again | pull request #11
+- 2026-12-14 | design | a design check passes on evidence that is older than the screen's last change: the flow's limit asks for a new screenshot, and only the reader can tell; the worked example had one such row until a review found it | plugins/factory/skills/design/stages/7-qa.md
+- 2026-12-14 | setup | the install command of the language-server row holds two commands and words in brackets, so it cannot be run as shown | toolbox.json
 
 ## Handled
 

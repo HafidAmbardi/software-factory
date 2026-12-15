@@ -2,7 +2,16 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
-## Unreleased
+## 0.3.0 (2026-12-14)
+
+The design flow. An agent followed it once on an invented product, with the author answering as the owner: about three and a half hours for four screens, and the last stage was cut short and did not pass. It has not been run on a real product, and no eval case has run.
+
+### New
+
+- **Design flow.** `/factory:design` takes a new or reshaped screen through seven checked stages: frame, evidence, define, structure, skeleton, surface, QA. The owner asked "how I can integrate a UI UX flow into the process if I want to (optionally I can go straight into prompting for a feature to be changed without doing the UI/UX flow)" and wanted it "very strict as if it were a real UI UX person. Where every feature, decision, etc is based from a previously established step". Every item cites earlier items, and a script stops the flow when something rests on nothing. The frame and the requirements carry the date of the owner's yes. The owner also asked that "the documentation ... must be outputted step by step to make sure every feature is based on the UX process": each stage writes one page, and an index page shows for every requirement what it rests on and what was built from it. The owner also asked whether the interview or the design process comes first: the interview is used inside the flow, once about the problem and once about trade-offs. The full lane asks about the flow once and stays silent after a no. Nothing of it is loaded until it runs. See decisions 0019 and 0020.
+- **A look that is chosen.** The owner found that an earlier template "still gives pretty bland UI results". In the design flow the owner picks the visual direction from two or three that truly differ, and a critic that sees only screenshots judges them first. The owner's list said "Have a point of view" and "Set adversarial agents to critique your designs". `frontend-design`, Anthropic's maintained plugin, owns the look. A product that already has a look keeps it unless the owner says otherwise.
+- **Design during the build.** The owner noted that "a lot of the design skills should be used during development". The build makes every screen with the same skill that drew the direction, from the specification and the design tokens. A rule file loads when interface files are touched. Afterwards the critic looks at what was built, and each specification needs a screenshot or a test that shows it.
+- **Setup: front end.** A playbook for repositories with a user interface, and a rule file of seven lines that loads only when UI files are touched. The owner gave long lists of interface advice and libraries, and said later: "I don't know if they should be included in the final repo", and "this repo should have the essentials and not cause bloat". So one check goes into every repository with pages, three more are offered when their condition holds, and the factory names no packages: five rules cover whatever an interface adds. Decision 0019 says what was left out and why.
 
 ### Fixed
 

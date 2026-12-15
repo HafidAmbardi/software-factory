@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built board with a full firing. It reads Full, then Next glaze: Tue 22 Dec; the second stack has a glow outline.

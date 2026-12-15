@@ -1,0 +1,62 @@
+---
+direction: new
+tokens: docs/design/design.tokens.json
+critiqued: 2026-12-05
+---
+
+# Surface: room in the next firing
+
+## The job of each screen
+
+- Board, the key screen: answer "is there room in the next firing of my kind?" from two metres.
+- Claim sheet: take or give back halves with one number and one button.
+
+## Directions
+
+| Direction | Layout idea | Type | Colour | Bold element | Wrong for another product because | Shot |
+|---|---|---|---|---|---|---|
+| A, Kiln section | Each firing is the kiln cut open: six shelves stacked, each half a block to tap | Archivo Expanded Black for counts, Atkinson Hyperlegible for words; files from each maker's download, served by the product | Grey slip ground, ink lines, cobalt only where a tap does something | The stack of shelves is the control | A booking product has nothing to stack; the layout is this kiln's load | `shots/dir-a.txt` and `shots/dir-a-375.txt`, revised `shots/dir-a-r1.txt` and `shots/dir-a-375-r1.txt` |
+| B, Sign-up sheet | One ruled sheet per firing, a line per half, names written in | Courier Prime throughout; file from its maker's download, served by the product | White paper, blue rules, a red margin | The ruled sheet | It copies this studio's own paper form line for line | `shots/dir-b.txt` and `shots/dir-b-375.txt` |
+| C, Firing curve | One timeline; each firing is its temperature curve, with room as a band beneath | Barlow Condensed; file from its maker's download, served by the product | Chalk ground, a curve running from grey to orange as it heats | The curve | Only a kiln has a firing curve | `shots/dir-c.txt` and `shots/dir-c-375.txt` |
+
+## Critique
+
+| id | Issue | Severity | Status | Cites |
+|---|---|---|---|---|
+| ISSUE-3 | `dir-a.txt`, the stacks: free halves and the member's own halves are both cobalt, so one colour means "tap here" and "yours". Revised: own halves are ink and say "Yours". | 3 | fixed | STATE-2 |
+| ISSUE-4 | `dir-a.txt`, the top: a bar with a logo, the product's name and a menu takes a fifth of the screen and would sit on any product. Revised: removed, since the tablet goes nowhere else. | 2 | fixed | STATE-1 |
+| ISSUE-5 | `dir-b.txt`, the lines: names at handwriting size cannot be read from two metres, and the free count means reading every line. Accepted: this is the layout idea, so B falls with it. | 3 | accepted | STATE-1 |
+| ISSUE-6 | `dir-c.txt`: the eye lands on the curve, which says when the kiln is hot. Room comes third. Accepted: this is the layout idea, so C falls with it. | 3 | accepted | STATE-1 |
+
+## Decisions
+
+| id | Decision | Type | By | Cites | Rejected |
+|---|---|---|---|---|---|
+| DECISION-7 | A new look for the whole product. The pages that exist take it in work of their own. | direction | owner | FACT-10 | Keeping the look the pages have, which was recommended: the owner wants the wall tablet to look like the studio's own. |
+| DECISION-8 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
+
+## Specification
+
+| id | Element | Component | Rule | Cites |
+|---|---|---|---|---|
+| SPEC-1 | Firing stack | new: the library has nothing that draws shelves | Six rows of two halves, each half at least `size.half` each way, lines in `color.ink`, `space.gap` between halves. Three stacks across at 1280 px; one per view at 375 px, swiped sideways. Loading: the lines only. | STATE-1, STATE-4 |
+| SPEC-2 | Half shelf | `Button` | Free: `color.slip` with a `color.cobalt` outline. Taken: `color.celadon`. Own: `color.ink` with "Yours" in `color.wash`. Offline: free halves lose the outline and do nothing. | STATE-1, STATE-2, STATE-7 |
+| SPEC-3 | Firing heading | `Heading` | The free count in `font.count` at `size.count`, `color.ink`, with tabular numbers; "halves free", kind, cone and loading day in `font.text` at `size.text`. | STATE-1 |
+| SPEC-4 | Full marker | `Heading` | "Full" in `font.count` at `size.count`, `color.glow`, where the count was; the next firing named beneath; that firing's stack gets a `color.glow` outline. | STATE-3 |
+| SPEC-5 | Board message | `Alert` | One line in `font.text`, `color.ink` on `color.slip`, above the stacks. "Try now" is a `Button`: `color.cobalt` with `color.wash` words. | STATE-5, STATE-6, STATE-7 |
+| SPEC-6 | Claim sheet | `Sheet` | `color.wash` ground, words in `color.ink`. Stepper buttons and the main button at least `size.half` high. Main button `color.cobalt` with `color.wash` words; "Cancel" and "Keep" are plain words in `color.ink`. | STATE-8, STATE-10 |
+| SPEC-7 | Refusal line | `Alert` | The refusal in `color.glow` on `color.wash`, above the stepper. | STATE-9 |
+| SPEC-8 | Undo line | `Toast` | "Given back. Undo" for 10 seconds: `color.ink` ground, `color.wash` words, "Undo" at least `size.half` high. | STATE-10 |
+
+## Contrast
+
+| Text | Background | Use |
+|---|---|---|
+| `color.ink` | `color.slip` | text |
+| `color.ink` | `color.wash` | text |
+| `color.wash` | `color.ink` | text |
+| `color.wash` | `color.cobalt` | text |
+| `color.cobalt` | `color.slip` | ui |
+| `color.celadon` | `color.slip` | ui |
+| `color.glow` | `color.slip` | text |
+| `color.glow` | `color.wash` | text |

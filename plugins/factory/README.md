@@ -20,6 +20,7 @@ Ask for a change in plain words, and intake starts by itself. It picks a lane (f
 |---|---|---|
 | `factory:intake` | the model, when a request will change files | Picks the lane and runs it. Asked to go through the open issues and pull requests, it runs a sweep instead. |
 | `/factory:setup` | only you | Makes a repository ready. Run it once, then after each factory update. |
+| `/factory:design` | only you, or the full lane after you agree | Takes a new or reshaped screen through seven checked stages and keeps a design record. A script checks that every item cites what it rests on. |
 | `/factory:launch-check` | only you, before a release | Checks legal pages, store rules, security and marketing pages, and writes a report. It is not legal advice. |
 | `/factory:audit` | you, the model or a schedule | Reports stale, obsolete and redundant parts of the setup, and applies nothing. |
 | `/factory:improve` | you, the model or a schedule | Tests at most one change to the setup per cycle and records the verdict. |
@@ -38,6 +39,7 @@ Four hooks run, and only in a repository that has `.factory/config.json`:
 - Python 3.9 or newer, as `python3`, and git, both on the PATH.
 - The GitHub CLI (`gh`), signed in, for pull requests, the sweep, the audit and the metrics. On GitLab the sweep reads through `glab` and only reports.
 - The upstream skills: `claude plugin install mattpocock-skills@software-factory`.
+- For the design flow, Anthropic's `frontend-design` plugin, which owns the look: `claude plugin install frontend-design@claude-plugins-official`.
 
 ## What it reaches
 

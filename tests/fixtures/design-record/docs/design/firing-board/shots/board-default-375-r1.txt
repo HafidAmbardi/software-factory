@@ -1,0 +1,1 @@
+Stand-in for a screenshot. Built board, default, 375 px, after the fix. The stack takes the full width; halves 66 px high.

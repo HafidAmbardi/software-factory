@@ -5,6 +5,8 @@ confirmed: 2026-11-30
 
 # Frame: room in the next firing
 
+## Problem statement
+
 | id | Kind | Statement |
 |---|---|---|
 | BRIEF-1 | problem | Members cannot tell whether the next firing has room. They ask at the desk, or loading day shows the kiln overbooked or half empty. |
@@ -21,3 +23,97 @@ confirmed: 2026-11-30
 ## Handed over
 
 - Photos of the paper sign-up sheets of the last eight firings, and the manager's loading log for the same firings.
+
+## Mind map
+
+Rests on: BRIEF-1, BRIEF-2, BRIEF-3, BRIEF-4, BRIEF-5
+
+```mermaid
+mindmap
+  root((Room in the next firing))
+    Problem
+      Members cannot tell whether there is room
+      Loading day shows it overbooked or half empty
+    People
+      About 40 members
+      One manager who loads the kiln
+    Place
+      At the kiln with clay on their hands
+      At home on a phone
+    Outcome
+      No firing is overbooked
+    Handed over
+      Sign-up sheets of eight firings
+      The loading log
+```
+
+## System context
+
+Rests on: BRIEF-2, BRIEF-5, BRIEF-6
+
+```mermaid
+flowchart LR
+  member([Member]) -- asks for room and claims it --> app[Studio app]
+  app -- room left in each firing --> member
+  manager([Manager]) -- loads the kiln from the claims --> app
+  app --- tablet[[Wall tablet beside the kiln]]
+  app --- phone[[A member's phone]]
+  schedule[(Firing schedule, out of scope)] -- coming firings --> app
+```
+
+## Problem tree
+
+Rests on: BRIEF-1, BRIEF-4
+
+```mermaid
+flowchart BT
+  c1[Room is written on a paper sheet that nobody adds up] --> p[Members cannot tell whether the next firing has room]
+  c2[Nothing stops a line being written on a full sheet] --> p
+  p --> e1[Members ask at the desk]
+  p --> e2[Firings are overbooked and pieces are left out]
+  p --> e3[Firings go in half empty]
+```
+
+| Cause | Known from | What the work must answer |
+|---|---|---|
+| Room is written on a paper sheet that nobody adds up | The owner, and the photos of the sheets | Can a member see the room without adding anything up? |
+| Nothing stops a line being written on a full sheet | Guess | Can a claim beyond the room be refused when it is made? |
+
+## Stakeholder map
+
+Rests on: BRIEF-2
+
+The owner's place is a guess. The other two are as the owner described them.
+
+```mermaid
+quadrantChart
+  title Who gains or loses
+  x-axis Low interest --> High interest
+  y-axis Low influence --> High influence
+  Manager: [0.9, 0.8]
+  Studio owner: [0.6, 0.95]
+  Members: [0.85, 0.35]
+```
+
+## Current and proposed routine
+
+Rests on: BRIEF-1, BRIEF-3, BRIEF-4
+
+```mermaid
+flowchart LR
+  subgraph Today
+    a1[Finish a piece] --> a2[Walk to the desk and ask] --> a3[Write a line on the sheet] --> a4[Find out on loading day]
+  end
+  subgraph Proposed
+    b1[Finish a piece] --> b2[See the room from where they stand] --> b3[Claim it there] --> b4[Know before loading day]
+  end
+```
+
+## How might we
+
+Rests on: BRIEF-1, BRIEF-3
+
+| Question | For which cause |
+|---|---|
+| How might we let a member see the room in a firing without adding anything up? | The paper sheet nobody adds up |
+| How might we make a claim beyond the room impossible at the moment it is made? | Nothing stops a line on a full sheet |

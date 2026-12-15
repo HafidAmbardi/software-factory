@@ -5,7 +5,9 @@ confirmed:
 
 # Frame: <the work in a few words>
 
-<!-- One statement per row. Kind: problem, people, outcome, limit or out-of-scope. No screens, components or looks. `confirmed` holds the date of the owner's yes to this table, as YYYY-MM-DD. -->
+## Problem statement
+
+<!-- One statement per row. Kind: problem, people, outcome, limit or out-of-scope. No screens, components or looks. `confirmed` holds the date of the owner's yes to this page, as YYYY-MM-DD. -->
 
 | id | Kind | Statement |
 |---|---|---|
@@ -18,3 +20,68 @@ confirmed:
 ## Handed over
 
 <!-- What the owner supplied, and where it is kept. What exists only in the conversation is written out here, with no detail that identifies a person. Stage 2 turns each into facts. -->
+
+## Mind map
+
+<!-- Everything known or suspected, grouped. Each branch is a BRIEF row or something handed over. -->
+
+Rests on:
+
+```mermaid
+mindmap
+```
+
+## System context
+
+<!-- The product in the middle, and the people and systems it exchanges something with. Label each arrow with what crosses it. -->
+
+Rests on:
+
+```mermaid
+flowchart LR
+```
+
+## Problem tree
+
+<!-- Causes below, the core problem in the middle, effects above. -->
+
+Rests on:
+
+```mermaid
+flowchart BT
+```
+
+| Cause | Known from | What the work must answer |
+|---|---|---|
+| | | |
+
+## Stakeholder map
+
+<!-- Who gains or loses, by influence and interest. A position the owner did not state is marked as a guess. -->
+
+Rests on:
+
+```mermaid
+quadrantChart
+```
+
+## Current and proposed routine
+
+<!-- What the person does today, step by step, beside the routine the outcome asks for. No screens. -->
+
+Rests on:
+
+```mermaid
+flowchart LR
+```
+
+## How might we
+
+<!-- One question per cause of the problem tree. A question names no solution. -->
+
+Rests on:
+
+| Question | For which cause |
+|---|---|
+| | |
+

@@ -29,6 +29,7 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0020](0020-every-design-item-cites-its-ground.md) | Every design item cites its ground, a script checks it, and the look has an owner | accepted |
 | [0021](0021-check-a-product-before-launch.md) | Check a product before launch with one skill that only the owner starts | accepted |
 | [0022](0022-list-every-upstream-plugin-here.md) | List every upstream plugin in this marketplace | accepted |
+| [0023](0023-the-designer-writes-a-record-of-fixed-sections.md) | The designer writes a record of fixed sections, in order, and stops before the build | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

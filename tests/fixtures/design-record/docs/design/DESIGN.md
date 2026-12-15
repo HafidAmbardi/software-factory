@@ -1,6 +1,6 @@
 # Design: the studio's firing board
 
-The product's point of view and its visual direction. Work on the user interface reads this first. The values are in `design.tokens.json`.
+The product's design system: its point of view, its visual direction, its components and what it is built with. Work on the user interface reads this first. The values are in `design.tokens.json`.
 
 ## Who it is for
 
@@ -28,6 +28,29 @@ Kiln section. Each firing is drawn as the kiln cut open: six shelves, two halves
 - Type: Archivo Expanded Black for the free count, and only for that. Atkinson Hyperlegible for every word, because it was drawn to be read at a distance and in poor light.
 - Colour: a grey slip ground with ink lines. Cobalt means "a tap here does something". Celadon means "taken". Ink fill means "yours". Glow means "no room here". No colour is decoration.
 - Shape: square corners and no shadows. Kiln shelves are flat slabs.
+
+## Principles
+
+- Readable before touched: the answer is on the board at rest, from two metres.
+- Room looks like room: free space is drawn as shelves, not as a figure to work out.
+- One wet finger: nothing needs a precise tap, a second hand or typing.
+
+## Components
+
+| Component | From | States | Used for |
+|---|---|---|---|
+| Firing stack | own, `src/board/stack` | default, loading, full, offline | The room in one firing, and the control to claim it |
+| `Button` | library | free, taken, own, disabled | A half shelf, and the buttons of the sheet |
+| `Heading` | library | count, full | The free count of a firing |
+| `Sheet` | library | default, error | Claiming and giving back |
+| `Alert` | library | message | Empty, error and offline lines, and the refusal |
+| `Toast` | library | undo | "Given back. Undo" |
+
+## Packages and skills in use
+
+| Job | Package or skill | Since |
+|---|---|---|
+| The look and the words | `frontend-design` | firing-board |
 
 ## Set by
 

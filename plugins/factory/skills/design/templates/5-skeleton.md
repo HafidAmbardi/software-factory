@@ -4,7 +4,17 @@ inspected:
 
 # Skeleton: <the work>
 
-## States
+## Prioritisation
+
+<!-- Each block of "Order of content" by what it gives the person and what it costs to build, and the release it lands in. -->
+
+Rests on:
+
+| Block | Impact | Effort | Release | Why |
+|---|---|---|---|---|
+| | | | | |
+
+## Screens
 
 <!-- Kind: default, loading, empty, error, partial, success, offline, no-access or first-use. Shows: what the person sees, most important first, with the exact words. -->
 
@@ -20,13 +30,23 @@ inspected:
 |---|---|---|
 | | | |
 
+## System states
+
+<!-- What every screen does in a situation that is not its own: slow, stale, offline, signed out, no access. -->
+
+Rests on:
+
+| Situation | What every screen does | Matches |
+|---|---|---|
+| | | |
+
 ## Decisions
 
-<!-- One row per choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. -->
+<!-- The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
 
-| id | Decision | Type | By | Cites | Rejected |
-|---|---|---|---|---|---|
-| DECISION-1 | | | | | |
+| id | Decision | Type | By | Cites | Principle | Rejected | Test |
+|---|---|---|---|---|---|---|---|
+| DECISION-1 | | | | | | | |
 
 ## Inspection
 

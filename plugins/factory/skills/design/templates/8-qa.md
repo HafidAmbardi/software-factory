@@ -19,11 +19,3 @@ critiqued:
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-1 | | | | |
-
-## Plan for trying it on people
-
-<!-- The owner's to run. It has not been run unless a row says when and with whom. -->
-
-| Who | Task | Result that would change the design |
-|---|---|---|
-| | | |

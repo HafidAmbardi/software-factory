@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.3.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.4.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -110,7 +110,7 @@ Intake starts by itself. Only you can start setup, the design flow and the launc
 | You type | What happens |
 |---|---|
 | `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
-| `/factory:design` | Designs a new or reshaped screen in seven checked stages, before and after it is built. The full lane offers it too. |
+| `/factory:design` | The UI/UX designer: takes a prompt through seven checked stages of diagrams and documents, ends with a design system and a brief for the build, and checks the built screens in an eighth. The full lane offers it too. |
 | `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a launch. It is not legal advice. |
 | `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
 | `/factory:improve` | Runs one improvement cycle and records the verdict. |

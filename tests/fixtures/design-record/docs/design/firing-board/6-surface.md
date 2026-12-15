@@ -6,6 +6,18 @@ critiqued: 2026-12-05
 
 # Surface: room in the next firing
 
+## Visual research
+
+Rests on: FACT-5, FACT-10, BRIEF-3
+
+| Reference | Where | Take or avoid | For which quality |
+|---|---|---|---|
+| The kiln's own controller | In the studio | take | Few, very large figures that can be read from across the room |
+| A loaded kiln seen with the lid open | In the studio | take | Room is something you see as shelves |
+| Glaze test tiles on the studio wall | In the studio | take | Colour that means one thing each |
+| The paper sign-up sheet | In the studio, and the owner's photos | avoid | Finding the free lines means reading every line |
+| A class booking product | https://example.com/class-booking | avoid | A calendar grid answers "when", not "is there room" |
+
 ## The job of each screen
 
 - Board, the key screen: answer "is there room in the next firing of my kind?" from two metres.
@@ -30,10 +42,22 @@ critiqued: 2026-12-05
 
 ## Decisions
 
-| id | Decision | Type | By | Cites | Rejected |
-|---|---|---|---|---|---|
-| DECISION-7 | A new look for the whole product. The pages that exist take it in work of their own. | direction | owner | FACT-10 | Keeping the look the pages have, which was recommended: the owner wants the wall tablet to look like the studio's own. |
-| DECISION-8 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). |
+| id | Decision | Type | By | Cites | Principle | Rejected | Test |
+|---|---|---|---|---|---|---|---|
+| DECISION-7 | A new look for the whole product. The pages that exist take it in work of their own. | direction | owner | FACT-10 | none | Keeping the look the pages have, which was recommended: the owner wants the wall tablet to look like the studio's own. | none: a choice of taste |
+| DECISION-8 | Direction A, Kiln section, in its revised version. | direction | owner | REQ-1, ISSUE-3, ISSUE-4, ISSUE-5, ISSUE-6 | Room looks like room | B: familiar, and unreadable from two metres (ISSUE-5). C: answers when, not whether there is room (ISSUE-6). | In a five-second look at the board, 4 of 5 members say how many halves are free |
+
+## Design system
+
+Rests on: DECISION-8, FACT-9, STATE-1
+
+| Part | Holds | Comes from |
+|---|---|---|
+| Colour tokens | `color.slip`, `color.wash`, `color.ink`, `color.cobalt`, `color.celadon`, `color.glow`, one meaning each | The revised render of direction A |
+| Type tokens | `font.count`, `font.text`, `size.count`, `size.text` | The same render |
+| Size and space tokens | `size.half`, `space.gap` | DECISION-6 |
+| Components | `Alert`, `Button`, `Heading`, `Sheet`, `Toast` from the library, and one new: the firing stack | FACT-9 |
+| Packages and skills in use | Nothing added: the stack is drawn with the library's `Button` and plain CSS | DECISION-8 names no surface a package would draw |
 
 ## Specification
 
@@ -60,3 +84,14 @@ critiqued: 2026-12-05
 | `color.celadon` | `color.slip` | ui |
 | `color.glow` | `color.slip` | text |
 | `color.glow` | `color.wash` | text |
+
+## Accessibility checklist
+
+Rests on: FACT-6, REQ-5, STATE-1, STATE-2
+
+| Criterion | Applies to | How it will be shown |
+|---|---|---|
+| Targets at least 64 px each way | Board, Claim sheet | Measured in the screenshots at both widths |
+| Free, taken and own halves differ by more than colour | Board | Own halves carry the word "Yours"; a screenshot in grey still tells the three apart |
+| No sideways scroll of the page at 375 px | Board, Claim sheet | The screenshot at 375 px |
+| Focus moves from the firing heading to its halves in order | Board | A keyboard test in the repository |

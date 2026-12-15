@@ -1,5 +1,215 @@
 # Structure: room in the next firing
 
+## Activity diagrams
+
+Rests on: UC-1, UC-2, UC-3
+
+UC-1 and UC-2:
+
+```mermaid
+flowchart TD
+  start((Start)) --> look[Member looks at the board]
+  look --> any{Any firing scheduled?}
+  any -- no --> none[Say that none is scheduled] --> stop((End))
+  any -- yes --> show[Show each firing with its free halves]
+  show --> full{Room in the firing they need?}
+  full -- no --> next[Say it is full and name the next of its kind] --> stop
+  full -- yes --> tap[Member taps a free half]
+  tap --> ask[Ask how many halves, up to what is free]
+  ask --> confirm[Member confirms]
+  confirm --> still{Still free?}
+  still -- no --> left[Say what is left] --> ask
+  still -- yes --> store[Store the claim and mark the halves as theirs] --> stop
+```
+
+UC-3:
+
+```mermaid
+flowchart TD
+  start((Start)) --> own[Member taps their own halves]
+  own --> claim[Show the claim]
+  claim --> choice{Give back?}
+  choice -- keep --> stop((End))
+  choice -- give back --> free[Free the halves at once and offer to undo]
+  free --> undo{Undo within 10 seconds?}
+  undo -- yes --> restore[Restore the claim] --> stop
+  undo -- no --> stop
+```
+
+## Process as-is and to-be
+
+Rests on: FACT-1, FACT-2, FACT-3, UC-1, UC-2
+
+```mermaid
+flowchart LR
+  subgraph asis[As-is]
+    subgraph m1lane[Member]
+      m1[Asks at the desk] --> m2[Writes a line on the sheet]
+    end
+    subgraph g1lane[Manager]
+      g1[Answers from memory] --> g2[Adds up the sheet on loading day] --> g3[Leaves pieces out or loads empty shelves]
+    end
+    m1 -.-> g1
+    m2 -.-> g2
+  end
+  subgraph tobe[To-be]
+    subgraph n1lane[Member]
+      n1[Reads the room on the board] --> n2[Claims half shelves]
+    end
+    subgraph h1lane[Manager]
+      h1[Loads from the claims]
+    end
+    n2 -.-> h1
+  end
+```
+
+| Aspect | As-is | To-be | Why it matters |
+|---|---|---|---|
+| Who knows the room | The manager, after adding up | Anyone who looks at the board | The question at the desk goes away (FACT-1) |
+| When overbooking shows | On loading day | When the claim is made | No piece is left out (FACT-2) |
+
+## Domain and data model
+
+Rests on: FACT-4, REQ-2, REQ-4
+
+```mermaid
+classDiagram
+  class Firing {
+    kind: bisque or glaze
+    cone
+    loadsAt
+    shelves = 6
+    freeHalves()
+  }
+  class Claim {
+    halves
+    givenBackAt
+  }
+  class Member
+  Firing "1" --> "0..12" Claim : holds
+  Member "1" --> "0..*" Claim : makes
+```
+
+## State machines
+
+Rests on: REQ-3, REQ-4, FACT-4
+
+A firing, as a member sees it:
+
+```mermaid
+stateDiagram-v2
+  [*] --> HasRoom
+  HasRoom --> Full: last half claimed
+  Full --> HasRoom: a claim given back
+  HasRoom --> Loaded: loading time
+  Full --> Loaded: loading time
+  Loaded --> [*]
+```
+
+## Sequence diagrams
+
+Rests on: UC-2, REQ-3
+
+```mermaid
+sequenceDiagram
+  actor Member
+  participant Board
+  participant Server
+  Member->>Board: tap a free half, set 2, confirm
+  Board->>Server: claim 2 halves in this firing
+  alt still free
+    Server-->>Board: stored, 3 halves free
+    Board-->>Member: the halves read "Yours"
+  else taken meanwhile
+    Server-->>Board: refused, 1 half free
+    Board-->>Member: "Only 1 half is left"
+  end
+```
+
+## Architecture
+
+Rests on: FACT-4, FACT-8, FACT-9
+
+```mermaid
+flowchart TB
+  subgraph Exists
+    picker[Member picker on the tablet]
+    signin[Sign-in on the phone]
+    admin[Manager's firing schedule]
+    db[(firings and claims)]
+  end
+  subgraph Added
+    board[Board page]
+    sheet[Claim sheet]
+    api[Claim endpoint that refuses beyond the room]
+  end
+  picker --> board
+  signin --> board
+  board --> sheet --> api --> db
+  admin --> db
+  db --> board
+```
+
+## Design principles
+
+Rests on: FACT-1, FACT-4, FACT-5, BRIEF-3
+
+| Principle | What it means here | Known from |
+|---|---|---|
+| Readable before touched | The answer to "is there room?" is on the board at rest, from two metres | FACT-1, FACT-5 |
+| Room looks like room | Free space is drawn as the shelves a member will fill, not as a figure to work out | FACT-4 |
+| One wet finger | Nothing needs a precise tap, a second hand or typing | BRIEF-3 |
+
+## Layout proposals
+
+Rests on: REQ-1, REQ-2, FACT-5, FACT-8
+
+A medium record weighs two: the request's calendar was set aside in stage 3 (REQ-7).
+
+A, Board at rest: every coming firing side by side, claimed in a sheet over the board.
+
+```text
++-----------------+-----------------+-----------------+
+| 5 halves free   | Full            | 12 halves free  |
+| Glaze, cone 6   | Bisque          | Glaze, cone 6   |
+| [shelves]       | [shelves]       | [shelves]       |
++-----------------+-----------------+-----------------+
+```
+
+B, On the home page: a "Next firings" list above the member's pieces, each row opening a page.
+
+```text
+| Next firings                          |
+| Glaze, Thu 17 Dec     5 halves free > |
+| Bisque, Fri 18 Dec    Full          > |
+| Your pieces ...                       |
+```
+
+## Decision matrix
+
+Rests on: REQ-1, REQ-2, FACT-5, FACT-8
+
+The heaviest weight goes to reading from two metres, because that is where the question is asked (FACT-5).
+
+| Criterion | Weight | A | B | C |
+|---|---|---|---|---|
+| Readable before touched | 50 | 5: the board is what the tablet shows at rest | 2: the tablet rests on the member picker, so the list is a tap away | none |
+| Three taps to a claim (REQ-2) | 30 | 5: half, number, confirm | 3: a page needs its own way back on a kiosk | none |
+| Uses what exists (FACT-8) | 20 | 3: a new screen | 5: an existing page | none |
+| Weighted total | 100 | 4.6 | 2.9 | none |
+
+## Sitemap
+
+Rests on: FACT-8, UC-1, UC-2, UC-3
+
+```mermaid
+flowchart TD
+  picker[Member picker, exists] --> board[Board, new]
+  signin[Sign-in, exists] --> board
+  board --> sheet[Claim sheet, new, over the board]
+  board --> home[Home: one member's pieces, exists]
+```
+
 ## Flows
 
 | id | Flow | Screen | Step | Cites |
@@ -13,6 +223,41 @@
 | STEP-7 | Full | Board | Sees that the firing is full and which firing of that kind comes next. | REQ-3 |
 | STEP-8 | Claim | Board | The tablet is offline: sees the last known board and its age, and cannot claim. | REQ-1 |
 
+## Screen flow
+
+Rests on: UC-1, UC-2, UC-3
+
+```mermaid
+flowchart LR
+  board[Board] -- STEP-2 taps a free half --> sheet[Claim sheet]
+  sheet -- STEP-3 confirms --> board
+  sheet -- STEP-5 room taken, sets the number again --> sheet
+  board -- STEP-6 taps own halves --> sheet
+  board -- STEP-8 offline: last known board, no claim --> board
+```
+
+## Navigation rules
+
+Rests on: FACT-5, REQ-2
+
+| Rule | Why | Principle |
+|---|---|---|
+| The board is where the tablet rests and where every flow ends | The kiosk has no browser buttons (FACT-5) | Readable before touched |
+| Nothing opens as a page from the board | A page needs a way back and a fourth tap (REQ-2) | One wet finger |
+
+## Order of content
+
+Rests on: REQ-1, REQ-2, REQ-3
+
+| Screen | Order | Block | Why there |
+|---|---|---|---|
+| Board | 1 | The free count of each firing | It is the answer (REQ-1) |
+| Board | 2 | Kind, cone and loading day | They say which firing the count belongs to |
+| Board | 3 | The shelves | They are the control (REQ-2) |
+| Claim sheet | 1 | Which firing | So a slip is seen before it is confirmed |
+| Claim sheet | 2 | How many halves | The one thing to set (REQ-3) |
+| Claim sheet | 3 | Claim and cancel | Last, under the thumb |
+
 ## Walkthrough
 
 - STEP-4, did it work: first no. The count dropped, and nothing said whose halves they were. The step now marks them as theirs.
@@ -20,7 +265,7 @@
 
 ## Decisions
 
-| id | Decision | Type | By | Cites | Rejected |
-|---|---|---|---|---|---|
-| DECISION-3 | The board is a new screen, and it is what the wall tablet shows at rest. | evidence | agent | FACT-1, FACT-8 | Adding firings to the home page: it lists one member's pieces, and the question at the kiln is about everyone's room. |
-| DECISION-4 | Claiming opens as a sheet over the board, not as a page. | constraint | agent | FACT-5, REQ-2 | A page: the kiosk has no back button, so a page would need its own way back and a fourth tap. |
+| id | Decision | Type | By | Cites | Principle | Rejected | Test |
+|---|---|---|---|---|---|---|---|
+| DECISION-3 | Proposal A: the board is a new screen, and it is what the wall tablet shows at rest. | evidence | agent | FACT-1, FACT-8 | Readable before touched | B, adding firings to the home page: it lists one member's pieces, and the question at the kiln is about everyone's room. | Five members say from two metres which firing has room: 5 of 5 |
+| DECISION-4 | Claiming opens as a sheet over the board, not as a page. | constraint | agent | FACT-5, REQ-2 | One wet finger | A page: the kiosk has no back button, so a page would need its own way back and a fourth tap. | A claim takes three taps or fewer in 9 of 10 tries |

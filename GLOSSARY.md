@@ -75,7 +75,7 @@ _Avoid_: stack, chain, train
 ### Designing a screen
 
 **Design flow**:
-The seven checked stages that take user interface work from the problem to built screens. The `design` skill runs it inside the full **Lane**, and only when the owner wants it.
+The work of the UI/UX designer: seven checked stages that take a prompt from the problem statement to a design system and a brief for the build, and an eighth that checks the built screens. The `design` skill runs it, and only when the owner wants it. Its result is a design record, which a build in the full **Lane** reads as its context.
 _Avoid_: design track, design lane, design pipeline, UX process
 
 **Design record**:

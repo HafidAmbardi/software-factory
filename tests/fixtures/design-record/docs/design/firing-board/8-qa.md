@@ -25,13 +25,3 @@ critiqued: 2026-12-09
 |---|---|---|---|---|
 | ISSUE-7 | `board-default-375.txt`, the stack: the halves are 58 px high, under `size.half`. Fixed in the build: the stack takes the full width. New screenshot `board-default-375-r1.txt`. | 3 | fixed | CHECK-2, SPEC-1 |
 | ISSUE-8 | `board-default-1280.txt`, the counts: the digits change width from "5" to "11", so the headings shift. Fixed: tabular numbers. New screenshot `board-default-1280-r1.txt`. | 1 | fixed | CHECK-5, SPEC-3 |
-
-## Plan for trying it on people
-
-Not run. The owner runs it; each row tests an open assumption.
-
-| Who | Task | Result that would change the design |
-|---|---|---|
-| Five members at the wall tablet, straight from the wheel | Claim two halves in the next glaze firing, then give one back | More than one missed tap in ten claims refutes ASSUME-2: the targets grow, or the stepper is replaced. |
-| Every member, over two firings, with the paper sheet left up | Claim room as they usually would | More than a quarter of the pieces on paper only refutes ASSUME-1: the manager loads from the board alone, and says so on it. |
-| The members' meeting | Say whether they want a message when a firing is unloaded | A third or more saying yes confirms ASSUME-3: REQ-6 becomes a `should` in new work. |

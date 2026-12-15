@@ -860,6 +860,40 @@ class SectionTest(RecordTestCase):
         self.edit("2-evidence.md", "docs/design/absent/2-evidence.md", "../../../../outside.md")
         self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "Same as:"), "outside the repository root")])
 
+    def test_template_stub_is_not_a_written_section(self) -> None:
+        self.edit("1-frame.md", self.MIND_MAP, "\n## Mind map\n\nRests on: BRIEF-3\n\n```mermaid\nmindmap\n```\n")
+        self.assert_problems([("1-frame.md", self.line("1-frame.md", "## Mind map"), '"Mind map" holds no diagram')])
+        stub = "\n## Personas\n\nRests on: FACT-1\n\n| Persona | Attribute |\n|---|---|\n| | |\n"
+        self.edit("2-evidence.md", self.PERSONAS, stub)
+        self.files["1-frame.md"] = RECORD["1-frame.md"]
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "## Personas"), '"Personas" is empty')])
+
+    def test_diagram_block_inside_a_longer_fence_does_not_count(self) -> None:
+        body = "````text\n```mermaid\nmindmap\n  root\n```\n````"
+        self.edit("1-frame.md", self.MIND_MAP, "\n## Mind map\n\nRests on: BRIEF-3\n\n%s\n" % body)
+        self.assert_problems([("1-frame.md", self.line("1-frame.md", "## Mind map"), '"Mind map" holds no diagram')])
+
+    def test_same_as_names_another_page(self) -> None:
+        for target, fragment in (("", "it names no page"), ("2-evidence.md", "it names this page")):
+            with self.subTest(target=target):
+                self.reset()
+                self.edit("2-evidence.md", self.PERSONAS, "\n## Personas\n\nSame as: %s\n" % target)
+                self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "Same as:"), fragment)])
+
+    def test_section_is_written_or_left_out_but_not_both(self) -> None:
+        both = self.MIND_MAP.replace("Rests on: BRIEF-3\n", "Rests on: BRIEF-3\n\nNot needed: for the second release.\n")
+        self.edit("1-frame.md", self.MIND_MAP, both)
+        self.assert_problems([("1-frame.md", self.line("1-frame.md", "Not needed: for"), "is written out as well")])
+
+    def test_rests_on_reports_an_id_it_does_not_know(self) -> None:
+        self.edit("1-frame.md", self.MIND_MAP, self.MIND_MAP.replace("Rests on: BRIEF-3", "Rests on: BRIEF-3, BREIF-9"))
+        self.assert_problems([("1-frame.md", self.line("1-frame.md", "BREIF-9"), "rests on BREIF-9, which is not defined")])
+
+    def test_heading_that_stands_twice(self) -> None:
+        self.files["1-frame.md"] += "\n## Mind map\n\nA second one.\n"
+        line = len(self.files["1-frame.md"].splitlines()) - 2
+        self.assert_problems([("1-frame.md", line, "stands twice")])
+
     def test_stage_3_needs_a_use_case_that_cites_a_requirement(self) -> None:
         self.edit("3-define.md", UC_1, UC_1.replace("REQ-1, REQ-2", "FACT-1"))
         self.assert_problems([("3-define.md", self.line("3-define.md", "| UC-1 |"), "a UC must cite at least one REQ")])

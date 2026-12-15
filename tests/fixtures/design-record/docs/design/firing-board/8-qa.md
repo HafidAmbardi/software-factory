@@ -17,6 +17,8 @@ critiqued: 2026-12-09
 | CHECK-7 | The empty, error and offline lines match the words in the skeleton; offline halves have no outline. | pass | `shots/board-empty-1280.txt` with `shots/board-error-1280.txt` and `shots/board-offline-1280.txt` | SPEC-5, SPEC-2 |
 | CHECK-8 | The sheet's buttons are 64 px high and the main button is the only cobalt on it. | pass | `shots/sheet-default-1280.txt` and `shots/sheet-default-375.txt` | SPEC-6 |
 | CHECK-9 | The refusal says what is left and the stepper is back at 1. | pass | `shots/sheet-error-1280.txt` | SPEC-7 |
+| CHECK-11 | At 375 px neither screen scrolls sideways. | pass | `shots/board-default-375-r1.txt` and `shots/sheet-default-375.txt` | SPEC-1, SPEC-6 |
+| CHECK-12 | Focus moves from a firing's heading to its halves, top shelf first. | pass | `shots/board-focus-order.txt` | SPEC-2, SPEC-3 |
 | CHECK-10 | After giving back, the undo line shows and restores the claim. | pass | `shots/sheet-give-back-1280.txt` | SPEC-6, SPEC-8 |
 
 ## Critique of the built screens

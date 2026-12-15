@@ -77,13 +77,13 @@ flowchart BT
 | Cause | Known from | What the work must answer |
 |---|---|---|
 | Room is written on a paper sheet that nobody adds up | The owner, and the photos of the sheets | Can a member see the room without adding anything up? |
-| Nothing stops a line being written on a full sheet | Guess | Can a claim beyond the room be refused when it is made? |
+| Nothing stops a line being written on a full sheet | The photos of the sheets | Can a claim beyond the room be refused when it is made? |
 
 ## Stakeholder map
 
 Rests on: BRIEF-2
 
-The owner's place is a guess. The other two are as the owner described them.
+The places are as the owner described them.
 
 ```mermaid
 quadrantChart

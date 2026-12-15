@@ -82,7 +82,7 @@ Rests on:
 
 ## Decision matrix
 
-<!-- Criteria come from the principles and the must requirements. Weights add up to 100. Each score cell holds a score from 1 to 5 and its reason; the last row holds the weighted totals. -->
+<!-- Criteria come from the principles and the must requirements. Weights add up to 100. Each score cell holds a score from 1 to 5 and its reason; the last row holds the weighted totals. Name a criterion in words, with its id in brackets. Write "none" in the column of a proposal that was not made. -->
 
 Rests on:
 
@@ -118,6 +118,10 @@ Rests on:
 flowchart LR
 ```
 
+## Walkthrough
+
+<!-- One line per step where the answer to "what next", "where" or "did it work" was first no, and what that changed. Write "No step failed." if none did. -->
+
 ## Navigation rules
 
 <!-- Principle: a row of "Design principles" or a named rule. -->
@@ -137,10 +141,6 @@ Rests on:
 | Screen | Order | Block | Why there |
 |---|---|---|---|
 | | | | |
-
-## Walkthrough
-
-<!-- One line per step where the answer to "what next", "where" or "did it work" was first no, and what that changed. Write "No step failed." if none did. -->
 
 ## Decisions
 

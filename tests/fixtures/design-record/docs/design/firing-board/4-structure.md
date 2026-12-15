@@ -236,6 +236,11 @@ flowchart LR
   board -- STEP-8 offline: last known board, no claim --> board
 ```
 
+## Walkthrough
+
+- STEP-4, did it work: first no. The count dropped, and nothing said whose halves they were. The step now marks them as theirs.
+- STEP-7, what next: first no. A full firing left the member with nothing to do. The step now names the next firing of that kind.
+
 ## Navigation rules
 
 Rests on: FACT-5, REQ-2
@@ -257,11 +262,6 @@ Rests on: REQ-1, REQ-2, REQ-3
 | Claim sheet | 1 | Which firing | So a slip is seen before it is confirmed |
 | Claim sheet | 2 | How many halves | The one thing to set (REQ-3) |
 | Claim sheet | 3 | Claim and cancel | Last, under the thumb |
-
-## Walkthrough
-
-- STEP-4, did it work: first no. The count dropped, and nothing said whose halves they were. The step now marks them as theirs.
-- STEP-7, what next: first no. A full firing left the member with nothing to do. The step now names the next firing of that kind.
 
 ## Decisions
 

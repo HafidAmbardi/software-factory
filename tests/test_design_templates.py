@@ -90,7 +90,7 @@ class TheExamplePassesTheCheck(unittest.TestCase):
         summary = run_check(EXAMPLE_REPO, 8)["summary"]
         self.assertEqual(summary["size"], "medium")
         self.assertEqual(summary["direction"], "new")
-        self.assertEqual(summary["items"]["CHECK"], 10)
+        self.assertEqual(summary["items"]["CHECK"], 12)
         self.assertEqual(
             summary["accepted_issues"],
             [{"id": "ISSUE-2", "severity": 1}, {"id": "ISSUE-5", "severity": 3}, {"id": "ISSUE-6", "severity": 3}],

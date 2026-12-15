@@ -17,6 +17,8 @@ Rests on: FACT-5, FACT-10, BRIEF-3
 | Glaze test tiles on the studio wall | In the studio | take | Colour that means one thing each |
 | The paper sign-up sheet | In the studio, and the owner's photos | avoid | Finding the free lines means reading every line |
 | A class booking product | https://example.com/class-booking | avoid | A calendar grid answers "when", not "is there room" |
+| A workshop tool-lending product | https://example.com/tool-lending | avoid | A column of equal cards, where every firing looks alike |
+| A departure board | https://example.com/departures | take | One line per departure, read from across a hall |
 
 ## The job of each screen
 

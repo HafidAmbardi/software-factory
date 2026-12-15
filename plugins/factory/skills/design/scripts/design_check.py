@@ -109,11 +109,12 @@ Problems reported:
   is a heading of level two, compared without case. It holds a line
   "Rests on:" that names at least one item id, each defined in the record and
   not in a later stage file; a section marked * also holds a fenced block
-  that opens with ```mermaid and has a first line, and any other holds some
-  text, a table or a fenced block. In place of all that a section may hold a
+  that opens with ```mermaid and has at least two lines, and any other holds
+  some text, a fenced block or a table row with a filled cell. In place of all that a section may hold a
   line "Same as:" that starts with a file relative to the record folder or
   the repository root, such as the page of an earlier record, or a line
-  "Not needed:" with a reason. The summary lists both under
+  "Not needed:" with a reason, and then nothing else. A heading of the list
+  that stands twice is a problem. The summary lists both under
   sections_not_written, and the index page repeats the list;
 - in a table with an Id or Cites column, a row that is not blank and whose
   first cell is not an id of a known prefix; an item in a file that does not
@@ -1167,33 +1168,60 @@ def check_decisions(
         ))
 
 
-def section_bounds(visible: List[Optional[str]]) -> Dict[str, Tuple[int, int]]:
+def section_bounds(name: str, visible: List[Optional[str]], problems: List[Problem]) -> Dict[str, Tuple[int, int]]:
     starts: List[Tuple[int, str]] = []
     for index, line in enumerate(visible):
         match = HEADING.match(line) if line is not None else None
         if match:
             starts.append((index, screen_key(match.group(1))))
+    wanted = {screen_key(entry.heading) for entry in ARTIFACTS}
     bounds: Dict[str, Tuple[int, int]] = {}
     for position, (index, key) in enumerate(starts):
         end = starts[position + 1][0] if position + 1 < len(starts) else len(visible)
+        if key in bounds and key in wanted:
+            problems.append(Problem(
+                name, index + 1, "the heading stands twice in the file, at line %d too; keep one" % (bounds[key][0] + 1),
+            ))
         bounds.setdefault(key, (index, end))
     return bounds
 
 
-def has_diagram(lines: List[str], visible: List[Optional[str]], start: int, end: int) -> bool:
+def diagram_lines(lines: List[str], start: int, end: int) -> int:
+    most = 0
+    fence = ""
+    counting = False
+    count = 0
     in_comment = False
-    for index in range(start, end - 1):
-        if visible[index] is not None:
-            continue
-        if in_comment or lines[index].lstrip().startswith("<!--"):
-            in_comment = "-->" not in lines[index]
-            continue
-        marker = FENCE.match(lines[index])
-        if marker and marker.group(2).strip().lower() == DIAGRAM_FENCE:
-            following = lines[index + 1]
-            if following.strip() and not FENCE.match(following):
-                return True
-    return False
+    for index in range(start, end):
+        line = lines[index]
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+                fence = ""
+                most = max(most, count) if counting else most
+            elif counting and line.strip():
+                count += 1
+        elif in_comment:
+            in_comment = "-->" not in line
+        elif marker and not (marker.group(1)[0] == "`" and "`" in marker.group(2)):
+            fence = marker.group(1)
+            counting, count = marker.group(2).strip().lower() == DIAGRAM_FENCE, 0
+        elif line.lstrip().startswith("<!--"):
+            in_comment = "-->" not in line
+    return most
+
+
+def is_filled_line(visible: List[Optional[str]], lines: List[str], index: int, end: int) -> bool:
+    line = visible[index]
+    if line is None:
+        return FENCE.match(lines[index]) is not None and not lines[index].lstrip().startswith("<!--")
+    if not line.strip():
+        return False
+    if not is_table_row(line):
+        return True
+    if is_delimiter_row(line) or (index + 1 < end and is_delimiter_row(visible[index + 1])):
+        return False
+    return not all(is_blank(cell) for cell in split_row(line))
 
 
 def check_artifacts(
@@ -1201,23 +1229,23 @@ def check_artifacts(
     directory: Path, repo: Path, problems: List[Problem],
 ) -> List[Dict[str, str]]:
     name = STAGE_FILES[number]
-    bounds = section_bounds(visible)
+    bounds = section_bounds(name, visible, problems)
     found: List[Dict[str, str]] = []
     last = 0
     for artifact in (entry for entry in ARTIFACTS if entry.stage == number):
-        if screen_key(artifact.heading) not in bounds:
+        title = artifact.heading
+        if screen_key(title) not in bounds:
             problems.append(Problem(
                 name, 0,
                 "the file has no section \"## %s\"; the stage writes it, in the order of its template, or the "
-                "section says Not needed: and the reason" % artifact.heading,
+                "section says Not needed: and the reason" % title,
             ))
             continue
-        start, end = bounds[screen_key(artifact.heading)]
+        start, end = bounds[screen_key(title)]
         if start < last:
             problems.append(Problem(
                 name, start + 1,
-                "the section \"%s\" stands before a section it builds on; keep the order of the template"
-                % artifact.heading,
+                "the section \"%s\" stands before a section it builds on; keep the order of the template" % title,
             ))
         last = start
         marks: Dict[str, Tuple[int, str]] = {}
@@ -1227,54 +1255,66 @@ def check_artifacts(
             match = SECTION_LINE.match(line) if line is not None else None
             if match:
                 marks.setdefault(match.group(1).lower(), (index + 1, match.group(2).strip()))
-            elif line.strip() if line is not None else FENCE.match(lines[index]):
+            elif is_filled_line(visible, lines, index, end):
                 content = True
         status = "written"
-        if "not needed" in marks:
-            status = "not needed"
-            if is_blank(marks["not needed"][1]):
-                problems.append(Problem(name, marks["not needed"][0], "\"%s\" is not needed, but gives no reason" % artifact.heading))
-        elif "same as" in marks:
-            status = "same as"
-            line, text = marks["same as"]
-            first, _ = file_problems(text, (str(directory), str(repo)), False)
+        instead = next((mark for mark in ("not needed", "same as") if mark in marks), None)
+        if instead and (content or "rests on" in marks):
+            problems.append(Problem(
+                name, marks[instead][0],
+                "\"%s\" has a line \"%s:\" and is written out as well; a section is one or the other"
+                % (title, instead.capitalize()),
+            ))
+        elif instead == "not needed":
+            status = instead
+            if is_blank(marks[instead][1]):
+                problems.append(Problem(name, marks[instead][0], "\"%s\" is not needed, but gives no reason" % title))
+        elif instead == "same as":
+            status = instead
+            line, text = marks[instead]
+            words = cited_words(text)
+            first = file_problems(text, (str(directory), str(repo)), False)[0] if words else "it names no page"
+            if not first and os.path.realpath(os.path.join(str(directory), without_line_suffix(words[0]))) == \
+                    os.path.realpath(os.path.join(str(directory), name)):
+                first = "it names this page"
             if first:
                 problems.append(Problem(
                     name, line,
                     "\"%s\" is the same as an earlier page, which must be a file relative to the record folder or "
-                    "the repository root; %s" % (artifact.heading, first),
+                    "the repository root; %s" % (title, first),
                 ))
         else:
             if "rests on" not in marks:
                 problems.append(Problem(
                     name, start + 1,
                     "\"%s\" rests on nothing; add a line \"Rests on:\" with the ids of the earlier items it was "
-                    "built from" % artifact.heading,
+                    "built from" % title,
                 ))
             else:
                 line, text = marks["rests on"]
-                cited = [match.group(0) for match in ID.finditer(text) if match.group(1) in KINDS]
+                cited = [match.group(0) for match in ID.finditer(text)]
                 if not cited:
-                    problems.append(Problem(name, line, "\"%s\" has a Rests on line that names no id" % artifact.heading))
+                    problems.append(Problem(name, line, "\"%s\" has a Rests on line that names no id" % title))
                 for cited_id in cited:
                     if cited_id not in by_id:
                         problems.append(Problem(
-                            name, line, "\"%s\" rests on %s, which is not defined in the record" % (artifact.heading, cited_id),
+                            name, line, "\"%s\" rests on %s, which is not defined in the record" % (title, cited_id),
                         ))
                     elif by_id[cited_id].stage > number:
                         problems.append(Problem(
                             name, line,
                             "\"%s\" rests on %s, which is defined in a later stage file (%s)"
-                            % (artifact.heading, cited_id, file_of(by_id[cited_id])),
+                            % (title, cited_id, file_of(by_id[cited_id])),
                         ))
-            if artifact.diagram and not has_diagram(lines, visible, start, end):
+            if artifact.diagram and diagram_lines(lines, start, end) < 2:
                 problems.append(Problem(
                     name, start + 1,
-                    "\"%s\" holds no diagram; draw it in a fenced block that opens with ```mermaid" % artifact.heading,
+                    "\"%s\" holds no diagram; draw it in a fenced block that opens with ```mermaid, with the kind "
+                    "of diagram on its first line and the diagram below" % title,
                 ))
             elif not artifact.diagram and not content:
-                problems.append(Problem(name, start + 1, "\"%s\" is empty" % artifact.heading))
-        found.append({"file": name, "section": artifact.heading, "status": status})
+                problems.append(Problem(name, start + 1, "\"%s\" is empty" % title))
+        found.append({"file": name, "section": title, "status": status})
     return found
 
 
@@ -2096,7 +2136,8 @@ def citing(by_id: Dict[str, Item], prefix: str, cited: Sequence[str]) -> List[st
 
 def holds(items: List[Item], stage: int) -> str:
     counts = [(prefix, sum(1 for item in items if item.stage == stage and item.prefix == prefix)) for prefix in PREFIXES]
-    return ", ".join("%d %s" % (count, prefix) for prefix, count in counts if count) or "nothing yet"
+    sections = "its sections" if stage in PRODUCED and not PRODUCED[stage] else "nothing yet"
+    return ", ".join("%d %s" % (count, prefix) for prefix, count in counts if count) or sections
 
 
 def dated(fields: Dict[str, Tuple[str, int]], stage: int) -> str:

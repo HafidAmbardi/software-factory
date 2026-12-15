@@ -9,7 +9,7 @@ STATE rows, the design principles, the personas and the facts about place, and `
 Three cases set `direction`. On a resumed record, keep the value the file already holds.
 
 - `docs/design/DESIGN.md` exists: `inherited`. Write "Visual research" as `Same as: docs/design/DESIGN.md`, write "The job of each screen" and go to step 7.
-- It does not exist, and the product has screens with a look of their own: describe that look to the owner from the `repo` facts and ask one question: keep it, or choose a new one for the whole product? Recommend keeping it, unless the request is about the look. Record the answer as a DECISION of type `direction`, `By` owner. After "keep": write `DESIGN.md` from `templates/DESIGN.md` and the tokens file from the values in use, set `inherited`, and go to step 7. After "new": set `new`, start at step 1, and say that the screens that exist will take the new look, which is work of its own.
+- It does not exist, and the product has screens with a look of their own: describe that look to the owner from the `repo` facts and ask one question: keep it, or choose a new one for the whole product? Recommend keeping it, unless the request is about the look. Record the answer as a DECISION of type `direction`, `By` owner. After "keep": write "Visual research" from the `repo` facts about the look in use and what the owner likes and dislikes, write `DESIGN.md` from `templates/DESIGN.md` and the tokens file from the values in use, set `inherited`, write "The job of each screen" and go to step 7. After "new": set `new`, start at step 1, and say that the screens that exist will take the new look, which is work of its own.
 - No screen exists yet: `new`. Start at step 1.
 
 ## Steps
@@ -33,7 +33,7 @@ Three cases set `direction`. On a resumed record, keep the value the file alread
 
 ## Done when
 
-- "Visual research" lists only pages read in this session, each with its link.
+- Every page "Visual research" lists was read in this session and has its link. A thing that is not a page says where it is.
 - With `direction: new`: `DESIGN.md` has no empty heading, the Directions table has at least two rows that differ in all three columns, both screenshots of each revised direction exist, the front matter holds the date of the critique, and the pick is recorded.
 - Every token is used by a SPEC or a contrast pair, and no SPEC holds a hex colour.
 - The check in [SKILL.md](../SKILL.md#stages), with `--stage 6`, exits 0, which also means every state is cited by a SPEC and every pair meets its contrast ratio.

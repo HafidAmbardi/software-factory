@@ -2,7 +2,7 @@
 
 Which tool does which job when the design flow reaches the look, and when each is offered. Stage 6 reads this once, and so does a build that makes a screen. One job has one owner: where the product already has a tool for a job, that tool keeps it.
 
-Nothing here is installed by the factory. A row marked "offer" is put to the owner once, when its condition holds, with its install command from its own page and what it costs. What the owner takes is written into "Packages and skills in use" in `docs/design/DESIGN.md`, and a later session uses what stands there without asking again. The five rules for adding a package are in [../setup/playbooks/frontend.md](../setup/playbooks/frontend.md): read the licence of the exact version, pin the version, and read a skill before it is installed, because a skill runs with the session's rights.
+Nothing here is installed by the factory. A row marked "offer" is put to the owner once, when its condition holds, with its install command from its own page and what it costs. What the owner takes is written into "Packages and skills in use" in `docs/design/DESIGN.md`, and a later session uses what stands there without asking again. The five rules for adding a package are in [../setup/playbooks/frontend.md](../setup/playbooks/frontend.md): among them, read the licence of the exact version and pin the version. Read a skill's files before it is installed, because a skill runs with the session's rights.
 
 ## Always
 
@@ -29,11 +29,11 @@ The bold element is decided in stage 6, by the owner's pick. A package never com
 
 ## Not taken
 
-Looked at and left out. `docs/factory/watchlist.md` holds the date and the source for each, and when it is looked at again.
+Looked at and left out. `docs/factory/watchlist.md` holds the date and the source for each named project, and when it is looked at again.
 
 | Candidate | Why not |
 |---|---|
-| Unslop | The same job as the critic and Impeccable, and its licence asks for credit in every copy. |
+| Unslop | The critic has this job, and one second opinion is on offer already. Its licence asks for credit in every copy. |
 | Hallmark | It builds whole pages from its own themes, which is the job `frontend-design` has here. |
 | shadergradient | Five packages for what Paper Shaders does with one, and no licence file. |
 | liquid-logo | A demo under a non-compete licence. The effect ships in Paper Shaders. |

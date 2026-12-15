@@ -72,7 +72,7 @@ Rests on:
 
 ## Accessibility checklist
 
-<!-- How: the test, tool or look that will show it. Stage 8 fills in what was found. -->
+<!-- How: the test, tool or look that will show it. Stage 8 writes a CHECK for each row. -->
 
 Rests on:
 

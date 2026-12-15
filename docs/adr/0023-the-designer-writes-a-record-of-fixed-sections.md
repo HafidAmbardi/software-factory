@@ -19,13 +19,13 @@ The owner asked to "overhaul the UI/UX process", said "it's necessary to generat
 
 ## Consequences
 
-- One rule covers every section: it is there, in order, and has a line `Rests on:` with ids that exist in the record and not in a later page. A diagram section holds a Mermaid block. The check does not render a diagram, so a syntax error shows only on the page.
+- One rule covers every section: it is there, in order, and has a line `Rests on:` with ids that exist in the record and not in a later page. A diagram section holds a Mermaid block of at least two lines, and a table that holds only its template's empty row does not count as written. The check does not render a diagram, so a syntax error shows only on the page.
 - A use case is an item, `UC`, that cites requirements. The other parts of the earlier run that had ids of their own, such as how-might-we questions and principles, are sections that cite items. The chain from requirement to check is unchanged.
 - Two escapes, both listed in the index for the owner: `Same as:` with the page of an earlier record, so later work on a product does not redraw what still holds, and `Not needed:` with a reason. Neither is checked for honesty.
 - The design principles, the layout proposals and the decision matrix come before the sitemap. Decisions from stage 4 on name a principle and a test, which the validation plan of stage 7 collects.
 - The designer and the build are two requests. The record goes into a pull request of its own, and the build starts when the owner asks. The full lane's design step for modules and data moved into stage 4, where the architecture is drawn.
 - `DESIGN.md` grew from the look to the design system: principles, components, and the packages and skills in use. The plan for trying the result on people moved from the last stage to the handoff, before the build.
-- [ui-toolbox.md](../../plugins/factory/skills/design/ui-toolbox.md) names the owner of each job in the look and the tools offered on a condition. It installs nothing. Its verdicts are those of `docs/factory/watchlist.md`, looked at again on 2026-12-15.
+- [ui-toolbox.md](../../plugins/factory/skills/design/ui-toolbox.md) names the owner of each job in the look and the tools offered on a condition. It installs nothing, and the factory adopts none of them: each stays `watch` or `rejected` in `docs/factory/watchlist.md`, looked at again on 2026-12-15, and an offer is the owner's choice for one product.
 - A first record is long: the worked example went from about 200 lines to about 850 for two screens. Nothing of the flow loads until it runs, and a stage reads one guide.
 
 ## Evidence

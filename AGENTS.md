@@ -14,7 +14,7 @@ A Claude Code plugin marketplace that holds one plugin, `factory`, and the recor
 
 ## How work flows here
 
-This repository uses its own workflow. A request that will change files starts with the `factory:intake` skill, which picks a lane and says which. If the factory plugin is not installed in this session, read `plugins/factory/skills/intake/SKILL.md` and follow it by hand. A question or a read-only request needs no lane.
+This repository uses its own workflow. A request that will change files starts with the `factory:intake` skill, which picks a lane and says which. If the factory plugin is not installed in this session, read `plugins/factory/skills/intake/SKILL.md` and follow it by hand, except its Queue lane. A question or a read-only request needs no lane.
 
 ## Rules that are easy to get wrong
 

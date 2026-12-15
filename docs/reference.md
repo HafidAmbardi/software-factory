@@ -40,6 +40,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
   "review": { "max_rounds": 2 },
   "pull_requests": { "fast_lane": true },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
+  "sweep": { "writes": "none", "max_items": 10, "stale_days": 14 },
   "trust_level": 0,
   "routing": { "reminder": "session" },
   "hooks": { "verify_on_stop": true, "verify_timeout_seconds": 120, "max_stop_blocks": 2, "guard_bash": true },
@@ -60,6 +61,8 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
+| `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
+| `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
 | `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
@@ -229,6 +232,67 @@ Copies the template tree into the target. `--templates` defaults to the `templat
 - Output: `{ "created": [], "identical": [], "differs": [], "missing_vars": [] }`, paths relative to the target. `differs` lists existing files whose content is not what the template would produce, and templates whose parent path is taken by a file. Merging those is a judgement call for the skill.
 - With `--dry-run` the same report is produced and nothing is written.
 - A missing target or templates directory, or a malformed `--var`, exits 2 with an `error` key beside the four empty lists. A write failure exits 1 with `error`.
+
+### `skills/intake/scripts/sweep.py`
+
+`sweep.py plan --repo-dir PATH [--format json|report]`
+`sweep.py plan --repo-dir PATH [--action NAME] [--item N]`
+`sweep.py label --repo-dir PATH --all`
+`sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback --generated-at ISO8601 [--body-file PATH]`
+
+Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is. After a rename the script works under the repository's present name, whatever `origin` says. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
+
+What it trusts:
+
+- An account is trusted when it has write or admin permission, or on GitLab the Developer role or a higher one. A bot never is. A lookup that fails is not kept, and the item it was needed for is only reported.
+- A text is trusted when its author is, and everybody else who edited it by GitHub's own history. An issue that holds GitHub's line "Originally posted by" is not, because it was made from another post, and neither is a text that came by mail, because it holds the mail that it answers. Only a trusted title, body or comment is printed.
+- A trusted text can repeat somebody else's. So `[quoted text left out]` stands in place of each run of lines that begin with `>`, and a pull request's title is not printed when it is `Revert` or `Reapply` with another title in quotation marks.
+- The rest of the output is numbers, the names of the repository, the viewer and trusted authors, the factory's own labels and the script's own words.
+- `sweep.*` comes from the file on the default branch, never from the checkout. A missing file or a value that is not valid means the default, with a note.
+
+Each open item gets one action: `none`, `report`, `queue`, `judge-readiness` or `set-label:<label>`. For an issue it follows from the state label. These are the default names of the upstream triage skills, and neither the sweep nor the Queue lane knows others.
+
+| Label | Action |
+|---|---|
+| none | `judge-readiness` when the issue's text is trusted, else `set-label:needs-triage`. |
+| `needs-info` | `none` until the reporter writes something new. Then `judge-readiness`, or `set-label:ready-for-human` when the sweep has looked twice. `report` when the issue's text or the reply is not trusted. |
+| `ready-for-agent` | `queue` when a trusted account set the label, no open issue blocks it, no open pull request closes it, there is a trusted text to build from, and no trusted account has commented since. `none` while it waits for an issue or a pull request. Else `report`. |
+| `needs-triage`, `ready-for-human` | `report` |
+| `wontfix` | `none`. The sweep never changes such an item. |
+| more than one | `set-label` with the newest when a trusted account set it, else `report`. Always `report` when one of them is `wontfix`, or when the two newest were set within 60 seconds of each other. |
+
+- An issue with sub-issues is a spec, and the sub-issues are its tickets. Without a state label, or with `ready-for-agent`, it gets a `report` that says how many there are or that all are closed.
+- At most `sweep.max_items` issues are judged in one sweep, the oldest first. The others are deferred.
+- The text to build from is the newest trusted agent brief, which is a comment with the heading "Agent Brief" or with a line that begins with "Agent brief:". Without one it is the body. `build_from` and the report name it. When the author is trusted, `replies` holds what they wrote after that text and after the last question: the one in `question` when the sweep asked it, or else the moment when somebody set `needs-info`. An issue is judged by these same texts.
+- A comment by a trusted account after the label and after the newest brief, such as "Hold this", holds an issue back with a `report`. Setting the label again or writing a new brief releases it. The sweep's own comment does not count, and nobody else's does, because otherwise anybody could stall the queue.
+- An issue is blocked while GitHub counts an open issue that blocks it, or while the text to build from names an open one after "Blocked by" at the beginning of a line. The numbers stand on that line, or else in the first paragraph and the list below it. What begins with "No", "None" or "Nothing" names no blocker.
+- An open pull request closes an issue when GitHub links the two and it comes from a branch of this repository or from a trusted account. GitHub does not link one that is stacked on another, so a closing word with the number in a trusted account's description counts too.
+
+On a pull request `needs-triage`, `ready-for-human`, `wontfix` and a double label mean the same as on an issue. Without them, one from a fork or from an account without write access gets `set-label:needs-triage`, or `report` while it carries `needs-info`. Any other, also one by a bot, gets the first of these as a `report`, or `none`:
+
+1. It has a merge conflict.
+2. Checks failed or were cancelled.
+3. Trusted accounts commented since the last push, in the conversation, in a review or on a line. The sweep's own comment does not count, nor does what the author answered inside a review thread.
+4. A trusted reviewer's request for changes stands.
+5. Its checks are done. The reason says that only the owner's merge is missing, or what GitHub still asks for, and which pull request merges first when this one goes into a branch other than the default one. A draft counts only with the label `agent`.
+6. It had no update for more than `sweep.stale_days` days.
+
+The output:
+
+- `plan` never writes. It looks at the 300 oldest open items. With `--format report` it prints what a sweep reads first: the counts, then the setting in force or every reason why no write is allowed, then each item once, under "Needs you", "Will do", "Ready for the queue", "Deferred" or "Waiting". The last holds every `none` with what it waits for, and the ready issues while the switch is off. An item with a title has its own line, and the others share one when they are alike. A section has at most 20 lines and a line at most 20 numbers.
+- Without `--format` it prints one object, with one item on each line, and the texts of the issues to judge. `--action NAME` keeps the items that have this action and are allowed. `--item N` looks at one open item only and prints the trusted texts of any issue, so that the builder of a ticket fetches its own and no other session holds them. An issue without `build_from` has none.
+- When a call about one item fails, or an issue has more than 100 comments, that item becomes a `report`. When GitHub answers that there were too many requests, with HTTP 403 or 429 or with the words "rate limit", the run ends. A list of open items that takes longer than 180 seconds, at about 20,000 of them, ends it too, and the message says so.
+
+The writes:
+
+- `sweep.writes`, the viewer's permission and the repository variable `AGENTS_ENABLED` decide what is allowed. The values `false`, `0`, `off` and `no` stop every write and the queue, and so does a variable that cannot be read. Without the variable nothing is stopped.
+- `label --all` takes each allowed `set-label` action of a fresh plan, at most 50 in one run. It prints `added` (a count for each label), `refused` (each item with the reason) and `left`. A refused item does not change the exit status. The run ends early when no write is allowed any more.
+- Before each write, `label` and `judge` build the entry of that item again from live data, and refuse unless it is open and has exactly that action. Nothing merges, approves, closes or pushes.
+- A state label is added before the others are removed. If the run stops in between, the next sweep settles the two.
+- `judge` refuses an issue that changed at or after `--generated-at`, which is the `generated_at` of the plan that the verdict rests on. Otherwise it would count a reply as read that nobody has read.
+- `judge` keeps at most one comment on an issue, edits it in place and then sets the label. The comment ends with `<!-- factory-sweep v1 {"looks":N,"last_comment":ID} -->`, which counts only as the last line of a comment by a trusted account.
+
+GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and reports, and refuses every write. It does not read comments, reviews, edits, sub-issues, the label history or the switch there, so it prints no title and no text, queues nothing and never says that only the merge is missing. That part has never run against a live GitLab server: it was written from GitLab's documentation and tested with made-up answers.
 
 ### `skills/audit/scripts/audit_facts.py`
 

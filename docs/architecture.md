@@ -10,7 +10,7 @@ flowchart TB
 
   subgraph plugin [factory plugin: the glue]
     hooks[Hooks: routing note, overdue note, verify before stopping, command guard]
-    intake[intake: picks a lane and runs it]
+    intake[intake: picks a lane and runs it, sweeps issues and pull requests]
     setup[setup: makes a repository ready]
     audit[audit: finds stale and redundant parts, scouts for better ones]
     improve[improve: one measured change per cycle]
@@ -43,7 +43,7 @@ flowchart TB
 
 | Part | Where it lives | Its job |
 |---|---|---|
-| `intake` skill | `plugins/factory/skills/intake/` | Pick one of four lanes for a request, say which, and run its steps |
+| `intake` skill | `plugins/factory/skills/intake/` | Pick one of four lanes for a request, say which, and run its steps; go through the open issues and pull requests when asked |
 | `setup` skill | `plugins/factory/skills/setup/` | Detect a repository's stack and write the factory files, the verify command and CI |
 | `audit` skill | `plugins/factory/skills/audit/` | Compare the setup with new Claude Code releases and upstream versions, count the text this repository loads into every session, look for a better owner of each job, and report |
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
@@ -66,7 +66,7 @@ flowchart TD
   size -- yes --> build[Build test-first]
   size -- no --> typed[You type three commands: spec, tickets, implement] --> build
   build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
-  lane -- queue --> q1[Tickets labelled ready-for-agent] --> q2[One worktree per ticket] --> build
+  lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] --> build
 
   pr[Pull request with evidence] --> risk{Risk path, or trust level 0?}
   risk -- yes --> human[You approve and merge]

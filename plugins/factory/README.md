@@ -14,7 +14,7 @@ Four hooks come with it: a routing note at session start, a note when maintenanc
 ## Requirements
 
 - Python 3.9 or newer, and git, on the PATH.
-- The `gh` command, signed in, for the audit, the metrics and the GitHub part of setup.
+- The `gh` command, signed in, for the sweep, the audit, the metrics and the GitHub part of setup. A sweep on GitLab needs `glab` instead.
 - The `mattpocock-skills` plugin: `claude plugin install mattpocock-skills@claude-plugins-official`.
 
 ## Use
@@ -23,6 +23,6 @@ Type `/factory:setup` once in a repository. After that, ask for what you want in
 
 ## What it reaches
 
-The hooks touch only the local repository. The setup, audit and metrics scripts use the network only through `gh`, and only to read from GitHub.
+The hooks touch only the local repository. The setup, audit and metrics scripts use the network only through `gh`, and only to read from GitHub. The sweep calls the host that the address of `origin` names, through `gh`, or through `glab` on GitLab. It writes only to GitHub, and only what `sweep.writes` allows. The plugin manifest lists the public hosts; a host of your own is not in that list.
 
 Settings, hook behaviour and script contracts are described in `docs/reference.md` of the factory repository.

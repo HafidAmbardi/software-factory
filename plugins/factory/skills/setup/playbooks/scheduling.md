@@ -6,7 +6,7 @@ Some factory work should happen without being asked: the audit, the improvement 
 |---|---|---|---|
 | Cloud scheduled task | Anthropic's cloud, on a fresh clone | the repository on GitHub; a Pro, Max, Ultra, Team or Enterprise plan | one hour minimum interval; counts against plan usage; plugins come from the claude.ai account, not from the repository |
 | Desktop scheduled task | this computer | the desktop app open and the machine awake | runs under your local settings and files |
-| GitHub Actions on a cron | a GitHub runner | `anthropics/claude-code-action` and a token from `claude setup-token` stored as `CLAUDE_CODE_OAUTH_TOKEN` | whether a personal subscription may be used for unattended runs is not stated in the documentation; read the terms before relying on it |
+| GitHub Actions on a cron | a GitHub runner | `anthropics/claude-code-action` and a token from `claude setup-token` stored as `CLAUDE_CODE_OAUTH_TOKEN` | counts against plan usage, and the plans' limits assume ordinary, individual use; the token lasts a year and sits in the repository's secrets, so give the job only the permissions it needs |
 | Session-start note | every session | nothing; the factory plugin does it | it only tells you what is overdue; it runs nothing |
 
 Do not run checks on every prompt. A per-prompt check adds delay and cost to every message and finds nothing new between messages. The session-start note gives the same safety net at the cost of one line per session.
@@ -17,6 +17,7 @@ Do not run checks on every prompt. A per-prompt check adds delay and cost to eve
 |---|---|---|
 | Audit | `/factory:audit` | monthly |
 | Improvement cycle | `/factory:improve` | every two weeks |
+| Sweep of issues and pull requests | `/factory:intake`, asked for a sweep | daily, once other people or agents open items |
 | Ticket queue | the Queue lane of `/factory:intake` | daily, once tickets exist |
 | Deep security audit | the `security-audit` skill, if installed | monthly or per release |
 | Restore drill | a plain CI job, no agent | nightly |
@@ -26,6 +27,12 @@ The intervals for the first two also live in `.factory/config.json` under `caden
 ## What each scheduled prompt must say
 
 A scheduled run starts with no memory. Its prompt states: the one job to do, the verify command, what it may touch, when to stop, and that every result is a pull request or a report file, never a push to the default branch.
+
+For a sweep, for example:
+
+> Use the factory:intake skill to sweep the open issues and pull requests of this repository. Do only what the plan allows. Build nothing, merge nothing, close nothing. End with the sweep's report.
+
+Start it as a desktop scheduled task. It uses the `gh` sign-in that exists on the computer, so no token has to be stored anywhere. Leave `sweep.writes` at `none` for the first week and read the reports.
 
 ## Safeguards for any unattended job
 

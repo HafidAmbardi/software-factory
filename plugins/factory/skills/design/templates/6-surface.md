@@ -6,6 +6,16 @@ critiqued:
 
 # Surface: <the work>
 
+## Visual research
+
+<!-- What was looked at in this session, each for one quality to take or to avoid. At least one from the subject's own world. -->
+
+Rests on:
+
+| Reference | Where | Take or avoid | For which quality |
+|---|---|---|---|
+| | | | |
+
 ## The job of each screen
 
 <!-- One sentence per screen. Name the key screen. -->
@@ -28,11 +38,21 @@ critiqued:
 
 ## Decisions
 
-<!-- One row per choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. -->
+<!-- The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
 
-| id | Decision | Type | By | Cites | Rejected |
-|---|---|---|---|---|---|
-| DECISION-1 | | | | | |
+| id | Decision | Type | By | Cites | Principle | Rejected | Test |
+|---|---|---|---|---|---|---|---|
+| DECISION-1 | | | | | | | |
+
+## Design system
+
+<!-- What `docs/design/DESIGN.md` and the token file now hold because of this work: token groups, components and the packages and skills in use. -->
+
+Rests on:
+
+| Part | Holds | Comes from |
+|---|---|---|
+| | | |
 
 ## Specification
 
@@ -49,3 +69,14 @@ critiqued:
 | Text | Background | Use |
 |---|---|---|
 | | | |
+
+## Accessibility checklist
+
+<!-- How: the test, tool or look that will show it. Stage 8 writes a CHECK for each row. -->
+
+Rests on:
+
+| Criterion | Applies to | How it will be shown |
+|---|---|---|
+| | | |
+

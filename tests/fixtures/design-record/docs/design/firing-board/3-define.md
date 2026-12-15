@@ -4,7 +4,16 @@ confirmed: 2026-12-01
 
 # Define: room in the next firing
 
-## Requirements
+## Roles and scope
+
+Rests on: BRIEF-2, BRIEF-6, FACT-8
+
+| Role | Sees | Does | Left out |
+|---|---|---|---|
+| Member | The room in every coming firing, and their own claims | Claims half shelves and gives them back | Other members' names |
+| Manager | The same board | Loads from the claims | Scheduling firings stays on the page that exists (BRIEF-6) |
+
+## Requirements: from evidence to feature
 
 | id | Requirement | Priority | Done when | Cites |
 |---|---|---|---|---|
@@ -15,6 +24,94 @@ confirmed: 2026-12-01
 | REQ-5 | Everything a member taps at the tablet works with clay on the finger. | should | Every target on the board and the sheet measures at least 64 px each way. | BRIEF-3, FACT-6, ASSUME-2 |
 | REQ-6 | A member is told when their firing is unloaded. | could | Not built in this work. | FACT-7, ASSUME-3 |
 | REQ-7 | A calendar page for booking, as the request proposed. | out | Not built: the question members ask is about room in the next firing, not about a date. | FACT-1 |
+
+## Actors
+
+Rests on: BRIEF-2, FACT-8
+
+| Actor | Type | Goal |
+|---|---|---|
+| Member | primary | Get pieces into a firing |
+| Manager | secondary | Load a full kiln |
+| Firing schedule | system | Supplies the coming firings and their shelves |
+
+## Use case diagram
+
+Rests on: REQ-1, REQ-2, REQ-3, REQ-4, REQ-6
+
+```mermaid
+flowchart LR
+  member([Member])
+  manager([Manager])
+  schedule[(Firing schedule)]
+  subgraph app[Studio app]
+    uc1([UC-1 See the room in coming firings])
+    uc2([UC-2 Claim half shelves])
+    uc3([UC-3 Give a claim back])
+    uc4([UC-4 Hear that a firing is unloaded])
+  end
+  member --- uc1
+  member --- uc2
+  member --- uc3
+  member --- uc4
+  manager --- uc1
+  uc2 -. include .-> uc1
+  schedule --- uc1
+```
+
+## Use case inventory
+
+| id | Use case | Primary actor | Release | Cites |
+|---|---|---|---|---|
+| UC-1 | See the room in coming firings | Member | 1 | REQ-1, REQ-3 |
+| UC-2 | Claim half shelves | Member | 1 | REQ-2, REQ-3, REQ-5 |
+| UC-3 | Give a claim back | Member | 1 | REQ-4 |
+| UC-4 | Hear that a firing is unloaded | Member | 2 | REQ-6 |
+
+## Release timeline
+
+Rests on: UC-1, UC-2, UC-3, UC-4
+
+```mermaid
+timeline
+  title Use cases by release
+  Release 1 : UC-1 See the room : UC-2 Claim half shelves : UC-3 Give a claim back
+  Release 2 : UC-4 Hear that a firing is unloaded, once ASSUME-3 is tested
+```
+
+## Use case specifications
+
+Rests on: UC-1, UC-2, UC-3, REQ-1, REQ-2, REQ-3, REQ-4, REQ-5
+
+**UC-1 See the room in coming firings**
+
+- Trigger: a member wants to know whether pieces fit in a firing.
+- Preconditions: none. The wall tablet shows the board at rest.
+- Main flow: 1. The member looks at the board. 2. The product shows each coming firing with its kind, its loading day and its free halves.
+- Alternate flows: 2a. A firing is full: the product says so and names the next firing of that kind. 2b. No firing is scheduled: the product says so. 2c. The tablet is offline: the product shows the last known board and its age.
+- Rules: room is counted in half shelves (FACT-4).
+- Quality targets: readable from two metres (REQ-1).
+- Open: none.
+
+**UC-2 Claim half shelves**
+
+- Trigger: the member has found a firing with room.
+- Preconditions: the member is recognised at the tablet or signed in on the phone (FACT-8).
+- Main flow: 1. The member taps a free half. 2. The product asks how many halves, up to what is free. 3. The member sets the number and confirms. 4. The product stores the claim and marks the halves as theirs.
+- Alternate flows: 3a. The room was taken meanwhile: the product says what is left and asks again. 1a. The tablet is offline: nothing can be claimed.
+- Rules: a firing is never claimed beyond its room (REQ-3). Three taps at most (REQ-2).
+- Quality targets: every target at least 64 px each way (REQ-5, proposed until ASSUME-2 is tested).
+- Open: ASSUME-2.
+
+**UC-3 Give a claim back**
+
+- Trigger: the member needs less room than they claimed.
+- Preconditions: the member has a claim in a firing that is not yet loaded.
+- Main flow: 1. The member taps their own halves. 2. The product shows the claim. 3. The member gives halves back. 4. The product frees them at once and offers to undo.
+- Alternate flows: 3a. The member keeps the claim: nothing changes.
+- Rules: a claim can be given back until loading (REQ-4).
+- Quality targets: none.
+- Open: none.
 
 ## Decisions
 

@@ -4,8 +4,8 @@
 Usage: design_check.py --dir PATH [--stage N] [--repo PATH] [--json | --index]
 
 --dir is the design record folder, one Markdown file per stage: 1-frame.md,
-2-evidence.md, 3-define.md, 4-structure.md, 5-skeleton.md, 6-surface.md and
-7-qa.md. --stage (1 to 7) checks the record as if it must be complete up to
+2-evidence.md, 3-define.md, 4-structure.md, 5-skeleton.md, 6-surface.md,
+7-handoff.md and 8-qa.md. --stage (1 to 8) checks the record as if it must be complete up to
 that stage; the default is the highest stage whose file exists. Every file
 from 1 to that stage must exist. A file above it that exists is still parsed
 and its items are checked. --repo is the repository root; the default is the
@@ -20,7 +20,8 @@ With --json it prints one object: {"stage", "size", "problems": [{"file",
 number of items of each kind), decisions (the number of DECISION items of each
 type), direction (new, inherited or null), open_assumptions,
 unvalidated_requirements (requirements that cite assumptions only),
-open_issues and accepted_issues (id and severity of each), and screens: each
+open_issues and accepted_issues (id and severity of each),
+sections_not_written, and screens: each
 screen a STEP names, with the number of different must REQ items that the
 steps on it cite, most first, then in the order of each screen's first STEP. Every value taken from the record or the token
 file is printed with its control and other non-printable characters escaped,
@@ -44,7 +45,7 @@ skeleton. 6-surface.md starts with one that holds direction: new or
 inherited, and with direction new, critiqued: the date the critic looked at
 the rendered directions. It may name its token file there with tokens: a
 path relative to the repository root. The default is design.tokens.json in
-the record folder. 7-qa.md starts with one that holds critiqued, the date
+the record folder. 8-qa.md starts with one that holds critiqued, the date
 the critic looked at the built screens.
 
 An item is a table row whose first cell is an id, PREFIX-number. Column names
@@ -65,13 +66,14 @@ A fully blank row is skipped.
   ASSUME    2-evidence.md                must cite nothing; Test, and Status
                                          if its table has the column
   REQ       3-define.md                  BRIEF, FACT or ASSUME; Priority
+  UC        3-define.md                  REQ, also of its own file
   STEP      4-structure.md               REQ; Screen
   STATE     5-skeleton.md                STEP; Screen, Kind
   SPEC      6-surface.md                 STATE
-  CHECK     7-qa.md                      SPEC; Result, Evidence
-  DECISION  3-define.md to 6-surface.md  any other item; Type, By, Rejected
-  ISSUE     5-skeleton.md to 7-qa.md     STATE, STEP or SPEC, or in 7-qa.md a
-                                         CHECK; Severity, Status
+  CHECK     8-qa.md                      SPEC; Result, Evidence
+  DECISION  3-define.md to 7-handoff.md  any other item; Type, By, Rejected
+  ISSUE     5-skeleton.md, 6-surface.md  STATE, STEP or SPEC, or in 8-qa.md a
+            and 8-qa.md                  CHECK; Severity, Status
 
 Each row gives the prefix, the files where it may be defined, the kinds of
 which it must cite at least one, and its required cells.
@@ -94,13 +96,26 @@ Problems reported:
 - a missing stage file, and a missing or invalid size;
 - a confirmed in 1-frame.md, from stage 3 one in 3-define.md, from stage 5
   an inspected in 5-skeleton.md, from stage 6 with direction new a critiqued
-  in 6-surface.md, and from stage 7 a critiqued in 7-qa.md, that is missing,
+  in 6-surface.md, and from stage 8 a critiqued in 8-qa.md, that is missing,
   empty or not a real calendar date written YYYY-MM-DD. With direction
   inherited, missing or invalid, the critiqued of 6-surface.md is not read;
 - a 1-frame.md without a BRIEF of each of the kinds problem, people and
   outcome;
-- a file at or below the stage without an item of the kind its stage
-  produces: BRIEF, FACT, REQ, STEP, STATE, SPEC and CHECK, in stage order;
+- a file at or below the stage without an item of each kind its stage
+  produces: BRIEF, FACT, REQ and UC, STEP, STATE, SPEC, none for stage 7,
+  and CHECK, in stage order;
+- in a file at or below the stage, a section of that stage that is missing
+  or stands before a section that comes earlier in the list below. A section
+  is a heading of level two, compared without case. It holds a line
+  "Rests on:" that names at least one item id, each defined in the record and
+  not in a later stage file; a section marked * also holds a fenced block
+  that opens with ```mermaid and has at least two lines, and any other holds
+  some text, a fenced block or a table row with a filled cell. In place of all that a section may hold a
+  line "Same as:" that starts with a file relative to the record folder or
+  the repository root, such as the page of an earlier record, or a line
+  "Not needed:" with a reason, and then nothing else. A heading of the list
+  that stands twice is a problem. The summary lists both under
+  sections_not_written, and the index page repeats the list;
 - in a table with an Id or Cites column, a row that is not blank and whose
   first cell is not an id of a known prefix; an item in a file that does not
   allow its prefix; an id defined twice; an item row with more cells than its
@@ -116,10 +131,10 @@ Problems reported:
   DECISION or an ISSUE;
 - a desk FACT whose Source holds no http:// or https:// URL, and a repo FACT
   whose Source does not start with a path that exists under the repository
-  root (backticks and a trailing :line are dropped). Once 7-qa.md exists, the
+  root (backticks and a trailing :line are dropped). Once 8-qa.md exists, the
   path only has to stay under the repository root, since the build may move
   files after the facts were written;
-- while 7-qa.md does not exist, a repo FACT whose path ends in :N or :N-M and
+- while 8-qa.md does not exist, a repo FACT whose path ends in :N or :N-M and
   names a file, where a line named is below 1 or beyond the file's last line.
   The file is opened only once it is known to be inside the repository root,
   and a file larger than 5 MB is not read, so its line is not checked;
@@ -146,7 +161,7 @@ Problems reported:
   direction DECISION whose By is agent;
 - from stage 3 an outcome BRIEF that no REQ cites, from stage 4 a must or
   should REQ that no STEP cites, from stage 5 a STEP that no STATE cites, from
-  stage 6 a STATE that no SPEC cites, from stage 7 a SPEC that no CHECK cites;
+  stage 6 a STATE that no SPEC cites, from stage 8 a SPEC that no CHECK cites;
 - from stage 4 a large or xlarge record without a DECISION in
   4-structure.md, the choice between two structures;
 - from stage 5 a STEP whose Screen no STATE has;
@@ -170,9 +185,9 @@ Problems reported:
   is a group, is an alias cycle or is not a colour, a pair whose contrast
   cannot be computed, and a pair whose WCAG 2 contrast ratio is below 4.5 (Use
   text, the default) or 3 (Use large-text or ui). The ratio is cut to two
-  decimals, never rounded up. Exit 0 at stage 6 or 7 means that every pair was
+  decimals, never rounded up. Exit 0 from stage 6 means that every pair was
   computed and meets its ratio;
-- from stage 7 a CHECK whose Result is fail or not-run.
+- from stage 8 a CHECK whose Result is fail or not-run.
 
 A path is inside a folder when its real path is, so a link that leads out of
 the record folder or the repository root is refused: for a stage file, the
@@ -186,6 +201,25 @@ negative. Another colorSpace is read from its hex member. A colour without
 one, another CSS colour function, a number out of range and a background with
 alpha below 1 are problems. Text with alpha below 1 is composited over its
 background in sRGB first.
+
+The sections, in order; * marks a diagram:
+
+  1-frame.md      Mind map*, System context*, Problem tree*, Stakeholder
+                  map*, Current and proposed routine*, How might we
+  2-evidence.md   Personas, Empathy map, A day in the calendar*, Journey
+                  as-is and to-be*
+  3-define.md     Roles and scope, Actors, Use case diagram*, Release
+                  timeline*, Use case specifications
+  4-structure.md  Activity diagrams*, Process as-is and to-be*, Domain and
+                  data model*, State machines*, Sequence diagrams*,
+                  Architecture*, Design principles, Layout proposals, Decision
+                  matrix, Sitemap*, Screen flow*, Navigation rules, Order of
+                  content
+  5-skeleton.md   Prioritisation, System states
+  6-surface.md    Visual research, Design system, Accessibility checklist
+  7-handoff.md    Existing and proposed, Open design questions, Validation
+                  plan, Success metrics, Gaps and conflicts, Brief for the
+                  build
 
 Tests call two pure functions: contrast_ratio(text, background), which takes
 two colour values as a token file holds them, and format_ratio(ratio).
@@ -212,10 +246,11 @@ STAGE_FILES: Dict[int, str] = {
     4: "4-structure.md",
     5: "5-skeleton.md",
     6: "6-surface.md",
-    7: "7-qa.md",
+    7: "7-handoff.md",
+    8: "8-qa.md",
 }
 STAGE_TITLES: Dict[int, str] = {
-    1: "Frame", 2: "Evidence", 3: "Define", 4: "Structure", 5: "Skeleton", 6: "Surface", 7: "QA",
+    1: "Frame", 2: "Evidence", 3: "Define", 4: "Structure", 5: "Skeleton", 6: "Surface", 7: "Handoff", 8: "QA",
 }
 SIZES = ("medium", "large", "xlarge")
 SIZES_THAT_NEED_A_DECISION = ("large", "xlarge")
@@ -224,13 +259,13 @@ DECISION_STAGE = 4
 SCREEN_STAGE = 5
 DIRECTION_STAGE = 6
 CONTRAST_STAGE = 6
-RESULT_STAGE = 7
+RESULT_STAGE = 8
 ASSUMED_MUST_STAGE = 3
 OUT_STEP_STAGE = 4
 DEFAULT_TOKEN_FILE = "design.tokens.json"
 PRODUCT_DESIGN_FILE = "docs/design/DESIGN.md"
 
-PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
+PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "UC", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
 
 
 class DatedStep(NamedTuple):
@@ -251,7 +286,7 @@ DATED_STEPS = (
               "after a subagent in a fresh context has inspected it, write the date", "the day of the inspection", None),
     DatedStep(6, "critiqued", "the directions have not been shown to the critic",
               "after the critic has looked at the rendered directions, write the date", "the day of the critique", "new"),
-    DatedStep(7, "critiqued", "the built screens have not been shown to the critic",
+    DatedStep(8, "critiqued", "the built screens have not been shown to the critic",
               "after the critic has looked at them, write the date", "the day of the critique", None),
 )
 
@@ -267,23 +302,55 @@ KINDS: Dict[str, Kind] = {
     "FACT": Kind((2,), (), ""),
     "ASSUME": Kind((2,), (), ""),
     "REQ": Kind((3,), ("BRIEF", "FACT", "ASSUME"), "BRIEF, FACT or ASSUME"),
+    "UC": Kind((3,), ("REQ",), "REQ"),
     "STEP": Kind((4,), ("REQ",), "REQ"),
     "STATE": Kind((5,), ("STEP",), "STEP"),
     "SPEC": Kind((6,), ("STATE",), "STATE"),
-    "CHECK": Kind((7,), ("SPEC",), "SPEC"),
-    "DECISION": Kind((3, 4, 5, 6), PREFIXES, "other item"),
-    "ISSUE": Kind((5, 6, 7), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 7-qa.md a CHECK"),
+    "CHECK": Kind((8,), ("SPEC",), "SPEC"),
+    "DECISION": Kind((3, 4, 5, 6, 7), PREFIXES, "other item"),
+    "ISSUE": Kind((5, 6, 8), ("STATE", "STEP", "SPEC", "CHECK"), "STATE, STEP or SPEC, or in 8-qa.md a CHECK"),
 }
-KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE")
+KINDS_THAT_CITE_THEIR_OWN_FILE = ("DECISION", "ISSUE", "UC")
 LATER_CITATIONS = (("DECISION", "ISSUE"),)
-PRODUCED: Dict[int, str] = {1: "BRIEF", 2: "FACT", 3: "REQ", 4: "STEP", 5: "STATE", 6: "SPEC", 7: "CHECK"}
+PRODUCED: Dict[int, Tuple[str, ...]] = {
+    1: ("BRIEF",), 2: ("FACT",), 3: ("REQ", "UC"), 4: ("STEP",), 5: ("STATE",), 6: ("SPEC",), 7: (), 8: ("CHECK",),
+}
 COVERAGE = (
     ("BRIEF", "REQ", 3, "outcome BRIEF"),
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
     ("STATE", "SPEC", 6, "STATE"),
-    ("SPEC", "CHECK", 7, "SPEC"),
+    ("SPEC", "CHECK", 8, "SPEC"),
 )
+
+
+
+class Artifact(NamedTuple):
+    stage: int
+    heading: str
+    diagram: bool
+
+
+def _sections(stage: int, *names: str) -> Tuple[Artifact, ...]:
+    return tuple(Artifact(stage, name.rstrip("*"), name.endswith("*")) for name in names)
+
+
+ARTIFACTS: Tuple[Artifact, ...] = (
+    _sections(1, "Mind map*", "System context*", "Problem tree*", "Stakeholder map*",
+              "Current and proposed routine*", "How might we")
+    + _sections(2, "Personas", "Empathy map", "A day in the calendar*", "Journey as-is and to-be*")
+    + _sections(3, "Roles and scope", "Actors", "Use case diagram*", "Release timeline*", "Use case specifications")
+    + _sections(4, "Activity diagrams*", "Process as-is and to-be*", "Domain and data model*", "State machines*",
+                "Sequence diagrams*", "Architecture*", "Design principles", "Layout proposals", "Decision matrix",
+                "Sitemap*", "Screen flow*", "Navigation rules", "Order of content")
+    + _sections(5, "Prioritisation", "System states")
+    + _sections(6, "Visual research", "Design system", "Accessibility checklist")
+    + _sections(7, "Existing and proposed", "Open design questions", "Validation plan", "Success metrics",
+                "Gaps and conflicts", "Brief for the build")
+)
+HEADING = re.compile(r"^##\s+(.*?)\s*#*\s*$")
+SECTION_LINE = re.compile(r"^\s*(rests on|same as|not needed)\s*:(.*)$", re.IGNORECASE)
+DIAGRAM_FENCE = "mermaid"
 
 ITEM_COLUMNS = (
     "cites", "class", "source", "priority", "test", "severity", "status",
@@ -419,7 +486,7 @@ def quoted(text: str) -> str:
 
 
 def article(prefix: str) -> str:
-    return "an" if prefix[:1] in "AEIOU" else "a"
+    return "an" if prefix[:1] in "AEIO" else "a"
 
 
 def joined(values: Sequence[str], word: str) -> str:
@@ -643,12 +710,12 @@ def own_cells(prefix: str) -> List[str]:
 
 def check_stage_items(items: List[Item], stage: int, present: Sequence[int], problems: List[Problem]) -> None:
     for number in present:
-        prefix = PRODUCED[number]
-        if number <= stage and not any(item.stage == number and item.prefix == prefix for item in items):
-            problems.append(Problem(
-                STAGE_FILES[number], 0,
-                "the file holds no %s; stage %d exists to produce them, so it needs at least one" % (prefix, number),
-            ))
+        for prefix in PRODUCED[number]:
+            if number <= stage and not any(item.stage == number and item.prefix == prefix for item in items):
+                problems.append(Problem(
+                    STAGE_FILES[number], 0,
+                    "the file holds no %s; stage %d exists to produce them, so it needs at least one" % (prefix, number),
+                ))
 
 
 def choice(item: Item, column: str, choices: Sequence[str]) -> Optional[str]:
@@ -1099,6 +1166,156 @@ def check_decisions(
             "the file holds no DECISION; a %s record compares two structures in stage %d and records the choice "
             "there as a DECISION" % (size, DECISION_STAGE),
         ))
+
+
+def section_bounds(name: str, visible: List[Optional[str]], problems: List[Problem]) -> Dict[str, Tuple[int, int]]:
+    starts: List[Tuple[int, str]] = []
+    for index, line in enumerate(visible):
+        match = HEADING.match(line) if line is not None else None
+        if match:
+            starts.append((index, screen_key(match.group(1))))
+    wanted = {screen_key(entry.heading) for entry in ARTIFACTS}
+    bounds: Dict[str, Tuple[int, int]] = {}
+    for position, (index, key) in enumerate(starts):
+        end = starts[position + 1][0] if position + 1 < len(starts) else len(visible)
+        if key in bounds and key in wanted:
+            problems.append(Problem(
+                name, index + 1, "the heading stands twice in the file, at line %d too; keep one" % (bounds[key][0] + 1),
+            ))
+        bounds.setdefault(key, (index, end))
+    return bounds
+
+
+def diagram_lines(lines: List[str], start: int, end: int) -> int:
+    most = 0
+    fence = ""
+    counting = False
+    count = 0
+    in_comment = False
+    for index in range(start, end):
+        line = lines[index]
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+                fence = ""
+                most = max(most, count) if counting else most
+            elif counting and line.strip():
+                count += 1
+        elif in_comment:
+            in_comment = "-->" not in line
+        elif marker and not (marker.group(1)[0] == "`" and "`" in marker.group(2)):
+            fence = marker.group(1)
+            counting, count = marker.group(2).strip().lower() == DIAGRAM_FENCE, 0
+        elif line.lstrip().startswith("<!--"):
+            in_comment = "-->" not in line
+    return most
+
+
+def is_filled_line(visible: List[Optional[str]], lines: List[str], index: int, end: int) -> bool:
+    line = visible[index]
+    if line is None:
+        return FENCE.match(lines[index]) is not None and not lines[index].lstrip().startswith("<!--")
+    if not line.strip():
+        return False
+    if not is_table_row(line):
+        return True
+    if is_delimiter_row(line) or (index + 1 < end and is_delimiter_row(visible[index + 1])):
+        return False
+    return not all(is_blank(cell) for cell in split_row(line))
+
+
+def check_artifacts(
+    number: int, lines: List[str], visible: List[Optional[str]], by_id: Dict[str, Item],
+    directory: Path, repo: Path, problems: List[Problem],
+) -> List[Dict[str, str]]:
+    name = STAGE_FILES[number]
+    bounds = section_bounds(name, visible, problems)
+    found: List[Dict[str, str]] = []
+    last = 0
+    for artifact in (entry for entry in ARTIFACTS if entry.stage == number):
+        title = artifact.heading
+        if screen_key(title) not in bounds:
+            problems.append(Problem(
+                name, 0,
+                "the file has no section \"## %s\"; the stage writes it, in the order of its template, or the "
+                "section says Not needed: and the reason" % title,
+            ))
+            continue
+        start, end = bounds[screen_key(title)]
+        if start < last:
+            problems.append(Problem(
+                name, start + 1,
+                "the section \"%s\" stands before a section it builds on; keep the order of the template" % title,
+            ))
+        last = start
+        marks: Dict[str, Tuple[int, str]] = {}
+        content = False
+        for index in range(start + 1, end):
+            line = visible[index]
+            match = SECTION_LINE.match(line) if line is not None else None
+            if match:
+                marks.setdefault(match.group(1).lower(), (index + 1, match.group(2).strip()))
+            elif is_filled_line(visible, lines, index, end):
+                content = True
+        status = "written"
+        instead = next((mark for mark in ("not needed", "same as") if mark in marks), None)
+        if instead and (content or "rests on" in marks):
+            problems.append(Problem(
+                name, marks[instead][0],
+                "\"%s\" has a line \"%s:\" and is written out as well; a section is one or the other"
+                % (title, instead.capitalize()),
+            ))
+        elif instead == "not needed":
+            status = instead
+            if is_blank(marks[instead][1]):
+                problems.append(Problem(name, marks[instead][0], "\"%s\" is not needed, but gives no reason" % title))
+        elif instead == "same as":
+            status = instead
+            line, text = marks[instead]
+            words = cited_words(text)
+            first = file_problems(text, (str(directory), str(repo)), False)[0] if words else "it names no page"
+            if not first and os.path.realpath(os.path.join(str(directory), without_line_suffix(words[0]))) == \
+                    os.path.realpath(os.path.join(str(directory), name)):
+                first = "it names this page"
+            if first:
+                problems.append(Problem(
+                    name, line,
+                    "\"%s\" is the same as an earlier page, which must be a file relative to the record folder or "
+                    "the repository root; %s" % (title, first),
+                ))
+        else:
+            if "rests on" not in marks:
+                problems.append(Problem(
+                    name, start + 1,
+                    "\"%s\" rests on nothing; add a line \"Rests on:\" with the ids of the earlier items it was "
+                    "built from" % title,
+                ))
+            else:
+                line, text = marks["rests on"]
+                cited = [match.group(0) for match in ID.finditer(text)]
+                if not cited:
+                    problems.append(Problem(name, line, "\"%s\" has a Rests on line that names no id" % title))
+                for cited_id in cited:
+                    if cited_id not in by_id:
+                        problems.append(Problem(
+                            name, line, "\"%s\" rests on %s, which is not defined in the record" % (title, cited_id),
+                        ))
+                    elif by_id[cited_id].stage > number:
+                        problems.append(Problem(
+                            name, line,
+                            "\"%s\" rests on %s, which is defined in a later stage file (%s)"
+                            % (title, cited_id, file_of(by_id[cited_id])),
+                        ))
+            if artifact.diagram and diagram_lines(lines, start, end) < 2:
+                problems.append(Problem(
+                    name, start + 1,
+                    "\"%s\" holds no diagram; draw it in a fenced block that opens with ```mermaid, with the kind "
+                    "of diagram on its first line and the diagram below" % title,
+                ))
+            elif not artifact.diagram and not content:
+                problems.append(Problem(name, start + 1, "\"%s\" is empty" % title))
+        found.append({"file": name, "section": title, "status": status})
+    return found
 
 
 def screen_key(name: str) -> str:
@@ -1764,7 +1981,9 @@ def screens_by_musts(items: List[Item], by_id: Dict[str, Item]) -> List[Dict[str
     return [{"screen": names[key], "musts": len(musts[key])} for key in ranked]
 
 
-def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item]) -> Dict[str, Any]:
+def summarise(
+    stage: int, size: Optional[str], direction: Optional[str], by_id: Dict[str, Item], sections: List[Dict[str, str]]
+) -> Dict[str, Any]:
     items = list(by_id.values())
     return {
         "stage": stage,
@@ -1782,6 +2001,10 @@ def summarise(stage: int, size: Optional[str], direction: Optional[str], by_id: 
         "open_issues": issues_with(items, "open"),
         "accepted_issues": issues_with(items, "accepted"),
         "screens": screens_by_musts(items, by_id),
+        "sections_not_written": [
+            "%s: %s (%s)" % (entry["file"], entry["section"], entry["status"])
+            for entry in sections if entry["status"] != "written"
+        ],
     }
 
 
@@ -1840,6 +2063,10 @@ def check_record(
     check_screens(items, tables.get(SCREEN_STAGE, []), stage, problems)
     check_blocking_issues(by_id, stage, problems)
     check_results(items, stage, problems)
+    sections: List[Dict[str, str]] = []
+    for number in sorted(sources):
+        if number <= stage:
+            sections.extend(check_artifacts(number, sources[number], visible[number], by_id, directory, repo, problems))
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
@@ -1852,7 +2079,7 @@ def check_record(
         "stage": stage,
         "size": size,
         "problems": [problem._asdict() for problem in ordered(problems)],
-        "summary": summarise(stage, size, direction, by_id),
+        "summary": summarise(stage, size, direction, by_id, sections),
     }
     return result, items, fields
 
@@ -1888,6 +2115,7 @@ def text_report(result: Dict[str, Any]) -> List[str]:
     lines.append("screens by must requirements: %s" % listed([
         "%s %d" % (screen["screen"], screen["musts"]) for screen in summary["screens"]
     ]))
+    lines.append("sections not written: %s" % listed(summary["sections_not_written"]))
     return [printable(line) for line in lines]
 
 
@@ -1908,7 +2136,8 @@ def citing(by_id: Dict[str, Item], prefix: str, cited: Sequence[str]) -> List[st
 
 def holds(items: List[Item], stage: int) -> str:
     counts = [(prefix, sum(1 for item in items if item.stage == stage and item.prefix == prefix)) for prefix in PREFIXES]
-    return ", ".join("%d %s" % (count, prefix) for prefix, count in counts if count) or "nothing yet"
+    sections = "its sections" if stage in PRODUCED and not PRODUCED[stage] else "nothing yet"
+    return ", ".join("%d %s" % (count, prefix) for prefix, count in counts if count) or sections
 
 
 def dated(fields: Dict[str, Tuple[str, int]], stage: int) -> str:
@@ -1957,6 +2186,7 @@ def index_page(
         "- Requirements that rest on beliefs only: %s" % listed(summary["unvalidated_requirements"]),
         "- Issues open: %s" % issue_list(summary["open_issues"]),
         "- Issues accepted and not fixed: %s" % issue_list(summary["accepted_issues"]),
+        "- Sections taken from an earlier record or not needed: %s" % listed(summary["sections_not_written"]),
     )])
     return lines
 
@@ -1986,7 +2216,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dir", required=True, help="design record folder")
     parser.add_argument(
         "--stage", type=int, choices=sorted(STAGE_FILES), metavar="N",
-        help="check the record as complete up to this stage, 1 to 7 (default: the highest stage file present)",
+        help="check the record as complete up to this stage, 1 to 8 (default: the highest stage file present)",
     )
     parser.add_argument(
         "--repo", default=None,

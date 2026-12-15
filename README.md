@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.3.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.4.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -99,7 +99,7 @@ flowchart LR
 
 The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.
 
-**The design flow** is optional. When a change adds or reshapes a screen, the full lane asks once whether to run it. It takes the screen through seven stages, from the problem to built screens that were checked against their specification, and writes one page of documentation for each stage. Every item cites what it rests on, a script stops the flow when something rests on nothing, and an index page shows for every requirement what it rests on and what was built from it. You pick the look from two or three directions that differ. It is thorough and slow: a few screens take some hours, so skip it when you only want a change built. ([decisions 0019](docs/adr/0019-design-flow-inside-the-factory.md) and [0020](docs/adr/0020-every-design-item-cites-its-ground.md))
+**The design flow** is optional. It works as a UI/UX designer you call with a prompt, and when a change adds or reshapes a screen, the full lane asks once whether to run it. Seven stages take the prompt from the problem statement to a design system and a brief for the build, and write every diagram and document on the way, one page for each stage. Nothing is built until you ask, and an eighth stage then checks the built screens against their specification. Every item cites what it rests on, a script stops the flow when something rests on nothing, and an index page shows for every requirement what it rests on and what was built from it. You pick the look from two or three directions that differ. It is thorough and slow: a few screens take some hours, so skip it when you only want a change built. ([decisions 0019](docs/adr/0019-design-flow-inside-the-factory.md), [0020](docs/adr/0020-every-design-item-cites-its-ground.md) and [0023](docs/adr/0023-the-designer-writes-a-record-of-fixed-sections.md))
 
 **The sweep** is not a lane. A script goes through the open issues and pull requests and gives each its next step from labels, permissions, checks and dates. Text by people without write access never reaches the model. A sweep changes no code, and nothing on GitHub until you allow it. On GitLab it only reports. ([decision 0018](docs/adr/0018-sweep-the-tracker-with-a-script.md))
 
@@ -110,7 +110,7 @@ Intake starts by itself. Only you can start setup, the design flow and the launc
 | You type | What happens |
 |---|---|
 | `/factory:setup` | Makes a repository ready. Run it once, then after each factory update. |
-| `/factory:design` | Designs a new or reshaped screen in seven checked stages, before and after it is built. The full lane offers it too. |
+| `/factory:design` | The UI/UX designer: takes a prompt through seven checked stages of diagrams and documents, ends with a design system and a brief for the build, and checks the built screens in an eighth. The full lane offers it too. |
 | `/factory:launch-check` | Checks legal pages, store rules, security and marketing pages before a launch. It is not legal advice. |
 | `/factory:audit` | Reports what is stale or redundant in the setup, and applies nothing. |
 | `/factory:improve` | Runs one improvement cycle and records the verdict. |

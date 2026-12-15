@@ -33,7 +33,7 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
-| `factory:design` | local | Runs the design flow: seven checked stages for a new or reshaped screen, with a critic that sees only screenshots. | design-flow, design-record-check, design-critique |
+| `factory:design` | local | The UI/UX designer: takes a prompt through seven checked stages of diagrams and documents to a design system and a brief for the build, with a critic that sees only screenshots, and checks the built screens in an eighth. | design-flow, design-record-check, design-critique |
 | `factory:launch-check` | local | Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
 | `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
 <!-- generated:toolbox-tools:end -->

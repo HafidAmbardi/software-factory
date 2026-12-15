@@ -21,7 +21,8 @@ STAGE_FILES = [
     "4-structure.md",
     "5-skeleton.md",
     "6-surface.md",
-    "7-qa.md",
+    "7-handoff.md",
+    "8-qa.md",
 ]
 DELIMITER = re.compile(r"^\|\s*:?-{3,}")
 
@@ -68,28 +69,28 @@ class TemplatesMatchTheExample(unittest.TestCase):
         ]
         self.assertEqual(headings[0], headings[1])
 
-    def test_stage_templates_and_stage_files_come_in_sevens(self) -> None:
-        self.assertEqual(sorted(p.name for p in TEMPLATES.glob("[1-7]-*.md")), STAGE_FILES)
+    def test_stage_templates_and_stage_files_come_in_eights(self) -> None:
+        self.assertEqual(sorted(p.name for p in TEMPLATES.glob("[1-8]-*.md")), STAGE_FILES)
         self.assertEqual(sorted(p.name for p in (SKILL / "stages").glob("*.md")), STAGE_FILES)
 
     def test_the_example_stays_short(self) -> None:
         total = sum(len((EXAMPLE_REPO / RECORD / name).read_text(encoding="utf-8").splitlines()) for name in STAGE_FILES)
-        self.assertLess(total, 250)
+        self.assertLess(total, 900)
 
 
 class TheExamplePassesTheCheck(unittest.TestCase):
     def test_it_passes_at_every_stage(self) -> None:
-        for stage in range(1, 8):
+        for stage in range(1, 9):
             with self.subTest(stage=stage):
                 report = run_check(EXAMPLE_REPO, stage)
                 self.assertEqual(report["problems"], [], messages(report))
                 self.assertEqual(report["exit"], 0)
 
     def test_the_summary_names_the_size_and_the_direction(self) -> None:
-        summary = run_check(EXAMPLE_REPO, 7)["summary"]
+        summary = run_check(EXAMPLE_REPO, 8)["summary"]
         self.assertEqual(summary["size"], "medium")
         self.assertEqual(summary["direction"], "new")
-        self.assertEqual(summary["items"]["CHECK"], 10)
+        self.assertEqual(summary["items"]["CHECK"], 12)
         self.assertEqual(
             summary["accepted_issues"],
             [{"id": "ISSUE-2", "severity": 1}, {"id": "ISSUE-5", "severity": 3}, {"id": "ISSUE-6", "severity": 3}],

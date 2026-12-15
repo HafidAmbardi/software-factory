@@ -17,6 +17,8 @@ critiqued: 2026-12-09
 | CHECK-7 | The empty, error and offline lines match the words in the skeleton; offline halves have no outline. | pass | `shots/board-empty-1280.txt` with `shots/board-error-1280.txt` and `shots/board-offline-1280.txt` | SPEC-5, SPEC-2 |
 | CHECK-8 | The sheet's buttons are 64 px high and the main button is the only cobalt on it. | pass | `shots/sheet-default-1280.txt` and `shots/sheet-default-375.txt` | SPEC-6 |
 | CHECK-9 | The refusal says what is left and the stepper is back at 1. | pass | `shots/sheet-error-1280.txt` | SPEC-7 |
+| CHECK-11 | At 375 px neither screen scrolls sideways. | pass | `shots/board-default-375-r1.txt` and `shots/sheet-default-375.txt` | SPEC-1, SPEC-6 |
+| CHECK-12 | Focus moves from a firing's heading to its halves, top shelf first. | pass | `shots/board-focus-order.txt` | SPEC-2, SPEC-3 |
 | CHECK-10 | After giving back, the undo line shows and restores the claim. | pass | `shots/sheet-give-back-1280.txt` | SPEC-6, SPEC-8 |
 
 ## Critique of the built screens
@@ -25,13 +27,3 @@ critiqued: 2026-12-09
 |---|---|---|---|---|
 | ISSUE-7 | `board-default-375.txt`, the stack: the halves are 58 px high, under `size.half`. Fixed in the build: the stack takes the full width. New screenshot `board-default-375-r1.txt`. | 3 | fixed | CHECK-2, SPEC-1 |
 | ISSUE-8 | `board-default-1280.txt`, the counts: the digits change width from "5" to "11", so the headings shift. Fixed: tabular numbers. New screenshot `board-default-1280-r1.txt`. | 1 | fixed | CHECK-5, SPEC-3 |
-
-## Plan for trying it on people
-
-Not run. The owner runs it; each row tests an open assumption.
-
-| Who | Task | Result that would change the design |
-|---|---|---|
-| Five members at the wall tablet, straight from the wheel | Claim two halves in the next glaze firing, then give one back | More than one missed tap in ten claims refutes ASSUME-2: the targets grow, or the stepper is replaced. |
-| Every member, over two firings, with the paper sheet left up | Claim room as they usually would | More than a quarter of the pieces on paper only refutes ASSUME-1: the manager loads from the board alone, and says so on it. |
-| The members' meeting | Say whether they want a message when a firing is unloaded | A third or more saying yes confirms ASSUME-3: REQ-6 becomes a `should` in new work. |

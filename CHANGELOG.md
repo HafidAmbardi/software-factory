@@ -2,6 +2,18 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## 0.4.0 (2026-12-15)
+
+The design flow becomes a UI/UX designer. It has not been run in this shape: the unit tests pass and the worked example passes the check, and nothing else was tried.
+
+### Changed
+
+- **The designer writes every diagram and document, in order.** The owner asked to "overhaul the UI/UX process", because "it's necessary to generate every diagram and document it so it can be used as context for future sessions", and listed the steps: "from problem statement, to mind map, to system context, to problem tree, to stakeholder map, to current routine vs proposed routine, to how might we's, to user personas, to empathy map, to a day in the users calendar, as is to be, role and scope, evidence to feature trace", then use cases, activity diagrams, process models, data models, state machines, sequence diagrams, architecture, sitemap, screen flow, navigation rules, layout proposals with a decision matrix, screens, system states, tokens, an accessibility checklist, a validation plan and the gaps. The flow now has eight stages, and stages 1 to 7 write 39 named sections. Diagrams are Mermaid in the page. See decision 0023.
+- **Each step builds on the one before.** The owner asked that "each step must be done in order sequentially so each part is built upon the previous steps". The check fails when a section is missing, stands out of order, or does not name the earlier items it rests on. The layout proposals and their decision matrix now come before the sitemap, which is the map of the proposal that won. That is the one place where the order differs from the owner's list.
+- **A designer you call, and a record the factory builds from.** The owner wanted it "optional, and more so like a 'UI/UX designer' that can be called to run a prompt through the docs generation process that can be passed in as context for the software factory". `/factory:design <prompt>` now stops after stage 7 with the record and a brief for the build, and builds nothing. A build starts when the owner asks, reads the brief, and ends with stage 8. Later work on the product takes over what still holds with one line, `Same as:`.
+- **A design system.** The owner asked for "the creation of a design system based on the discoveries and searching online references". Stage 6 starts with visual research on pages read in that session, and after the owner's pick it builds the tokens, the list of components and the list of packages in use. `docs/design/DESIGN.md` holds them with the principles.
+- **Which skill or package, and when.** The owner found the process "very UX heavy but has minimal UI parts" and asked for "an instruction set that the harness can choose from for UI and skills and guide which and when is used", from a list of libraries and design skills. `skills/design/ui-toolbox.md` names one owner for each job, seven tools that are offered only when a condition holds, and seven that were left out, each with the reason. It installs nothing: the owner agrees to each.
+
 ## 0.3.0 (2026-12-14)
 
 The design flow. An agent followed it once on an invented product, with the author answering as the owner: about three and a half hours for four screens, and the last stage was cut short and did not pass. It has not been run on a real product, and no eval case has run.

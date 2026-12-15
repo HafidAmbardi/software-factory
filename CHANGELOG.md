@@ -7,6 +7,7 @@ What changed in the `factory` plugin and this repository, newest first. The reas
 ### Fixed
 
 - **Verify.** `scripts/verify` runs the test files of this repository side by side. The quick check had grown to about 120 seconds, which is the time limit of the stop hook. Run by hand, the hook then reported a failure where nothing was broken. On a machine with ten processors the check now takes about 40 seconds.
+- **README.** The quick start says what to do if you have only the desktop app. The app brings no `claude` command to the terminal, so the first step failed.
 
 ## 0.2.0 (2026-12-14)
 

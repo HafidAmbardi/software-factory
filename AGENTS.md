@@ -8,7 +8,6 @@ A Claude Code plugin marketplace with one plugin of its own, `factory`, next to 
 |---|---|
 | Check everything (CI adds three scanners) | `scripts/verify` |
 | Quick check while working | `scripts/verify --quick` |
-| Run the tests only | `python3 -m unittest discover -s tests` |
 | Regenerate the generated docs | `python3 scripts/gen_docs.py` |
 | Run the evals (only when asked: uses plan usage, asks the owner for trust) | `scripts/run_evals.py` |
 

@@ -11,6 +11,28 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "scripts" / "verify"
 DASH = "/bin/dash"
+WAITS_FOR_THE_OTHER = """import pathlib, time, unittest
+
+class Meeting(unittest.TestCase):
+    def test_the_other_file_runs_at_the_same_time(self):
+        pathlib.Path("%s").touch()
+        deadline = time.monotonic() + 10
+        while not pathlib.Path("%s").exists():
+            self.assertLess(time.monotonic(), deadline, "the other file did not start")
+            time.sleep(0.01)
+"""
+PASSES = """import pathlib, unittest
+
+class Fine(unittest.TestCase):
+    def test_it(self):
+        pathlib.Path("%s").touch()
+"""
+FAILS = """import unittest
+
+class Broken(unittest.TestCase):
+    def test_it(self):
+        self.fail("%s")
+"""
 
 
 def plugin_directories() -> List[str]:
@@ -167,6 +189,70 @@ class ManifestStepTest(unittest.TestCase):
 
 @unittest.skipUnless(os.access(DASH, os.X_OK), "dash is not installed")
 class ManifestStepUnderDashTest(ManifestStepTest):
+    shell = DASH
+
+
+class QuickStepTest(unittest.TestCase):
+    shell: Optional[str] = None
+
+    def setUp(self) -> None:
+        self.repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+        self.write("scripts/check_repo.py", "")
+        self.verify = self.repo / "scripts" / "verify"
+        shutil.copy(VERIFY, self.verify)
+
+    def write(self, name: str, text: str) -> None:
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def run_quick(self) -> "subprocess.CompletedProcess[str]":
+        command = [str(self.verify), "--quick"]
+        if self.shell:
+            command.insert(0, self.shell)
+        return subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60
+        )
+
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "needs two processors")
+    def test_the_test_files_run_side_by_side(self) -> None:
+        self.write("tests/test_a.py", WAITS_FOR_THE_OTHER % ("a-runs", "b-runs"))
+        self.write("tests/test_b.py", WAITS_FOR_THE_OTHER % ("b-runs", "a-runs"))
+        result = self.run_quick()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_one_failing_file_fails_the_check_and_the_others_still_run(self) -> None:
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.write("tests/test_b.py", FAILS % "the reason")
+        self.write("tests/test_c.py", PASSES % "c-ran")
+        result = self.run_quick()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the reason", result.stderr)
+        self.assertTrue((self.repo / "a-ran").exists())
+        self.assertTrue((self.repo / "c-ran").exists())
+
+    def test_every_file_that_unittest_finds_is_run(self) -> None:
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.write("tests/testguard.py", FAILS % "a name without an underscore")
+        self.write("tests/deeper/__init__.py", "")
+        self.write("tests/deeper/test_d.py", FAILS % "a file in a package")
+        errors = self.run_quick().stderr
+        for reason in ("a name without an underscore", "a file in a package"):
+            with self.subTest(reason):
+                self.assertIn(reason, errors)
+
+    def test_a_failing_repository_check_fails_the_check(self) -> None:
+        self.write("scripts/check_repo.py", "raise SystemExit(1)\n")
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.assertNotEqual(self.run_quick().returncode, 0)
+
+    def test_a_missing_tests_folder_fails_the_check(self) -> None:
+        self.assertNotEqual(self.run_quick().returncode, 0)
+
+
+@unittest.skipUnless(os.access(DASH, os.X_OK), "dash is not installed")
+class QuickStepUnderDashTest(QuickStepTest):
     shell = DASH
 
 

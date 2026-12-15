@@ -1,7 +1,7 @@
 {
   "name": "factory",
   "version": "0.1.0",
-  "description": "Routes each request to a lane, sets a repository up for agents, audits the setup for stale or redundant parts, and runs a measured improvement loop.",
+  "description": "A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.",
   "author": {
     "name": "software-factory"
   },

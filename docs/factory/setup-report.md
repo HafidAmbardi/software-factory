@@ -10,6 +10,8 @@ Setup was run on this repository on 2026-12-14, by hand from the steps in `plugi
 | Changed | `.claude/settings.json` | The owner asked for Claude's attribution lines to be turned off. The settings template got the same block, so the two are identical again. |
 | Identical to the template | `CLAUDE.md` | |
 | Left alone | `.factory/config.json`, `.github/workflows/verify.yml`, `AGENTS.md`, `CODING_STANDARDS.md`, `docs/architecture.md`, `docs/factory/findings.md`, `scripts/verify` | Each is this repository's own, filled-in version of the template. The pull request that carries this report changed all of them except `docs/architecture.md`. Its description gives the reason for each, and none of those changes came from copying a template. |
+| Not copied | `REVIEW.md` | The template came later. It asks about sign-in, access rules and calls that cost money, and this repository has none of them. Copy it when that changes. |
+| Not copied | `scripts/pre-push` | The template came later. It needs Betterleaks on every machine that pushes. Here the secret scan runs in CI, after the push. |
 
 ## Baseline
 
@@ -20,7 +22,7 @@ The first audit report and experiment record 0001 already existed, so setup took
 - The repository is private.
 - Merge commits are the only merge method, and a merged branch is deleted. Agents open stacked pull requests here, and squash merging breaks them. The GitHub playbook has the reason.
 - The seven factory labels exist: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `agent`, `risk:high`.
-- CI runs `scripts/verify` on every pull request and on every push to `main`.
+- CI runs `scripts/verify` on every pull request and on every push to `main`. The same job scans the git history for secrets, the workflow files for unsafe patterns and the lock file for known vulnerabilities. Those three tools are not part of `scripts/verify`, which would then need them on every machine. Their first run on 2026-12-14 reported two secrets, both invented passwords in tests, and `.betterleaksignore` now names them. The workflow file and the nine packages of the lock file had no finding. The dependency audit blocks from the first day, without the playbook's trial week, because it has only that one lock file to read.
 
 ## What only the owner can do
 

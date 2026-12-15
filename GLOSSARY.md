@@ -72,6 +72,12 @@ _Avoid_: autonomy level
 Pull requests whose branches are each cut from the one before, so they merge in order from the bottom up.
 _Avoid_: stack, chain, train
 
+### Before a launch
+
+**Launch check**:
+A look at a **Product repo** before a launch: legal pages, store rules, attacks and the basics of a marketing page. The owner starts it, and it ends in a report that says whether to launch and what blocks it.
+_Avoid_: compliance audit, pre-flight, go-live review
+
 ### Keeping the factory honest
 
 **Finding**:

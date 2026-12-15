@@ -12,6 +12,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `AGENTS.md` | setup, then pull requests | Short map for agents: commands, lanes, rules that are not obvious |
 | `CLAUDE.md` | setup | One line, `@AGENTS.md`, so Claude Code loads the map |
 | `CODING_STANDARDS.md` | setup, then pull requests | Standards read at review time |
+| `REVIEW.md` | setup, then pull requests | What the built-in `/code-review` asks when a change touches security or a call that costs money |
 | `GLOSSARY.md` | upstream `domain-modeling` skill | Project words and their meaning |
 | `docs/adr/NNNN-slug.md` | upstream `domain-modeling` skill, intake | Decision records |
 | `docs/architecture.md` | setup, then pull requests | Diagrams and the module map |
@@ -19,7 +20,9 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/factory/audits/YYYY-MM-DD.md` | audit | Audit reports (section 6) |
 | `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
 | `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |
+| `docs/factory/launch/YYYY-MM-DD.md` | launch-check | What a launch check found (section 6) |
 | `scripts/verify` | setup | The one command that says whether the repo is healthy |
+| `scripts/pre-push` | setup | Stops a push whose new commits hold a secret. Each run of `scripts/verify` installs it as the git hook of that clone, because git does not clone hooks |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
@@ -35,7 +38,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 {
   "version": 1,
   "verify": { "quick": "scripts/verify --quick", "full": "scripts/verify" },
-  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
+  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*", ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
   "protected_paths": [],
   "review": { "max_rounds": 2 },
   "pull_requests": { "fast_lane": true },
@@ -104,9 +107,9 @@ Every tool the factory relies on, the jobs it does, where it comes from and the 
 }
 ```
 
-`upstream` lists tools maintained by someone else and installed as plugins. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
+`upstream` lists tools maintained by someone else: plugins, and the command-line tools that a setup playbook installs in a product repo. Linters such as Ruff, ESLint and their plugins get no entry, because the lockfile of the product pins them. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
 
-`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit) or `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`).
+`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit), `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
 
 ## 4. Hooks (`plugins/factory/hooks/`)
 
@@ -320,9 +323,10 @@ Gathers facts for an audit. It never writes. With `--offline` it makes no networ
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
-  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read. A `playbook` entry has none.
   - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
+  - GitHub's comparison names at most 300 changed files. When it reaches that number, `error` says so, because `changed_paths` can then miss some.
   - Several problems in one entry are joined with `; ` in `error`.
 - `jobs`: `duplicates`, a list of `{ "job", "tools" }` for each job claimed by more than one tool across `upstream`, `builtin` and `local`.
 - `skills`: for each `SKILL.md` under `plugins/*/skills/`, outside any `templates/` folder, and for each `.claude/skills/<folder>/SKILL.md`: `name` (front matter, else the folder name), `path`, `description_chars` (length of `description` plus `when_to_use`; without a `description` the first line of the body counts, as it does in Claude Code), `body_lines` (lines after the front matter), `model_invocable` (false when `disable-model-invocation` is true), `has_evals` (an eval case directory named after the skill, or whose name starts with the skill name and a hyphen, exists under the plugin's `evals/`; always false for `.claude/skills/`), `hash` (a sha256 over the names and the bytes of the files in the skill's folder; caches and files whose own name starts with a dot are left out).
@@ -440,7 +444,7 @@ All subprocesses run with the current Python interpreter and a 120-second limit.
 | `experiment-index` | `docs/factory/experiments/README.md` | Table `\| # \| Experiment \| Status \| Opened \| Closed \|` from the front matter keys `id`, `title`, `status`, `opened`, `closed` of each `docs/factory/experiments/NNNN-*.md`, sorted by number, the number (`id`, else the file number) linked to the file. With no records, the single line `No experiments recorded yet.` |
 | `toolbox-tools` | `docs/toolbox.md` | Table `\| Tool \| Kind \| What it is \| Jobs \|`, one row per `toolbox.json` entry in file order (`upstream`, `builtin`, `local`). Tool is the name in backticks, Kind is `upstream`, `built-in` or `local`, What it is is `what` (empty when absent), Jobs are joined with `, `. |
 | `toolbox-upstreams` | `docs/toolbox.md` | Table `\| Upstream \| Source \| Version tracking \| Reviewed pin \| Licence \| Required \| Last reviewed \|`. Source is `repo`, Reviewed pin is the first 7 characters of `pinned_sha` in backticks, Required is `yes` or `no`. |
-| `upstream-plugins` | `plugins/factory/skills/setup/upstream-plugins.md` | Table `\| Plugin \| Needed \| Install command \| Used for \|`: every `upstream` entry (Needed is `required` or `optional`), then every `builtin` entry with an `install` key (Needed is `recommended`). The install command is in backticks; Used for is the jobs joined with `, `. |
+| `upstream-plugins` | `plugins/factory/skills/setup/upstream-plugins.md` | Table `\| Plugin \| Needed \| Install command \| Used for \|`: every `upstream` entry (Needed is `required` or `optional`) except those with `tracking` `playbook`, which are not plugins, then every `builtin` entry with an `install` key (Needed is `recommended`). The install command is in backticks; Used for is the jobs joined with `, `. |
 
 - `|` inside cell text is escaped as `\|` and runs of whitespace become one space. Output is deterministic.
 - A missing target file, a target without its marker pair, or a missing or unreadable `toolbox.json` is a problem. It is printed as `path: problem` and the exit status is 1 in both modes.
@@ -476,6 +480,8 @@ touches: plugins/factory/skills/intake/SKILL.md
 ```
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
+
+**Launch report**, `docs/factory/launch/YYYY-MM-DD.md` (product repo): written by the `launch-check` skill. The first line says whether to launch and that this is not legal advice. Six headings follow: `## Blocks the launch`, `## Can wait`, `## For the owner to decide`, `## Needs a lawyer`, `## Not checked` and `## Checked`. The last one names the commit, the areas that applied and the date the rules were read. A second report on the same day gets a suffix.
 
 **Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 

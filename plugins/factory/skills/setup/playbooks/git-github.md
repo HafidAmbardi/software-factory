@@ -51,15 +51,39 @@ The thresholds are this factory's own starting values, not published standards. 
 
 Each pull request carries: the linked issue, the lane, the risk label, the verify output, the reviewers' results, and a rollback note. The pull request template asks for these. Check logs are kept 90 days by default; export them if you need longer. Change-control standards ask that a change is authorised, tested, approved and recorded. They do not say a person must read every line, but keep a person approving high-risk changes.
 
+## Security checks
+
+Four upstream tools, all free: osv-scanner is under Apache-2.0, the others under MIT.
+
+| Tool and version | Finds | Runs in | Command | Network |
+|---|---|---|---|---|
+| [Betterleaks](https://github.com/betterleaks/betterleaks) 1.10.1 | secrets in the git history, except in the changes of a merge commit | `full()`, and `scripts/pre-push` for new commits | `betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -` | none |
+| [zizmor](https://docs.zizmor.sh/usage/) 1.33.1 | unsafe workflow files | `full()` | `zizmor --offline --strict-collection --collect=workflows .` | none |
+| [osv-scanner](https://google.github.io/osv-scanner/usage/) 2.7.1 | dependencies with a known vulnerability | a CI step | `osv-scanner scan -r .` | sends package names and versions to OSV.dev |
+| [Supabase CLI](https://github.com/supabase/cli/blob/v3.6.0/apps/cli/docs/supabase/issues.md) 3.6.0 | tables and views without row level security | CI steps, on Supabase only | in [database.md](database.md) | reads the local database; the CLI sends usage data unless `DO_NOT_TRACK=1` is set |
+
+A hit in `full()` fails the verify command, and so blocks the merge. The factory has run the first three only on its own small repository, where Betterleaks raised two false alarms, both invented passwords in tests. It has not run the Supabase command or the security lint rules in the stack playbooks. So the first run on a repository is a trial: drop a rule that is mostly noise there before the setup is committed, and say in the setup report which rules were kept. A clean run is not proof: each rule knows the simple cases, and `REVIEW.md` asks the reviewer for the rest.
+
+- `scripts/pre-push` scans the commits that the remote you push to does not have yet. A hit stops the push, and so does a missing Betterleaks. Git does not clone hooks, so every run of `scripts/verify` puts this one in place, and each lane runs that before its push. It does not cover a push with `--no-verify`, a commit made on GitHub, or a clone where `scripts/verify` has not run or may not write to `.git/hooks`. On a branch from before setup, and in a push from outside the working folder, it says that nothing was scanned. In all these cases the scan in CI sees a secret first, after the push.
+- A pre-push hook that is there already stays. Call `scripts/pre-push "$@"` from it with a copy of its standard input, which Git LFS reads too. Where a hook manager installs that hook, also delete the `--install` line in `scripts/verify`. If the user does not want Betterleaks on their machine, delete that line and the file.
+- CI installs each tool in a step before Verify: the Linux file of its GitHub release, at the version above. Write the SHA-256 of that file into the step and check the download against it with `sha256sum -c`. `gh api repos/<owner>/<repo>/releases/tags/v<version> --jq '.assets[] | .name + " " + .digest'` prints the values. The checksum file of the release proves little, because osv-scanner and the Supabase CLI publish releases that can still be changed, that file included.
+- Every other machine, the cloud environment included, needs Betterleaks to push and zizmor for the full verify command. Ask the user before installing them, and add the install commands to the Commands table in `AGENTS.md`.
+- Set `fetch-depth: 0` on the checkout step. By default it fetches one commit, and the secret scan sees no more than that.
+- Handle a real secret like a tracked `.env` file under Local git settings. Once it is rotated, put its `Fingerprint` from the report in `.betterleaksignore`. A false alarm goes there too, without the commit id in front, because a rebase or a squash merge changes that id. The file is a risk path, and `--ignore-gitleaks-allow` closes the other way out, a comment on the line itself. `--disable-rule <id>` drops a noisy rule. Confirm the file and the flags with `betterleaks --help` before using them.
+- Never add `-v` to a Betterleaks command. Version 1 then prints the source line and masks only one secret on it. Version 2, which `brew install betterleaks` may bring one day, sends each key it finds to its provider to test it. The commands in these playbooks stop there with an error, because version 2 has dropped their flags.
+- The dependency audit is a step of the `verify` job and not a line in `scripts/verify`, because its answer changes whenever an advisory is published. For its first week it only reports: give the step `continue-on-error: true`, put the end date in the setup report, and open a ticket to remove that line. From then on a hit blocks the merge. The command exits with 1 on a hit and with 128 when it finds no packages. An advisory that does not apply goes in [`osv-scanner.toml`](https://google.github.io/osv-scanner/configuration/) with a reason and an end date.
+- In the repository settings, switch on Dependabot alerts and Dependabot security updates. They are [free on private repositories too](https://docs.github.com/en/code-security/getting-started/github-security-features). Dependabot opens the pull request with the fix; the audit stops a merge that goes ahead without it.
+
 ## Workflow hardening
 
-Apply to every workflow file:
+Add the zizmor line to `full()`. It reports issue text, pull request text or a branch name that reaches a shell step, an action that is not pinned to a full commit SHA, and the triggers `pull_request_target`, `workflow_run` and `issue_comment`. An agent job that answers comments needs the last one. Mark that line `# zizmor: ignore[dangerous-triggers]` and add the reason.
+
+That mark silences the rule for every trigger in the file. zizmor also passes whatever `permissions` a job lists for itself, and the list at the top of a file with one job. So apply all of these to every workflow file by hand:
 
 - `permissions` defaults to read; grant more per job.
 - No workflow checks out or runs pull-request code under `pull_request_target`.
-- No issue title, pull request title, body or branch name is interpolated into a shell step or a prompt.
+- No issue title, pull request title, body or branch name is interpolated into a prompt.
 - Agent jobs run only for owners and collaborators, never automatically for forks.
-- Every action is pinned to a full commit SHA.
 - Agent jobs get no deploy secrets.
 - A repository variable named `AGENTS_ENABLED` gates every agent job, so one switch stops them all.
 

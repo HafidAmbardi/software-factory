@@ -2,7 +2,7 @@
 
 Skills named `mattpocock-skills:*` come from an upstream plugin. `code-review`, `security-review` and `simplify` are built into Claude Code. If a named skill is not available, do the step with plain judgement and say in the final report which plugin is missing.
 
-Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, `.github/`, `.claude/` and infrastructure code; two review rounds; small changes open a pull request.
+Defaults when `.factory/config.json` is absent: both verify commands are the repository's own test command; risk paths are authentication, billing, migrations, infrastructure code, and every file that instructs agents or decides a check (`.github/`, `.claude/`, `.factory/`, `AGENTS.md`, `REVIEW.md`, `scripts/verify`, a scanner's ignore file and the like); two review rounds; small changes open a pull request.
 
 ## Fast
 

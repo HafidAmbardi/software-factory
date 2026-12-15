@@ -19,6 +19,7 @@ from unittest import mock
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "factory" / "skills" / "audit" / "scripts" / "audit_facts.py"
 PINNED_LOCAL = "1" * 40
 PINNED_OFFICIAL = "2" * 40
+PINNED_SCANNER = "4" * 40
 HEAD = "3" * 40
 
 
@@ -65,6 +66,15 @@ def build_fixture(root: Path) -> None:
                 "license": "MIT",
                 "jobs": ["spec"],
             },
+            {
+                "name": "playbook-scanner",
+                "repo": "owner/scanner",
+                "tracking": "playbook",
+                "pinned_sha": PINNED_SCANNER,
+                "paths": ["README.md"],
+                "license": "MIT",
+                "jobs": ["secret-scan"],
+            },
         ],
         "builtin": [{"name": "code-review", "jobs": ["review-bugs", "clarify"]}],
         "local": [{"name": "factory:intake", "jobs": ["route"]}],
@@ -110,7 +120,7 @@ def fake_gh(args: List[str]) -> Any:
     target = args[-1]
     if "claude-plugins-official" in target:
         return {"plugins": [{"name": "official-one", "source": {"source": "github", "repo": "owner/official", "sha": PINNED_OFFICIAL}}]}
-    if target in ("repos/owner/local", "repos/owner/official"):
+    if target in ("repos/owner/local", "repos/owner/official", "repos/owner/scanner"):
         return {"default_branch": "main"}
     if target.endswith("/commits/main"):
         return {"sha": HEAD}
@@ -280,6 +290,39 @@ class AuditFactsTest(unittest.TestCase):
         self.assertFalse(official["pin_mismatch"])
         self.assertEqual(official["changed_paths"], ["skills/a/SKILL.md", "skills/ab/x.md"])
         self.assertFalse(official["license_changed"])
+
+    def test_a_tool_that_a_playbook_names_has_no_marketplace_pin(self) -> None:
+        for offline, gh, behind, changed in ((True, forbidden_gh, None, None), (False, fake_gh, 7, ["README.md"])):
+            with self.subTest(offline=offline), mock.patch.object(audit_facts, "run_gh", gh):
+                report = audit_facts.build_report(self.root, offline, str(self.root / "no-claude"))
+                scanner = {u["name"]: u for u in report["upstreams"]}["playbook-scanner"]
+                self.assertIsNone(scanner["error"])
+                self.assertIsNone(scanner["marketplace_pin"])
+                self.assertIsNone(scanner["pin_mismatch"])
+                self.assertEqual((scanner["behind"], scanner["changed_paths"]), (behind, changed))
+
+    def test_a_cut_list_of_changed_files_is_an_error(self) -> None:
+        for changed, expected in ((299, None), (300, "GitHub names only the first 300 changed files")):
+            def many_files(args: List[str]) -> Any:
+                if "/compare/" in args[-1]:
+                    return {"ahead_by": 7, "files": [{"filename": "docs/%d.md" % n} for n in range(changed)]}
+                return fake_gh(args)
+
+            with self.subTest(changed=changed), mock.patch.object(audit_facts, "run_gh", many_files):
+                report = audit_facts.build_report(self.root, False, str(self.root / "no-claude"))
+                scanner = {u["name"]: u for u in report["upstreams"]}["playbook-scanner"]
+                self.assertEqual(scanner["changed_paths"], [])
+                if expected:
+                    self.assertIn(expected, scanner["error"] or "")
+                else:
+                    self.assertIsNone(scanner["error"])
+
+    def test_an_unknown_tracking_value_is_an_error(self) -> None:
+        toolbox = json.loads((self.root / "toolbox.json").read_text(encoding="utf-8"))
+        toolbox["upstream"][0]["tracking"] = "playbok"
+        write(self.root / "toolbox.json", json.dumps(toolbox))
+        report = audit_facts.build_report(self.root, True, str(self.root / "no-claude"))
+        self.assertEqual(report["upstreams"][0]["error"], "unknown tracking value")
 
     def test_gh_failure_becomes_error(self) -> None:
         def failing(args: List[str]) -> Any:
@@ -943,6 +986,7 @@ class ThisRepositoryTest(unittest.TestCase):
         ):
             self.assertIn(key, data)
         self.assertEqual(data["config"]["errors"], [])
+        self.assertEqual([upstream["name"] for upstream in data["upstreams"] if upstream["error"]], [])
 
 
 if __name__ == "__main__":

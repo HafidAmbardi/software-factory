@@ -23,7 +23,7 @@ Print one table with a row for each area: instructions, verify command, CI, codi
 One question at a time, each with a recommended answer. Skip any question the detection already answers.
 
 - Should a small change open a pull request, or stop at a commit on a branch? Recommend a pull request.
-- Which paths are high risk here, beyond authentication, billing, migrations, CI and infrastructure?
+- Which paths are high risk here, beyond authentication, billing, migrations, infrastructure, and the files that instruct agents or decide a check?
 - If a database was detected: which rung of the ladder in [playbooks/database.md](playbooks/database.md) fits today?
 
 ## 4. Write the files
@@ -47,7 +47,7 @@ Read only the playbooks that match the detection.
 | Always | [playbooks/scheduling.md](playbooks/scheduling.md) | how audits, improvement cycles and the queue run on a schedule |
 | Docs or tickets that live outside the repository | [playbooks/connectors.md](playbooks/connectors.md) | which connectors to use and how their content reaches the repository |
 
-For any other language, fill `scripts/verify` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet.
+For any other language, fill `scripts/verify` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet. [Security checks](playbooks/git-github.md#security-checks) apply there too.
 
 Then replace every `<angle-bracket placeholder>` in `AGENTS.md`, `CODING_STANDARDS.md` and `docs/architecture.md` with facts from this repository. `AGENTS.md` stays under 150 lines.
 

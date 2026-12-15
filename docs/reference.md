@@ -22,7 +22,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `scripts/verify` | setup | The one command that says whether the repo is healthy |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
-| `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach |
+| `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 
 The factory repo adds `toolbox.json` (section 3), `.claude-plugin/marketplace.json` and `plugins/factory/`.
@@ -269,6 +269,12 @@ Prints one metrics snapshot (section 6) and writes it to `<out-dir>/<YYYY-MM-DD>
 
 The module exposes pure functions that the tests call with canned data: `summarize_pull_requests(prs, first_check_conclusions, now, days)` returns the `pull_requests` block, `summarize_transcripts(records)` the `sessions` block, `compute_fingerprint(repo_dir)` the `fingerprint` block, and `evaluate_alarms(snapshot, previous, alarms_config)` a tuple `(alarms, notes)` of two lists of strings. All network access goes through one function, `run_gh(args)`, which tests replace.
 
+### `scripts/verify` (factory repo)
+
+`scripts/verify [--quick | --manifests]`. With no option it runs `check_repo.py`, the unit tests and then the manifest step. `--quick` leaves the manifest step out. `--manifests` runs only that step: `claude plugin validate --strict` on the repository root and on every folder under `plugins/` that has a manifest.
+
+The step looks for Claude Code in this order: `CLAUDE_BIN`; then `CLAUDE_CODE_EXECPATH`, which Claude Code sets in the sessions it starts and which is not a documented interface; then `claude` on `PATH`. When `CLAUDE_BIN` is set, nothing else is tried. A path or a command that exists but cannot run counts as not found. When no command is found the step fails with exit 1. It never skips, because a skipped check reads as a passed one. CI installs the version pinned in `.github/claude-code/package-lock.json`. `npm ci` checks every package against the hash in that file and runs no install script, and the workflow then runs by name the one script of the Claude Code package that puts the binary in place. To move to a newer version, change the version in `.github/claude-code/package.json` and write the lock file again with `npm install --package-lock-only --ignore-scripts`.
+
 ### `scripts/check_repo.py` (factory repo)
 
 `check_repo.py [--repo PATH]`
@@ -340,7 +346,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 
 `status` is one of `proposed`, `running`, `adopted`, `rejected`, `inconclusive`, `no-change`. A cycle that finds nothing worth changing still writes a record, with status `no-change`.
 
-**Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when an owner request settled it, or ` -> dropped: reason`.
+**Findings inbox**, `docs/factory/findings.md`: two headings, `## Open` and `## Handled`, each a list of lines in the form `- YYYY-MM-DD | area | what happened | where it happened`. A handled line ends with ` -> experiment NNNN`, ` -> pull request #N` when a defect fix or an owner request settled it, or ` -> dropped: reason`.
 
 **Metrics snapshot**, `docs/factory/metrics/YYYY-MM-DD.json`:
 
@@ -366,7 +372,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 - `fingerprint.config_hash` is a sha256 over the sorted relative paths and content hashes of, when present: `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `.factory/config.json`, `toolbox.json`, `.claude-plugin/marketplace.json` (the last two hold the upstream pins), everything under `.claude/`, and everything under `plugins/*/skills/` and `plugins/*/hooks/`. Files named `settings.local.json` or `.DS_Store`, `*.pyc` files, `__pycache__` folders and `.claude/worktrees/` are left out. `files` is the number of files hashed. Two snapshots with the same hash were taken under the same setup.
 - `factory_version` is the `version` in `plugins/factory/.claude-plugin/plugin.json` when the repo contains it, else null.
 - Only pull requests merged within `window_days` before `generated_at` count.
-- An agent pull request is one labelled `agent`, or with a commit whose message has a `Co-Authored-By:` line naming Claude.
+- An agent pull request is one labelled `agent`, or with a commit whose message has a `Co-Authored-By:` line naming Claude. The settings template turns that line off, so in a repository the factory set up the label is the only signal.
 - `first_pass_ci_rate` is the share of merged pull requests whose first commit's check runs all concluded `success`, `neutral` or `skipped`. A null conclusion counts as not passing. Pull requests with no check runs are left out of the rate.
 - A revert is a merged pull request whose title starts with `Revert` or whose body contains `This reverts commit`.
 - Rates are null when their denominator is zero. Rates are rounded to 4 decimals; `median_hours_to_merge` and `per_merged_pr` values to 2.

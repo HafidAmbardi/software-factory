@@ -31,11 +31,13 @@ The numbers behind rules 2, 8, 9 and 10 are in `.factory/config.json` under `imp
 
 An owner request is not a cycle. It is a change the owner asked for in their own words, and it leaves no record in this folder. It goes through its lane, a new job arrives with a decision record, and a skill that is added or changed arrives with an eval case. Once eval results are recorded where the audit can read them, the audit judges it like any other part: it lists a skill with no recorded result as unmeasured and reports a skill whose result shows no gain, and that finding is evidence for a cycle under rule 2. Until then the audit cannot tell the two apart, and the findings file says so. [Decision 0014](../../adr/0014-owner-requests-skip-the-loop.md) has the reasons.
 
+A defect fix is not a cycle either. A defect is a part of the setup that breaks its own contract, states something false or cannot be followed as written. The fix goes through its lane as a bug does: a failing test first, or the reproduced failure quoted in the pull request where no test can hold it. It leaves what the part is meant to do unchanged, and its finding moves to Handled with the number of the pull request. A change of behaviour is not a defect fix, however small. [Decision 0015](../../adr/0015-defect-fixes-write-no-experiment-record.md) has the reasons.
+
 ## Three levels of evidence
 
 | Level | The question it answers | How | When |
 |---|---|---|---|
-| Skill | Does this skill or hook behave as intended, and better than without it? | `claude plugin eval` on the cases in `plugins/factory/evals/`, with and without the plugin | every change to a skill or hook |
+| Skill | Does this skill or hook behave as intended, and better than without it? | `claude plugin eval` on the cases in `plugins/factory/evals/`, with and without the plugin | every change to a skill or hook that has a case. A defect fix in a part with no case rests on its failing test or its reproduced failure |
 | Replay | Does the whole setup solve real past tasks better than before? | a benchmark built from this repository's own merged pull requests that have tests | once about 30 such pull requests exist; not built yet |
 | Delivery | Is day-to-day delivery getting worse? | the metrics snapshot and its drift alarms | every cycle |
 

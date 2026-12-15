@@ -68,6 +68,10 @@ _Avoid_: locked file
 A number from 0 to 2 that says how much may merge without the owner. It rises only through a **Decision record** that cites metrics.
 _Avoid_: autonomy level
 
+**Stacked pull requests**:
+Pull requests whose branches are each cut from the one before, so they merge in order from the bottom up.
+_Avoid_: stack, chain, train
+
 ### Keeping the factory honest
 
 **Finding**:
@@ -87,8 +91,12 @@ The file an **Improvement cycle** leaves behind, whatever its verdict.
 _Avoid_: test log, trial
 
 **Owner request**:
-A change to the **Factory** that the owner asked for in their own words. It is the one change to the setup that needs no **Experiment record**. The pull request and the changelog entry quote the words, and the **Audit** judges the result afterwards.
+A change to the **Factory** that the owner asked for in their own words. It needs no **Experiment record**. The pull request and the changelog entry quote the words, and the **Audit** judges the result afterwards.
 _Avoid_: capability, feature request
+
+**Defect fix**:
+The repair of a part of the **Factory** that breaks its own contract, states something false or cannot be followed as written. It needs no **Experiment record**, and it leaves what the part is meant to do unchanged.
+_Avoid_: hotfix, patch, improvement
 
 **Release**:
 A version of the **Factory**: the pull request that bumps the plugin's version and moves the unreleased changelog entries under it.

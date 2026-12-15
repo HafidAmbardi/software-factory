@@ -10,6 +10,7 @@ Start here. Each page has one job, and each question below has one page that ans
 | Which tool does which job, at which version? What is deliberately left out? | [toolbox.md](toolbox.md) |
 | What exactly does each setting, hook and script do? | [reference.md](reference.md) |
 | Is the setup still current? | [factory/audits/](factory/audits/) |
+| What did setup do in this repository, and what is left for the owner? | [factory/setup-report.md](factory/setup-report.md) |
 | Did a change make things better? | [factory/experiments/](factory/experiments/README.md) |
 | What went wrong lately? | [factory/findings.md](factory/findings.md) |
 | How is delivery trending? | [factory/metrics/](factory/metrics/) |
@@ -28,6 +29,7 @@ Each kind of event leaves one kind of record. Nothing is recorded twice.
 | The setup is checked against new releases | a report in `docs/factory/audits/` | `/factory:audit` |
 | The factory considers a change to its own setup | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
 | The owner asks for a change to the setup | the owner's words, quoted in the pull request and in the changelog entry | the lane that builds it |
+| A part of the setup is found broken or wrong | a finding, then a pull request that shows the failing test or the reproduced failure | the lane that fixes it |
 | Delivery numbers are collected | a snapshot in `docs/factory/metrics/` | `/factory:improve` |
 | A version is released | an entry in `CHANGELOG.md` | the pull request that bumps the version |
 

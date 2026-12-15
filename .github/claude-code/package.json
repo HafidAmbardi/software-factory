@@ -1,0 +1,8 @@
+{
+  "name": "claude-code-for-ci",
+  "private": true,
+  "description": "The Claude Code version that CI installs to validate the plugin manifests.",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.345"
+  }
+}

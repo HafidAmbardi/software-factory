@@ -10,7 +10,7 @@ A Claude Code plugin marketplace that holds one plugin, `factory`, and the recor
 | Quick check while working | `scripts/verify --quick` |
 | Run the tests only | `python3 -m unittest discover -s tests` |
 | Regenerate the generated docs | `python3 scripts/gen_docs.py` |
-| Validate the plugin manifests | `claude plugin validate . --strict` |
+| Validate the plugin manifests | `scripts/verify --manifests` |
 | Run the eval cases (uses plan usage) | `claude plugin eval plugins/factory --no-publish --max-cost-usd 5` |
 
 ## How work flows here
@@ -30,7 +30,8 @@ A question or a read-only request needs no lane. If the factory plugin is not in
 
 - Custom code is glue. Before adding a skill, hook or script, read `toolbox.json`. If an upstream or built-in tool already does the job, use it. One job has one owner.
 - A change to the setup (a skill, a hook, a template, a default) needs evidence and an experiment record. `docs/factory/experiments/README.md` has the rules. The default verdict is no change.
-- The one exception is an owner request: a change the owner asked for in their own words. It needs no experiment record. The pull request and the changelog entry quote the owner's words for each part of the change, and the owner merges it at every trust level. Never present the factory's own idea as an owner request. A new job arrives with a decision record, and a skill that is added or changed arrives with an eval case.
+- An owner request needs no experiment record. It is a change the owner asked for in their own words. The pull request and the changelog entry quote the owner's words for each part of the change, and the owner merges it at every trust level. Never present the factory's own idea as an owner request. A new job arrives with a decision record, and a skill that is added or changed arrives with an eval case.
+- A defect fix needs none either. It repairs a part that breaks its own contract, states something false or cannot be followed as written. The pull request shows the failing test or the reproduced failure, and the fix leaves what the part is meant to do unchanged.
 - `docs/reference.md` is the contract for settings, hooks, scripts and record formats. Change it in the same pull request as the code it describes.
 - Four files hold generated tables: `docs/toolbox.md`, `docs/adr/README.md`, `docs/factory/experiments/README.md` and `plugins/factory/skills/setup/upstream-plugins.md`. Edit the source (`toolbox.json`, or the record files), then run `python3 scripts/gen_docs.py`.
 - Python is 3.9-compatible and uses the standard library only.

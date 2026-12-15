@@ -15,7 +15,11 @@ Required approvals stay at zero for a solo developer. GitHub does not let you ap
 
 To get a true second-party approval, agent pull requests must come from another identity: the Claude GitHub App in CI, or a machine account. Then add a `CODEOWNERS` file that names you for the paths in `risk_paths`, and require code-owner review in the ruleset. Test this on a scratch repository first; the combination of zero approvals and code-owner review on some paths has not been verified.
 
-On a personal account, private repositories need GitHub Pro for rulesets and branch protection. Merge queues need an organisation. Required reviewers on environments work only on public repositories for Free and Pro accounts, so gate a production deploy on a private repository with a manually started workflow instead.
+On a personal account, private repositories need GitHub Pro for rulesets and branch protection. On the Free plan GitHub answers the ruleset request with HTTP 403. Nothing on the server then stops a direct push to the default branch, and only the lane rules keep work off it. Say so in the setup report and let the user choose: make the repository public, upgrade, or accept it. Going public is more than a pricing choice. Before it, check with the user that no commit in the history holds a secret, that the author email on the commits is one they are willing to show, and that agent work starts only from tickets a trusted account labelled. On a public repository anyone can write an issue or a comment, and that text is untrusted input. Merge queues need an organisation. Required reviewers on environments work only on public repositories for Free and Pro accounts, so gate a production deploy on a private repository with a manually started workflow instead.
+
+## Merge method
+
+Squash merging suits pull requests that each start from the default branch. It breaks stacked pull requests, where each branch is cut from the one before: once the lower pull request is squashed, the ones above it no longer share its commits, and they conflict on every file both touched. Where agents open stacked pull requests, allow merge commits, turn squash and rebase merging off, and turn on deletion of merged branches, so that GitHub points the next pull request at the default branch. Merge commits also keep the bug lane's failing-test commit visible on the default branch.
 
 ## Labels
 
@@ -41,7 +45,7 @@ Create these if they do not exist. The first five are the triage vocabulary the 
 | 1 | pull requests that touch no risk path, once checks pass | a decision record citing at least 20 merged agent pull requests, a first-pass CI rate of 80% or more, and no revert in 30 days |
 | 2 | everything except risk paths | a decision record citing three months at level 1 with no revert traced to a missing check |
 
-The thresholds are this factory's own starting values, not published standards. Auto-merge itself is GitHub's feature: enable it in the repository settings, and have a small workflow label a pull request `risk:high` when its changed files match `risk_paths`, so only unlabelled ones get `gh pr merge --auto --squash`.
+The thresholds are this factory's own starting values, not published standards. Auto-merge itself is GitHub's feature: enable it in the repository settings, and have a small workflow label a pull request `risk:high` when its changed files match `risk_paths`, so only unlabelled ones get `gh pr merge --auto` with the repository's merge method.
 
 ## Evidence that makes a change defensible later
 
@@ -62,4 +66,4 @@ Apply to every workflow file:
 ## Local git settings
 
 - `.gitignore` covers `.env` and every local secrets file. If `detect_repo.py` reports a tracked `.env`, stop and tell the user: the secret must be rotated, not just untracked.
-- Agent commits carry a `Co-Authored-By:` line naming Claude. The metrics script uses it to tell agent pull requests apart.
+- Agent pull requests carry the `agent` label. The metrics script uses it to tell them apart. The settings template turns Claude's own attribution lines off (`"attribution": {"commit": "", "pr": "", "sessionUrl": false}`), so no `Co-Authored-By:` line is there to rely on. Keep the object form. A Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole settings file, deny rules included.

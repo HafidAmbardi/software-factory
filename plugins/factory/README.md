@@ -6,7 +6,11 @@ It decides how much process a change needs and keeps a few safety nets in place.
 
 ## Install and commands
 
-The [quick start](https://github.com/HafidAmbardi/software-factory#quick-start) has the install command, the [lane table](https://github.com/HafidAmbardi/software-factory#how-a-request-flows) says how a request flows, and [what you can type](https://github.com/HafidAmbardi/software-factory#what-you-can-type) lists the commands.
+```bash
+claude plugin install factory --marketplace HafidAmbardi/software-factory
+```
+
+The [quick start](https://github.com/HafidAmbardi/software-factory#quick-start) has the other steps, the [lane table](https://github.com/HafidAmbardi/software-factory#how-a-request-flows) says how a request flows, and [what you can type](https://github.com/HafidAmbardi/software-factory#what-you-can-type) lists the commands.
 
 ## Hooks
 

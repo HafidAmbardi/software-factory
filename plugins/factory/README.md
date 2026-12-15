@@ -9,7 +9,7 @@ A Claude Code plugin that turns a prompt into a checked and reviewed pull reques
 | `factory:audit` | you, the model or a schedule | Reports stale, obsolete and redundant parts of the setup |
 | `factory:improve` | you, the model or a schedule | Tests at most one change per cycle and records the verdict |
 
-Four hooks come with it: a routing note at session start, a note when maintenance is overdue, a verify run before the agent stops, and a guard against destructive shell commands. The hooks do nothing in a repository that has no `.factory/config.json`.
+Four hooks come with it: a routing note at session start, a note when maintenance is overdue, a verify run before the agent stops, and a guard that stops destructive shell commands and asks before a push to the default branch or a merge. The hooks do nothing in a repository that has no `.factory/config.json`.
 
 ## Requirements
 

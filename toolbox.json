@@ -94,6 +94,6 @@
     { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
-    { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, destructive-command guard.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
+    { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
   ]
 }

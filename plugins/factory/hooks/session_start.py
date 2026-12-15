@@ -5,11 +5,12 @@ Reads one JSON object on stdin and uses its `source` field. The project root is
 `CLAUDE_PROJECT_DIR`, else the input's `cwd`. Without `.factory/config.json` at
 the project root it does nothing.
 
-When `routing.reminder` is `session` it prints the routing note. When `source`
-is `startup` and something is overdue, it prints one header line saying that
-what follows is a note to pass on to the user and not a task to start, then one
-line per overdue item: what it is, the date of the last one (or that none is
-recorded) and the command that runs one. Nothing is run.
+When `routing.reminder` is `session`, the default, it prints the routing note,
+after compaction too. When `source` is `startup` and something is overdue, it
+prints one header line saying that what follows is a note to pass on to the user
+and not a task to start, then one line per overdue item: what it is, the date of
+the last one (or that none is recorded) and the command that runs one. Nothing
+is run.
 
 - audit: the newest `docs/factory/audits/YYYY-MM-DD*` file is older than
   `cadence.audit_days`, or there is none;
@@ -149,7 +150,7 @@ def main() -> int:
         return 0
     root, config = found
     output = []
-    if hook_context.setting(config, "routing", "reminder", "prompt") == "session":
+    if hook_context.routing_reminder(config) == "session":
         output.append(hook_context.ROUTING_NOTE)
     if payload.get("source") == "startup":
         output.extend(overdue_lines(root, config))

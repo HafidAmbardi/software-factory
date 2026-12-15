@@ -8,6 +8,7 @@ project root, or None when the file is missing or is not an object.
 `setting(config, section, key, default)` reads one setting with its default.
 `project_and_config(payload)` returns both, or None when either is missing.
 `ROUTING_NOTE` is the text of the routing note that two hooks print.
+`routing_reminder(config)` says when: `session` (the default), `prompt` or `off`.
 """
 from __future__ import annotations
 
@@ -17,10 +18,9 @@ import sys
 from typing import Any, Dict, Optional, Tuple
 
 ROUTING_NOTE = (
-    "This repository uses the software-factory workflow. "
-    "A new request that will change files starts with the factory:intake skill, "
-    "which picks a lane (fast, bug, full or queue) and says which lane it picked. "
-    "A question, a read-only request or a reply inside a task already under way needs no lane."
+    "In this repository a new request that will change files starts with the factory:intake skill, "
+    "which picks a lane (fast, bug, full or queue). "
+    "A question, a read-only request or a reply inside a running task needs none."
 )
 
 
@@ -48,6 +48,10 @@ def setting(config: Dict[str, Any], section: str, key: str, default: Any) -> Any
     if isinstance(block, dict) and key in block:
         return block[key]
     return default
+
+
+def routing_reminder(config: Dict[str, Any]) -> Any:
+    return setting(config, "routing", "reminder", "session")
 
 
 def project_and_config(payload: Dict[str, Any]) -> Optional[Tuple[str, Dict[str, Any]]]:

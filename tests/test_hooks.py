@@ -144,17 +144,23 @@ class NoConfigTest(HookTestCase):
 
 
 class OnPromptTest(HookTestCase):
-    def test_prints_note_for_normal_prompt(self) -> None:
+    def test_silent_by_default(self) -> None:
         self.write_config()
         result = self.prompt("Add a login page")
         self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+    def test_prints_note_for_normal_prompt_in_prompt_mode(self) -> None:
+        self.write_config({"routing": {"reminder": "prompt"}})
+        result = self.prompt("Add a login page")
+        self.assertEqual(result.returncode, 0)
         note = result.stdout.strip()
-        self.assertLessEqual(len(note), 600)
+        self.assertLessEqual(len(note), 250)
         for expected in ("factory:intake", "fast", "bug", "full", "queue"):
             self.assertIn(expected, note)
 
     def test_silent_for_slash_command(self) -> None:
-        self.write_config()
+        self.write_config({"routing": {"reminder": "prompt"}})
         result = self.prompt("   /factory:audit")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
@@ -176,13 +182,13 @@ class OnPromptTest(HookTestCase):
 
     def test_no_snapshot_when_verify_on_stop_is_false(self) -> None:
         self.init_git_repo()
-        self.write_config({"hooks": {"verify_on_stop": False}})
+        self.write_config({"hooks": {"verify_on_stop": False}, "routing": {"reminder": "prompt"}})
         result = self.prompt()
         self.assertIn("factory:intake", result.stdout)
         self.assertEqual(self.state_files(), [])
 
     def test_no_snapshot_outside_git(self) -> None:
-        self.write_config()
+        self.write_config({"routing": {"reminder": "prompt"}})
         result = self.prompt()
         self.assertEqual(result.returncode, 0)
         self.assertIn("factory:intake", result.stdout)
@@ -221,20 +227,26 @@ class SessionStartTest(HookTestCase):
         self.assertEqual(result.returncode, 0)
         return result
 
-    def test_prints_routing_note_in_session_mode(self) -> None:
-        self.write_config({"routing": {"reminder": "session"}})
+    def test_prints_routing_note_in_session_mode_which_is_the_default(self) -> None:
         self.write_fresh_records()
-        result = self.startup()
-        self.assertIn("factory:intake", result.stdout)
-        self.assertNotIn("overdue", result.stdout)
+        for config in ({"routing": {"reminder": "session"}}, None):
+            with self.subTest(config=config):
+                self.write_config(config)
+                result = self.startup()
+                self.assertIn("factory:intake", result.stdout)
+                self.assertNotIn("overdue", result.stdout)
+
+    def test_prints_the_routing_note_again_after_compaction(self) -> None:
+        self.write_config()
+        self.assertIn("factory:intake", self.startup(source="compact").stdout)
 
     def test_prints_nothing_when_nothing_is_overdue(self) -> None:
-        self.write_config()
+        self.write_config({"routing": {"reminder": "off"}})
         self.write_fresh_records()
         self.assertEqual(self.startup().stdout, "")
 
     def test_header_and_never_lines_when_no_records_exist(self) -> None:
-        self.write_config()
+        self.write_config({"routing": {"reminder": "off"}})
         lines = self.startup().stdout.strip().splitlines()
         self.assertEqual(len(lines), 3)
         self.assertIn("not a task", lines[0])
@@ -266,7 +278,7 @@ class SessionStartTest(HookTestCase):
         self.assertNotIn("none is recorded", audit_lines[0])
 
     def test_reports_overdue_experiment_with_its_date(self) -> None:
-        self.write_config({"cadence": {"improve_days": 14}})
+        self.write_config({"cadence": {"improve_days": 14}, "routing": {"reminder": "off"}})
         today = datetime.date.today().isoformat()
         old = (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
         self.write_file("docs/factory/audits/{0}.md".format(today), "")
@@ -278,7 +290,7 @@ class SessionStartTest(HookTestCase):
         self.assertIn(old, lines[1])
 
     def test_overdue_items_only_on_startup(self) -> None:
-        self.write_config()
+        self.write_config({"routing": {"reminder": "off"}})
         for source in ("resume", "clear", "compact"):
             with self.subTest(source=source):
                 self.assertEqual(self.startup(source).stdout, "")

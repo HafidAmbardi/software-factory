@@ -20,7 +20,7 @@ date: 2026-12-14
 - An owner request writes no experiment record, so it does not count towards the loop's pause. A release that carries owner requests ends with an audit report and a metrics snapshot, and later cycles compare against those. The snapshot comes from running `collect_metrics.py` directly. An improvement cycle would also write one, but with no candidate it writes a `no-change` record, which counts towards the pause.
 - An owner request does not override an earlier decision record silently. When the two conflict, as a request for a graph or memory tool would with [decision 0008](0008-search-and-language-servers-first.md), the factory says so and shows the evidence. If the owner still asks, the same pull request supersedes the earlier record.
 - An owner request is still held to "one job, one tool" and to a small always-loaded context.
-- The audit can judge a skill only when an eval result is recorded where it can read one. Eval results are not tracked today, so the release that carries this decision adds that record and the audit step that reads it. An eval run spends plan usage and asks the owner to trust the plugin folder, so the first run of a new case is the owner's.
+- The audit can judge a skill only when an eval result is recorded where it can read one. Eval results are not tracked today, so the release that carries this decision adds that record and the audit step that reads it. An eval run spends the owner's plan usage, and the first run in a folder asks the owner to trust it, so a new case is measured only when the owner or an improvement cycle asks for a run.
 
 ## Evidence
 

@@ -46,11 +46,11 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 
 ## Deliberately not used
 
-An audit should not keep proposing these without new evidence. Each row says what would change the answer.
+Ideas and kinds of tool that were decided against. Each row says what would change the answer. Single tools that were looked at, with their verdicts and the date to look again, are in the [watchlist](factory/watchlist.md).
 
 | Tool or idea | Why it is left out | What would bring it in |
 |---|---|---|
-| A session-memory tool such as claude-mem | Its measured benefit came from having a rule written down, which a rule file gives at about half the tokens. Claude Code's built-in memory covers the rest. | Recorded findings that built-in memory and written rules failed to prevent |
+| A session-memory tool | Its measured benefit came from having a rule written down, which a rule file gives at about half the tokens. Claude Code's built-in memory covers the rest. | Recorded findings that built-in memory and written rules failed to prevent |
 | A code-graph tool | Plain search ties on small repositories and simple lookups. The gain appears on reference-finding in large ones. | A repository past about 100,000 lines, or findings that show repeated multi-file regressions; then one tool, as an experiment |
 | An instruction file in every directory | Nested files load unpredictably in Claude Code, and context files raise cost without raising success in the published tests. | A directory that truly differs: another toolchain, generated code, migrations, infrastructure |
 | Custom reviewer agents | Three maintained reviewers already ask the three questions that matter. | A class of defect that all three miss, recorded at least twice |

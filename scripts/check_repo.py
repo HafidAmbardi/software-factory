@@ -14,7 +14,7 @@ skill bodies over 500 lines, instruction files over budget, dead references,
 config errors and upstreams whose pin_mismatch is true.
 
 Own checks: every *.json file parses (skipping .git, node_modules, reports,
-research_notes and any results folder under an evals folder);
+research_notes, .claude/worktrees and any results folder under an evals folder);
 .claude-plugin/marketplace.json fields and plugin sources; each
 plugins/*/.claude-plugin/plugin.json has a kebab-case name, an N.N.N version
 and a description; each SKILL.md under plugins/*/skills/ (outside templates
@@ -140,6 +140,8 @@ def json_files(repo: Path) -> Iterator[Path]:
             if name in JSON_SKIP_DIRS:
                 continue
             if name == "results" and "evals" in current.relative_to(repo).parts:
+                continue
+            if name == "worktrees" and current == repo / ".claude":
                 continue
             keep.append(name)
         dirnames[:] = keep

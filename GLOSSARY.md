@@ -86,6 +86,14 @@ _Avoid_: optimisation run, self-improvement pass
 The file an **Improvement cycle** leaves behind, whatever its verdict.
 _Avoid_: test log, trial
 
+**Owner request**:
+A change to the **Factory** that the owner asked for in their own words. It is the one change to the setup that needs no **Experiment record**. The pull request and the changelog entry quote the words, and the **Audit** judges the result afterwards.
+_Avoid_: capability, feature request
+
+**Release**:
+A version of the **Factory**: the pull request that bumps the plugin's version and moves the unreleased changelog entries under it.
+_Avoid_: upgrade, rollout
+
 **Metrics snapshot**:
 A dated file of delivery numbers for the last 30 days.
 _Avoid_: report, dashboard

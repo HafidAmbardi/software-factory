@@ -27,6 +27,10 @@ The `factory:improve` skill follows these rules. They exist so that the loop sto
 
 The numbers behind rules 2, 8, 9 and 10 are in `.factory/config.json` under `improve`. [Decision 0010](../../adr/0010-measured-improvement-with-stop-rules.md) has the reasons.
 
+## What the loop does not cover
+
+An owner request is not a cycle. It is a change the owner asked for in their own words, and it leaves no record in this folder. It goes through its lane, a new job arrives with a decision record, and a skill that is added or changed arrives with an eval case. Once eval results are recorded where the audit can read them, the audit judges it like any other part: it lists a skill with no recorded result as unmeasured and reports a skill whose result shows no gain, and that finding is evidence for a cycle under rule 2. Until then the audit cannot tell the two apart, and the findings file says so. [Decision 0014](../../adr/0014-owner-requests-skip-the-loop.md) has the reasons.
+
 ## Three levels of evidence
 
 | Level | The question it answers | How | When |

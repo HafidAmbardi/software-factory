@@ -21,6 +21,7 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 - The repository is private.
 - Merge commits are the only merge method, and a merged branch is deleted. Agents open stacked pull requests here, and squash merging breaks them. The GitHub playbook has the reason.
+- `origin/HEAD` is set in this clone. Claude Code's built-in security review does not start without it, and a repository that was created here and then pushed does not have it.
 - The seven factory labels exist: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `agent`, `risk:high`.
 - CI runs `scripts/verify` on every pull request and on every push to `main`. The same job scans the git history for secrets, the workflow files for unsafe patterns and the lock file for known vulnerabilities. Those three tools are not part of `scripts/verify`, which would then need them on every machine. Their first run on 2026-12-14 reported two secrets, both invented passwords in tests, and `.betterleaksignore` now names them. The workflow file and the nine packages of the lock file had no finding. The dependency audit blocks from the first day, without the playbook's trial week, because it has only that one lock file to read.
 
@@ -55,7 +56,7 @@ The first audit report and experiment record 0001 already existed, so setup took
    JSON
    ```
 
-2. **Install the plugins.** `factory` from this marketplace and `mattpocock-skills` from the official one. Until then a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
+2. **Install the plugins.** `factory` and `mattpocock-skills`, both from this repository's marketplace; the [README](../../README.md#quick-start) has the two commands. Until then a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
 3. **Run the upstream setup command.** After the install, type `/mattpocock-skills:setup-matt-pocock-skills`. Its author lets only the user start it. It sets the issue tracker, the triage labels and the layout of the domain docs.
 4. **Trust the plugin folder for eval runs.** `claude plugin eval` asks once, and only a person may answer. No eval case has been run yet.
 5. **Choose a licence.** The repository has none. The plugin validator reports it, and nobody else may use the code until one is chosen.
@@ -67,4 +68,4 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 1. Decide how `main` is protected (item 1 above).
 2. Run the eval cases once and record the result where the audit can read it.
-3. Review the `mattpocock-skills` pin, which the first audit found 61 commits behind.
+3. Compare Claude Code's own `/run` with `pstack` for trying a change in the running app, on one product repository ([second audit](audits/2026-12-14b.md), finding 8).

@@ -21,6 +21,7 @@ Third-party code that runs with an agent's permissions is a supply-chain risk, s
 - Three stages of the full lane are started by the user, because their author allows only the user to start them. The factory keeps that lock and does not work around it.
 - If an upstream removes or renames a skill that the lanes use, the lanes fall back to plain judgement and say which plugin is missing.
 - `toolbox.json` records, for each upstream, exactly what was read before it was trusted. The first review read only part of each.
+- Corrected on 14 December 2026: Anthropic does not screen that commit. [Decision 0022](0022-list-every-upstream-plugin-here.md) moves the plugin into this marketplace.
 
 ## Evidence
 

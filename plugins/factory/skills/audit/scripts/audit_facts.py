@@ -40,12 +40,6 @@ CHANGED_PATHS_LIMIT = 50
 GITHUB_COMPARE_FILES_LIMIT = 300
 GH_TIMEOUT_SECONDS = 20
 GIT_TIMEOUT_SECONDS = 20
-OFFICIAL_MARKETPLACE_ARGS = [
-    "api",
-    "-H",
-    "Accept: application/vnd.github.raw",
-    "repos/anthropics/claude-plugins-official/contents/.claude-plugin/marketplace.json",
-]
 DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 FRONT_KEY = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
@@ -231,7 +225,8 @@ def is_truthy(value: Optional[str]) -> bool:
 
 
 def claude_version(claude_bin: Optional[str]) -> Optional[str]:
-    binary = claude_bin if claude_bin else shutil.which("claude")
+    running = os.environ.get("CLAUDE_CODE_EXECPATH") or "claude"
+    binary = claude_bin or shutil.which(running) or shutil.which("claude")
     if not binary:
         return None
     try:
@@ -392,7 +387,6 @@ def upstream_facts(
     local_marketplace: Any,
     offline: bool,
     gh: Callable[[List[str]], Any],
-    official_cache: Dict[str, Any],
 ) -> Dict[str, Any]:
     name = entry.get("name")
     tracking = entry.get("tracking")
@@ -413,29 +407,14 @@ def upstream_facts(
         "error": None,
     }
     errors: List[str] = []
-    if tracking == "pinned":
+    if tracking != "playbook":
         facts["marketplace_pin"] = plugin_sha(find_plugin_entry(local_marketplace, name))
         facts["pin_mismatch"] = facts["marketplace_pin"] != pinned
-    elif tracking not in ("official-marketplace", "playbook"):
-        errors.append("unknown tracking value")
+        if tracking != "pinned":
+            errors.append("unknown tracking value")
     if offline:
         facts["error"] = "; ".join(errors) or None
         return facts
-    if tracking == "official-marketplace":
-        if "data" not in official_cache and "error" not in official_cache:
-            try:
-                official_cache["data"] = gh(OFFICIAL_MARKETPLACE_ARGS)
-            except _GhError as exc:
-                official_cache["error"] = str(exc)
-        if "error" in official_cache:
-            errors.append("official marketplace: %s" % official_cache["error"])
-        else:
-            pin = plugin_sha(find_plugin_entry(official_cache["data"], name))
-            facts["marketplace_pin"] = pin
-            if pin is None:
-                errors.append("official marketplace: no pinned sha for this plugin")
-            else:
-                facts["pin_mismatch"] = pin != pinned
     repo_slug = entry.get("repo")
     if not isinstance(repo_slug, str) or "/" not in repo_slug:
         errors.append("no repo in toolbox.json")
@@ -1064,11 +1043,10 @@ def build_report(
         else:
             toolbox = data
             local_marketplace, _ = read_json(repo / ".claude-plugin" / "marketplace.json")
-            official_cache: Dict[str, Any] = {}
             entries = toolbox.get("upstream") if isinstance(toolbox.get("upstream"), list) else []
             for entry in entries:
                 if isinstance(entry, dict):
-                    upstreams.append(upstream_facts(entry, local_marketplace, offline, gh_call, official_cache))
+                    upstreams.append(upstream_facts(entry, local_marketplace, offline, gh_call))
         report["upstreams"] = upstreams
     report["jobs"] = {"duplicates": duplicate_jobs(toolbox)}
     records = skill_records(repo)

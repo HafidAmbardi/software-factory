@@ -26,6 +26,7 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0017](0017-scout-by-job-and-let-candidates-wait.md) | Scout for tools by job, and let candidates wait | accepted |
 | [0018](0018-sweep-the-tracker-with-a-script.md) | Sweep the tracker with a script, and keep strangers' text away from the model | accepted |
 | [0021](0021-check-a-product-before-launch.md) | Check a product before launch with one skill that only the owner starts | accepted |
+| [0022](0022-list-every-upstream-plugin-here.md) | List every upstream plugin in this marketplace | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

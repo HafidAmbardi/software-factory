@@ -10,4 +10,5 @@ When a change touches sign-in, sessions, tokens, access rules, encryption, a tem
 - Names and emails are compared in one canonical form at sign-up, sign-in and reset (V1).
 - A linter finds only the simple cases of these: a secret or signature compared with `==` instead of in constant time, encryption that does not notice a changed message (CBC without a MAC), a regular expression that crafted input can make very slow, and user input used as the template itself (V1, V11).
 - Anything that sends a paid message or calls a paid API has a cap per user and in total (V2).
+- A request that charges money, sends a message or creates a record takes effect once when it arrives twice, through an idempotency key that the server stores.
 - Every table the client can reach has row level security. A view or function it can reach runs with the caller's rights or checks the caller itself. A test proves that neither a signed-out caller nor another user reads a user's rows (V8).

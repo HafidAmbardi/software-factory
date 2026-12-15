@@ -429,6 +429,13 @@ class WatchlistTest(ScoutCase):
         self.assertEqual(facts["due"][0]["line"], 2)
         self.assertEqual(facts["errors"], [{"line": 3, "error": "wrong number of fields"}])
 
+    def test_a_link_to_the_source_is_part_of_the_reason(self) -> None:
+        why = "its maker ends the project in March. [Source](https://example.com/news?id=7#end)"
+        self.watchlist("## Watching\n- 2026-01-01 | acme/linked | spec | watch | 2026-01-02 | %s\n" % why)
+        facts = self.scout("--offline", fixtures=False)["watchlist"]
+        self.assertEqual([entry["why"] for entry in facts["due"]], [why])
+        self.assertEqual(facts["errors"], [])
+
     def test_a_missing_file_is_an_empty_watchlist(self) -> None:
         data = self.scout("--offline", fixtures=False)
         empty = {"path": "docs/factory/watchlist.md", "entries": 0, "due": [], "errors": []}

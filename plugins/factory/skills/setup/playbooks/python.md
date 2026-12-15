@@ -50,6 +50,10 @@ Turn `S101` off for the test folder under `per-file-ignores`, because pytest tes
 
 Turn on strict mode in the type checker (`strict = true` for mypy, `typeCheckingMode = "strict"` for pyright). In an existing codebase where that produces hundreds of errors, enable it per package and list the remaining packages as tickets.
 
+## Risk paths
+
+Add the files that now decide a check to `risk_paths`: `**/pyproject.toml`, and `.importlinter` if the next section creates it. A new dependency then takes the full lane too.
+
 ## Architecture as import contracts
 
 If the code has layers, state them in `.importlinter` so the build enforces them:

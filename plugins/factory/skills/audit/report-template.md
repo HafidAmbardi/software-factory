@@ -1,13 +1,13 @@
 ---
 date: YYYY-MM-DD
-claude_code_version: 0.0.0
-upstream_shas: name=sha, name=sha
+claude_code_version: newest release read
+upstream_shas: name=pinned_sha, name=pinned_sha
 findings: 0
 ---
 
 # Factory audit, YYYY-MM-DD
 
-One paragraph: the state of the setup, and the one thing that most needs attention. If nothing does, say that.
+One paragraph: the state of the setup, and what most needs attention, if anything.
 
 ## Findings
 
@@ -15,9 +15,11 @@ One paragraph: the state of the setup, and the one thing that most needs attenti
 |---|---|---|---|---|---|
 | 1 | | | | | low, medium or high |
 
+Settled since the last report, and how: one line each.
+
 ## Platform changes read
 
-Claude Code versions covered, and the entries that mattered. One line each.
+Versions covered, and the entries that mattered, one line each.
 
 ## Prompt text and measured skills
 
@@ -31,7 +33,7 @@ Claude Code versions covered, and the entries that mattered. One line each.
 
 ## Scouting
 
-Candidates looked at, one line each with the verdict and the deciding fact, how many were skipped, and how many additions fitted no job. A proposal brings its scorecard. Write "nothing to look at" when that is so.
+Candidates looked at, one line each with the verdict and the deciding fact, how many were skipped, and how many additions fitted no job. A proposal brings its scorecard.
 
 ## Upstream status
 

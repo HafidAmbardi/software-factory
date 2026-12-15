@@ -15,7 +15,7 @@ Connectors (MCP servers) let a session read and write systems outside the reposi
 
 An agent run starts with no memory and may run where your connectors are not present. So anything a build must read lives in the repository:
 
-- a design or product document that drives a feature is copied to `docs/specs/<feature>.md` or linked from the ticket with its key content quoted;
+- a design or product document that drives a feature is copied to `docs/specs/<feature>.md` or linked from the ticket with its key content copied in as plain text, because a sweep leaves out lines that start with `>`;
 - a decision made in a wiki thread is recorded in `docs/adr/`;
 - the ticket carries its own acceptance criteria and verify command.
 

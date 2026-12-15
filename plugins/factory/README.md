@@ -37,7 +37,7 @@ Four hooks run, and only in a repository that has `.factory/config.json`:
 
 - Python 3.9 or newer, as `python3`, and git, both on the PATH.
 - The GitHub CLI (`gh`), signed in, for pull requests, the sweep, the audit and the metrics. On GitLab the sweep reads through `glab` and only reports.
-- The upstream skills: `claude plugin install mattpocock-skills@claude-plugins-official`.
+- The upstream skills: `claude plugin install mattpocock-skills@software-factory`.
 
 ## What it reaches
 

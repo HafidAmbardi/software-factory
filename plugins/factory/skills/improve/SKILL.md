@@ -52,7 +52,7 @@ Done when the record says what result would count as a rejection.
 
 Work on a branch. Download or run a tool that is not installed yet only after the user has said yes to that tool at that commit.
 
-- A skill or hook change: run `claude plugin eval <plugin directory> --case <affected cases> --no-publish --max-cost-usd <improve.max_cost_usd>` on the branch and on the default branch, with the same pinned `--model`. Compare the two. The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage.
+- A skill or hook change: run `claude plugin eval <plugin directory> --case <affected cases> --no-publish --max-cost-usd <improve.max_cost_usd>` on the branch and on the default branch, with the same pinned `--model`. Compare the two. The first run asks the user to trust the folder, and that answer is theirs. Every run spends their plan usage. In the factory's own repository, record the branch's result with `python3 scripts/run_evals.py --from-json <its aggregate-result.json>`. Otherwise the audit still calls the skill unmeasured.
 - A deterministic check: show it failing on the recorded failure and passing after the fix.
 - A configuration switch or upstream bump with no eval case that covers it: mark the record as a live trial with an end date and the metric that will decide it. The cycle ends here until that date.
 
@@ -68,4 +68,4 @@ Fill in the result and its evidence. Move the findings that led here to `## Hand
 
 ## 8. Hand over
 
-Open a pull request titled `factory: <change>` that contains the change and the record. If it touches a risk path, the user merges it. Tell the user the verdict and the one number behind it.
+Take the branch through steps 5 to 7 of the Full lane in [lanes.md](../intake/lanes.md). The pull request is titled `factory: <change>` and holds the change and the record. Tell the user the verdict and the one number behind it.

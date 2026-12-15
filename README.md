@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.1.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.2.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -41,16 +41,16 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code 2.1.292 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
 
 1. **Install.** In a terminal:
 
    ```bash
    claude plugin install factory --marketplace HafidAmbardi/software-factory
-   claude plugin install mattpocock-skills@claude-plugins-official
+   claude plugin install mattpocock-skills@software-factory
    ```
 
-   The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug.
+   The last line adds Matt Pocock's skills, which the lanes use to clarify requests, build test-first and debug. If you have them from Anthropic's marketplace, remove that copy first: `claude plugin uninstall mattpocock-skills@claude-plugins-official`.
 
 2. **Set up.** Start Claude Code in your own repository and type:
 
@@ -77,7 +77,7 @@ A question is answered directly. A request that changes files goes to intake, wh
 | **fast** | a small change with a clear result | the change, test first if behaviour changes | quick verify, one reviewer |
 | **bug** | something that worked and is now broken | a failing test, then the fix | full verify, one reviewer |
 | **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | full verify, two or three reviewers |
-| **queue** | tickets labelled `ready-for-agent` | a worktree and a draft pull request per ticket | the same as fast or full |
+| **queue** | tickets that the sweep finds ready, or that you name | a worktree, a lane and a draft pull request per ticket | the checks of that lane |
 
 Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
 
@@ -122,7 +122,7 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 - **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
 - **Left to you.** The skills tell Claude to leave merging, closing issues and answering strangers to you, and to ask before it installs a plugin or changes a GitHub setting. The guard enforces only the part about merges and pushes to the default branch.
 - **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts, and write the totals and the branch names to a file in your repository. The dependency audit that setup adds to CI sends the names of your packages to OSV.dev. There is no telemetry.
-- **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
+- **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The same works for `mattpocock-skills@software-factory`. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
 
 ## Status and evidence
 

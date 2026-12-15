@@ -66,7 +66,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
-| `trust_level` | 0: you merge everything. 1: low-risk pull requests may auto-merge when checks pass. 2: everything except risk paths may auto-merge. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
+| `trust_level` | 0: you merge everything. 1: a pull request of the fast lane may auto-merge when checks pass. 2: so may every pull request that touches no risk path. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
@@ -91,12 +91,12 @@ Every tool the factory relies on, the jobs it does, where it comes from and the 
       "name": "mattpocock-skills",
       "what": "one line on what the tool is",
       "repo": "mattpocock/skills",
-      "tracking": "official-marketplace",
+      "tracking": "pinned",
       "pinned_sha": "49dd158d1076134a641b33efb035946536778336",
       "paths": ["skills/engineering", "skills/productivity", ".claude-plugin"],
       "license": "MIT",
       "required": true,
-      "install": "claude plugin install mattpocock-skills@claude-plugins-official",
+      "install": "claude plugin install mattpocock-skills@software-factory",
       "jobs": ["clarify"],
       "last_reviewed": "2026-12-13",
       "review_scope": "what was actually read"
@@ -109,7 +109,7 @@ Every tool the factory relies on, the jobs it does, where it comes from and the 
 
 `upstream` lists tools maintained by someone else: plugins, and the command-line tools that a setup playbook installs in a product repo. Linters such as Ruff, ESLint and their plugins get no entry, because the lockfile of the product pins them. `builtin` lists what ships with Claude Code or is published by Anthropic, where there is nothing to pin; an entry that needs installing carries an `install` command. `local` lists the parts this repository maintains.
 
-`tracking` is `official-marketplace` (Anthropic's marketplace holds the pin; `pinned_sha` records the pin seen at the last audit), `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
+`tracking` is `pinned` (this repo's `marketplace.json` holds the pin and it must equal `pinned_sha`) or `playbook` (a setup playbook names the release and says how to install it; `pinned_sha` is the commit of that release's tag, no marketplace holds a pin, and the entry has no `install`).
 
 ## 4. Hooks (`plugins/factory/hooks/`)
 
@@ -258,7 +258,7 @@ Copies the template tree into the target. `--templates` defaults to the `templat
 `sweep.py label --repo-dir PATH --all`
 `sweep.py judge --repo-dir PATH --item N --verdict ready|needs-info|handback --generated-at ISO8601 [--body-file PATH]`
 
-Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is. After a rename the script works under the repository's present name, whatever `origin` says. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
+Plans and carries out one sweep of the open issues and pull requests (decision 0018), so that a model reads its output and never the tracker. Every command takes `--host github|gitlab`, for an `origin` whose address does not say which of the two it is, and `--now ISO8601` for tests. After a rename the script works under the repository's present name, whatever `origin` says. Exit status 0 when done, 1 when a guard refused and nothing was written, 2 for a usage or environment error. The module docstring lists the keys of the output; this section holds the rules.
 
 What it trusts:
 
@@ -319,12 +319,12 @@ GitHub is read with `gh`, GitLab with `glab`. On GitLab the script plans and rep
 Gathers facts for an audit. It never writes. With `--offline` it makes no network call. Network calls use the `gh` command only, with a 20-second limit each; when `gh` is missing or fails, the affected entry carries an `error` string and the script continues. Error strings never contain `gh` output. Paths in the output are relative to the repository. Output keys:
 
 - `generated_at` (UTC ISO 8601), `repo` (directory name).
-- `claude_code`: `installed_version` (from `--claude-bin`, else `claude` on PATH, else null).
+- `claude_code`: `installed_version`, or null. Claude Code is looked up as `scripts/verify` does it, with `--claude-bin` in place of `CLAUDE_BIN`.
 - `last_audit`: from the newest `docs/factory/audits/YYYY-MM-DD*.md`, by the date in its name: `file`, `date` (front matter `date`, else the file name date), `claude_code_version`, `upstream_shas` (a name to sha map). Null if there is no such file.
 - `days_since_last_audit`: a top-level key; days from `last_audit.date` to today, or null. "Today" here and in `overdue` is the local date, the same one the session-start hook uses, because people and agents date their records by it.
 - `upstreams` (only when `toolbox.json` exists): for each upstream, always all of `name`, `tracking`, `pinned_sha`, `head_sha`, `behind` (commits between pin and head), `changed_paths` (at most 50, limited to the entry's `paths`), `license_now`, `license_changed`, `marketplace_pin`, `pin_mismatch`, `error`. Fields that need the network are null with `--offline`.
-  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json` for a `pinned` entry (read even with `--offline`), or in the official marketplace for an `official-marketplace` entry when it can be read. A `playbook` entry has none.
-  - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha`. For a `pinned` entry with no marketplace entry it is true. It is null when the pin cannot be known.
+  - `marketplace_pin` is the `sha` of the plugin entry with the same name in this repo's `.claude-plugin/marketplace.json`. A `playbook` entry has none. A `tracking` value other than `pinned` and `playbook` is an `error`, and its pin is compared all the same.
+  - `pin_mismatch` is true when `marketplace_pin` differs from `pinned_sha` or is missing, and null for a `playbook` entry.
   - `license_changed` is null unless both `license_now` and the recorded `license` are known.
   - GitHub's comparison names at most 300 changed files. When it reaches that number, `error` says so, because `changed_paths` can then miss some.
   - Several problems in one entry are joined with `; ` in `error`.
@@ -515,7 +515,7 @@ touches: plugins/factory/skills/intake/SKILL.md
 - Only pull requests merged within `window_days` before `generated_at` count.
 - An agent pull request is one labelled `agent`, or with a `Co-Authored-By:` line naming Claude in the message of one of its first 100 commits. The settings template turns that line off, so in a repository the factory set up the label is the only signal.
 - `agent_merged` is null, with a note, when a merged pull request has no such label and its commits were not read, because the lookup failed or was not made. A number that is too low would be worse than none.
-- `first_pass_ci_rate` is the share of merged pull requests whose first commit's check runs all concluded `success`, `neutral` or `skipped`. A null conclusion counts as not passing. Pull requests with no check runs are left out of the rate.
+- `first_pass_ci_rate` is the share of merged pull requests whose first push passed every check. The first push is the oldest of the first 100 commits with a check result, because a lane commits several times before it pushes. A result other than `SUCCESS` counts as not passing. A pull request with no result on those commits is left out of the rate.
 - A revert is a merged pull request whose title starts with `Revert` or whose body contains `This reverts commit`.
 - Rates are null when their denominator is zero. Rates are rounded to 4 decimals; `median_hours_to_merge` and `per_merged_pr` values to 2.
 - In `sessions`, every `*.jsonl` file in the transcript folder and below it is read, so the token counters include what subagents used. Assistant usage counts once per `requestId` (one API response can span several lines), falling back to `message.id`. When several lines share one, the largest value of each counter is kept.
@@ -523,11 +523,3 @@ touches: plugins/factory/skills/intake/SKILL.md
 - `sessions` counts distinct `sessionId` values. `by_branch` maps each `gitBranch` value to the same counters; lines without a branch count only in the totals.
 - `per_merged_pr.user_prompts` and `per_merged_pr.output_tokens` are the session totals divided by `pull_requests.merged`. They are null when either block is null or no pull request was merged.
 - `evaluate_alarms` returns no alarm, and one note, when the `pull_requests` block is null or `merged` is below `alarms.min_prs`. Otherwise it raises one alarm string for each of: `first_pass_ci_rate` below `first_pass_ci_rate_min`; `revert_rate` above `revert_rate_max`; `first_pass_ci_rate` lower than the previous snapshot's by more than `relative_drop` as a fraction of the previous value. The drop alarm needs a previous snapshot with at least `min_prs` merged pull requests and a non-null, non-zero `first_pass_ci_rate`. The config hashes need not match.
-
-## 7. Rules for code in this repository
-
-- Python 3.9-compatible, standard library only, `from __future__ import annotations` at the top, type hints on every function, `argparse` for command lines.
-- No comments, except the ones `CODING_STANDARDS.md` allows. A module docstring that states the command-line contract counts as public interface documentation. Internal helpers carry no docstring; their names say what they do.
-- Scripts never print an absolute path that contains a home directory, a token, or the content of an environment variable.
-- Every `subprocess` call has a timeout and passes arguments as a list. There are two exceptions. The verify command is a shell string by design, and the `claude plugin eval` call in `scripts/run_evals.py` has no time limit, because it waits for a person.
-- Tests use `unittest`, live in `tests/` at the repository root, build their fixtures in temporary directories, and never touch the network. `python3 -m unittest discover -s tests` runs them all.

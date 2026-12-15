@@ -10,7 +10,7 @@ In practice: `scripts/verify` is the definition of done, an agent that changed f
 
 ## 2. Use maintained tools and write only glue
 
-A skill with a maintainer keeps improving. A private copy starts ageing the day it is made. The factory installs upstream skills and writes only what none of them provides: routing, the sweep, setup, the audit, the improvement loop, the launch check and four hooks. Third-party skills run with an agent's permissions, so each one is tied to a commit that Anthropic screened or that was reviewed here first. See decisions [0003](adr/0003-depend-on-maintained-upstreams.md) and [0004](adr/0004-mattpocock-skills-as-backbone.md).
+A skill with a maintainer keeps improving. A private copy starts ageing the day it is made. The factory installs upstream skills and writes only what none of them provides: routing, the sweep, setup, the audit, the improvement loop, the launch check and four hooks. Third-party skills run with an agent's permissions, so each one is tied to one commit, and `toolbox.json` says what was read of it. See decisions [0003](adr/0003-depend-on-maintained-upstreams.md) and [0004](adr/0004-mattpocock-skills-as-backbone.md).
 
 ## 3. One job, one tool
 

@@ -53,7 +53,7 @@ flowchart LR
 
 ## Reading order for a first visit
 
-1. [philosophy.md](philosophy.md): nine principles, ten minutes.
-2. [architecture.md](architecture.md): four diagrams.
+1. [philosophy.md](philosophy.md).
+2. [architecture.md](architecture.md).
 3. [adr/](adr/README.md): skim the titles, open the ones that surprise you.
 4. [toolbox.md](toolbox.md): what is installed, and what was left out on purpose.

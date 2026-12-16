@@ -2,6 +2,14 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## 0.5.1 (2026-12-17)
+
+The design check refuses stray screenshots. The unit tests pass, and the check found the three strays in the owner's own record at the commit that still held them.
+
+### Changed
+
+- **No duplicate screenshots.** The owner found three screenshots saved twice in their record ("sign-in 1010.png", "start 1040.png", "today 1540.png") and asked: "to prevent the duplicate screenshots in the future, can that be enforced as a lint rule". At every stage `design_check.py` now fails on an image in the record folder whose file name holds a space, whose bytes are those of another image there, or that no page of the record, or of the folder above it, names.
+
 ## 0.5.0 (2026-12-16)
 
 The designer after its first real run. The owner took a product through stages 1 to 6 and sent a list of what was wrong. The unit tests pass and the worked example passes the check. The new flow itself has not been run in a session, and the three new eval cases have not run.

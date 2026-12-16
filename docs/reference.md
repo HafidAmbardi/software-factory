@@ -335,6 +335,7 @@ The module docstring is the one list of the rules and of the columns the check r
 - Each stage file holds its sections in a fixed order (decision 0023). A section names the items it rests on; one marked as a diagram holds a Mermaid block. `Same as:` with a path takes a section over from an earlier record, and `Not needed:` with a reason leaves one out. The summary and the index list both.
 - `--links` writes the record's links before it checks: an anchor on every item row, and a link to its row for every id the record names. The check fails on a citation that is not such a link, and on an id named anywhere in a stage file that no row defines.
 - From stage 6 every STATE names its HTML mockup in `mockups/`, every screen has a table of its numbered components whose numbers match the `data-mark` badges on its page, and `docs/design/kit.html` shows every component of `DESIGN.md` in every state; from stage 7 the record holds `AGENTS.md`, the build's entry. The check opens these files.
+- At every stage, an image in the record folder fails when its file name holds a space, when its bytes are those of another image there, or when no `.md`, `.html`, `.css` or `.js` file of the record, or of the folder above it, names it. These are the leftovers of a screenshot saved twice.
 - It proves that the chain is complete and that every section is there, not that the design is good or that a diagram renders.
 
 ### `skills/audit/scripts/audit_facts.py`

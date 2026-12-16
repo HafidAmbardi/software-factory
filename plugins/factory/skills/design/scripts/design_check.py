@@ -236,7 +236,12 @@ Problems reported:
   "and", without an element with data-state inside it;
 - from stage 7 an AGENTS.md in the record folder that is missing, that does
   not link README.md, 7-handoff.md and ../DESIGN.md, or whose relative link
-  leads nowhere.
+  leads nowhere;
+- an image in the record folder (.png, .jpg, .jpeg, .gif, .webp or .avif)
+  whose file name holds a space, whose bytes are those of another image there,
+  or whose file name no page names: no .md, .html, .css or .js file in the
+  record folder or directly in the folder above it. Each is the leftover of a
+  second save of a screenshot, or a picture nothing shows.
 
 A path is inside a folder when its real path is, so a link that leads out of
 the record folder or the repository root is refused: for a stage file, the
@@ -281,6 +286,7 @@ import argparse
 import bisect
 import colorsys
 import datetime
+import hashlib
 import itertools
 import json
 import math
@@ -2659,6 +2665,57 @@ def summarise(
     }
 
 
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif")
+PAGE_SUFFIXES = (".md", ".html", ".css", ".js")
+
+
+def record_images(directory: Path) -> List[Path]:
+    return sorted(
+        (
+            path for path in directory.rglob("*")
+            if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file() and is_inside(str(path), str(directory))
+        ),
+        key=lambda path: (len(path.name), path.as_posix()),
+    )
+
+
+def page_text(directory: Path) -> str:
+    pages = [path for path in directory.rglob("*") if path.suffix.lower() in PAGE_SUFFIXES]
+    pages += [path for path in directory.parent.glob("*") if path.suffix.lower() in PAGE_SUFFIXES]
+    texts = []
+    for path in pages:
+        if path.is_file():
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(texts)
+
+
+def check_images(directory: Path, problems: List[Problem]) -> None:
+    images = record_images(directory)
+    if not images:
+        return
+    text = page_text(directory)
+    first_with: Dict[str, str] = {}
+    for path in images:
+        name = path.relative_to(directory).as_posix()
+        if any(character.isspace() for character in path.name):
+            problems.append(Problem(
+                name, 0, "the file name holds a space, as a second save of a screenshot gets; rename it, or delete "
+                "it if it is a copy",
+            ))
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest in first_with:
+            problems.append(Problem(
+                name, 0, "the image has the same bytes as %s; keep one and link that" % first_with[digest],
+            ))
+            continue
+        first_with[digest] = name
+        if path.name not in text:
+            problems.append(Problem(
+                name, 0, "no page of the record names this image; link it where it belongs, or delete it",
+            ))
+
+
 def check_record(
     directory: Path, repo: Path, requested_stage: Optional[int] = None
 ) -> Tuple[Dict[str, Any], List[Item], Dict[int, Dict[str, Tuple[str, int]]]]:
@@ -2738,6 +2795,7 @@ def check_record(
     check_section_coverage(texts, by_id, stage, direction, problems)
     check_kit(repo, stage, list(sources), problems)
     check_entry(directory, stage, list(sources), problems)
+    check_images(directory, problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     result = {

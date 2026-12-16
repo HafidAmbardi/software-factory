@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.5.0, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.5.1, a private pre-release: unit-tested, not yet used in a live session. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 

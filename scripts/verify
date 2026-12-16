@@ -3,11 +3,20 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+timed_alone="test_hooks.py"
+
 quick() {
   python3 scripts/check_repo.py
-  files="$(find tests -name 'test*.py' -exec basename {} \;)"
-  printf '%s\n' "${files:-test*.py}" |
-    xargs -n 1 -P "$(getconf _NPROCESSORS_ONLN)" python3 -m unittest discover -q -s tests -p
+  status=0
+  files="$(find tests -name 'test*.py' ! -name "$timed_alone" -exec basename {} \;)"
+  if [ -n "$files" ] || [ ! -f "tests/$timed_alone" ]; then
+    printf '%s\n' "${files:-test*.py}" |
+      xargs -n 1 -P "$(getconf _NPROCESSORS_ONLN)" python3 -m unittest discover -q -s tests -p || status=$?
+  fi
+  if [ -f "tests/$timed_alone" ]; then
+    python3 -m unittest discover -q -s tests -p "$timed_alone" || status=1
+  fi
+  return "$status"
 }
 
 runnable() {

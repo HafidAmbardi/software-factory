@@ -384,9 +384,11 @@ class RecordTestCase(unittest.TestCase):
             write(self.record / name, text)
         if "6-surface.md" in self.files:
             for shot in ("dir-a.png", "dir-b.png", "dir-b-r1.png"):
-                write(self.record / "shots" / shot, "image\n")
+                if self.names(shot):
+                    write(self.record / "shots" / shot, "image of %s\n" % shot)
         if "8-qa.md" in self.files:
-            write(self.record / "shots" / "address-form.png", "image\n")
+            if self.names("address-form.png"):
+                write(self.record / "shots" / "address-form.png", "image of address-form.png\n")
             write(self.record / "shots" / "keyboard.txt", "image\n")
         for name, page in self.mockups.items():
             write(self.record / "mockups" / name, page)
@@ -400,6 +402,9 @@ class RecordTestCase(unittest.TestCase):
             write(self.record / "design.tokens.json", self.token_text)
         elif self.tokens is not None:
             write(self.record / "design.tokens.json", json.dumps(self.tokens, indent=2))
+
+    def names(self, file_name: str) -> bool:
+        return any(file_name in text for text in list(self.files.values()) + list(self.mockups.values()))
 
     def check(self, *args: str) -> Tuple[int, Dict[str, Any]]:
         self.build()
@@ -2636,6 +2641,58 @@ class StageItemTest(RecordTestCase):
     def test_file_above_the_stage_need_not_hold_its_items_yet(self) -> None:
         self.files["8-qa.md"] = "# QA\n"
         self.assert_passes("--stage", "6")
+
+
+class ImageTest(RecordTestCase):
+    def shots(self, *names: str) -> None:
+        self.build()
+        write(self.record / "shots.md", "".join("![](shots/%s)\n" % name for name in names))
+
+    def problems_at_stage_6(self) -> Tuple[int, List[Dict[str, Any]]]:
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "6")
+        return status, json.loads(output)["problems"]
+
+    def test_a_linked_image_passes(self) -> None:
+        self.shots("board.png")
+        write(self.record / "shots" / "board.png", "the board\n")
+        status, problems = self.problems_at_stage_6()
+        self.assertEqual(problems, [])
+        self.assertEqual(status, 0)
+
+    def test_an_image_whose_name_holds_a_space(self) -> None:
+        self.build()
+        write(self.record / "shots" / "dir-a 1040.png", "a second save\n")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "6")
+        problems = json.loads(output)["problems"]
+        self.assertEqual([(problem["file"], problem["line"]) for problem in problems], [("shots/dir-a 1040.png", 0)])
+        self.assertIn("holds a space", problems[0]["message"])
+        self.assertEqual(status, 1)
+
+    def test_an_image_with_the_bytes_of_another(self) -> None:
+        self.shots("board.png", "board-copy.png")
+        write(self.record / "shots" / "board.png", "the board\n")
+        write(self.record / "shots" / "board-copy.png", "the board\n")
+        status, problems = self.problems_at_stage_6()
+        self.assertEqual([(problem["file"], problem["line"]) for problem in problems], [("shots/board-copy.png", 0)])
+        self.assertIn("same bytes as shots/board.png", problems[0]["message"])
+        self.assertEqual(status, 1)
+
+    def test_an_image_no_page_names(self) -> None:
+        self.build()
+        write(self.record / "mockups" / "old-board.webp", "nothing shows this\n")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "6")
+        problems = json.loads(output)["problems"]
+        self.assertEqual([(problem["file"], problem["line"]) for problem in problems], [("mockups/old-board.webp", 0)])
+        self.assertIn("no page of the record names", problems[0]["message"])
+        self.assertEqual(status, 1)
+
+    def test_an_image_named_only_by_the_folder_above_passes(self) -> None:
+        self.build()
+        write(self.record / "shots" / "kit.png", "the kit\n")
+        write(self.repo / "docs" / "design" / "DESIGN.md", "# Design\n\n## Direction\n\nA calm ledger look. ![Kit](checkout/shots/kit.png)\n")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "6")
+        self.assertEqual(json.loads(output)["problems"], [])
+        self.assertEqual(status, 0)
 
 
 class StepScreenTest(RecordTestCase):

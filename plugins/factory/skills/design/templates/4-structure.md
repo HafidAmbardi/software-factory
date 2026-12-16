@@ -64,25 +64,9 @@ Rests on:
 |---|---|---|
 | | | |
 
-## Layout proposals
-
-<!-- Two or three structures that differ in where the task starts or how many screens it crosses. Each: a name, one line, a link to its wireframe in mockups/ (grey boxes, real words, the browser's own typeface, no colour), and its screenshot below the link. Never a sketch in text characters. -->
-
-Rests on:
-
-## Decision matrix
-
-<!-- Criteria come from the principles and the must requirements. Weights add up to 100. Each score cell holds a score from 1 to 5 and its reason; the last row holds the weighted totals. Name a criterion in words, with its id in brackets. Write "none" in the column of a proposal that was not made. -->
-
-Rests on:
-
-| Criterion | Weight | A | B | C |
-|---|---|---|---|---|
-| | | | | |
-
 ## Sitemap
 
-<!-- Every screen of the chosen proposal and what it opens from. -->
+<!-- The information architecture: every screen the flows need and what it opens from. Written before any layout is drawn. -->
 
 Rests on:
 
@@ -121,6 +105,22 @@ Rests on:
 | Rule | Why | Principle |
 |---|---|---|
 | | | |
+
+## Layout proposals
+
+<!-- The first screens drawn in the record, and the only ones before stage 6. Three layouts of the key screens over the sitemap, flows and navigation above, that differ in how a screen arranges its task: what leads, how much shows at once, where the action sits. Each: a name, one line, a link to its lo-fi wireframe in mockups/ (grey boxes, real words, the browser's own typeface, no colour), and its screenshot below the link. Never a sketch in text characters. -->
+
+Rests on:
+
+## Decision matrix
+
+<!-- Criteria come from the principles and the must requirements. Weights add up to 100. Each score cell holds a score from 1 to 5 and its reason; the last row holds the weighted totals. Name a criterion in words, with its id in brackets. Write "none" in the column of a proposal that was not made. -->
+
+Rests on:
+
+| Criterion | Weight | A | B | C |
+|---|---|---|---|---|
+| | | | | |
 
 ## Order of content
 

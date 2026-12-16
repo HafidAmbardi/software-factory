@@ -136,33 +136,6 @@ Rests on: [FACT-1](2-evidence.md#fact-1), [FACT-4](2-evidence.md#fact-4), [FACT-
 | Room looks like room | Free space is drawn as the shelves a member will fill, not as a figure to work out | [FACT-4](2-evidence.md#fact-4) |
 | One wet finger | Nothing needs a precise tap, a second hand or typing | [BRIEF-3](1-frame.md#brief-3) |
 
-## Layout proposals
-
-Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [FACT-5](2-evidence.md#fact-5), [FACT-8](2-evidence.md#fact-8)
-
-A medium record weighs two: the request's calendar was set aside in stage 3 ([REQ-7](3-define.md#req-7)).
-
-A, Board at rest: every coming firing side by side, claimed in a sheet over the board.
-
-[Wireframe A](mockups/proposal-a.html): three firings as columns of shelves, each with its free count on top.
-
-B, On the home page: a "Next firings" list above the member's pieces, each row opening a page.
-
-[Wireframe B](mockups/proposal-b.html): a list of the next firings above the member's pieces.
-
-## Decision matrix
-
-Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [FACT-5](2-evidence.md#fact-5), [FACT-8](2-evidence.md#fact-8)
-
-The heaviest weight goes to reading from two metres, because that is where the question is asked ([FACT-5](2-evidence.md#fact-5)).
-
-| Criterion | Weight | A | B | C |
-|---|---|---|---|---|
-| Readable before touched | 50 | 5: the board is what the tablet shows at rest | 2: the tablet rests on the member picker, so the list is a tap away | none |
-| Three taps to a claim ([REQ-2](3-define.md#req-2)) | 30 | 5: half, number, confirm | 3: a page needs its own way back on a kiosk | none |
-| Uses what exists ([FACT-8](2-evidence.md#fact-8)) | 20 | 3: a new screen | 5: an existing page | none |
-| Weighted total | 100 | 4.6 | 2.9 | none |
-
 ## Sitemap
 
 Rests on: [FACT-8](2-evidence.md#fact-8), [UC-1](3-define.md#uc-1), [UC-2](3-define.md#uc-2), [UC-3](3-define.md#uc-3)
@@ -215,6 +188,33 @@ Rests on: [FACT-5](2-evidence.md#fact-5), [REQ-2](3-define.md#req-2)
 | The board is where the tablet rests and where every flow ends | The kiosk has no browser buttons ([FACT-5](2-evidence.md#fact-5)) | Readable before touched |
 | Nothing opens as a page from the board | A page needs a way back and a fourth tap ([REQ-2](3-define.md#req-2)) | One wet finger |
 
+## Layout proposals
+
+Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [FACT-5](2-evidence.md#fact-5), [FACT-8](2-evidence.md#fact-8)
+
+Two layouts of the board, over the sitemap, flows and navigation above. A medium record weighs two: the request's calendar was set aside in stage 3 ([REQ-7](3-define.md#req-7)).
+
+A, Shelves side by side: every coming firing as a column of half shelves, its free count on top, claimed in a sheet over the board.
+
+[Wireframe A](mockups/proposal-a.html): three firings as columns of shelves, each with its free count on top.
+
+B, A list of firings: one row per firing with its free count; a row opens its shelves when tapped.
+
+[Wireframe B](mockups/proposal-b.html): a list of the next firings, one opened to its shelves.
+
+## Decision matrix
+
+Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [FACT-5](2-evidence.md#fact-5), [FACT-8](2-evidence.md#fact-8)
+
+The heaviest weight goes to reading from two metres, because that is where the question is asked ([FACT-5](2-evidence.md#fact-5)).
+
+| Criterion | Weight | A | B | C |
+|---|---|---|---|---|
+| Readable before touched | 50 | 5: the shelves are what the tablet shows at rest | 3: the counts read from afar, the shelves are a tap away | none |
+| Three taps to a claim ([REQ-2](3-define.md#req-2)) | 30 | 5: half, number, confirm | 3: opening a row adds a tap | none |
+| Uses what exists ([FACT-8](2-evidence.md#fact-8)) | 20 | 3: shelves drawn anew | 4: rows like the existing pages | none |
+| Weighted total | 100 | 4.6 | 3.2 | none |
+
 ## Order of content
 
 Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [REQ-3](3-define.md#req-3)
@@ -232,5 +232,5 @@ Rests on: [REQ-1](3-define.md#req-1), [REQ-2](3-define.md#req-2), [REQ-3](3-defi
 
 | id | Decision | Type | By | Cites | Principle | Rejected | Test |
 |---|---|---|---|---|---|---|---|
-| <a id="decision-3"></a>DECISION-3 | Proposal A: the board is a new screen, and it is what the wall tablet shows at rest. | evidence | agent | [FACT-1](2-evidence.md#fact-1), [FACT-8](2-evidence.md#fact-8) | Readable before touched | B, adding firings to the home page: it lists one member's pieces, and the question at the kiln is about everyone's room. | Five members say from two metres which firing has room: 5 of 5 |
+| <a id="decision-3"></a>DECISION-3 | The board is a new screen, what the wall tablet shows at rest, and it draws every coming firing as shelves side by side (proposal A). | evidence | agent | [FACT-1](2-evidence.md#fact-1), [FACT-8](2-evidence.md#fact-8) | Readable before touched | Adding firings to the home page: it lists one member's pieces, and the question at the kiln is about everyone's room. B, a list of firings: the shelves are a tap away, so the board does not answer at rest. | Five members say from two metres which firing has room: 5 of 5 |
 | <a id="decision-4"></a>DECISION-4 | Claiming opens as a sheet over the board, not as a page. | constraint | agent | [FACT-5](2-evidence.md#fact-5), [REQ-2](3-define.md#req-2) | One wet finger | A page: the kiosk has no back button, so a page would need its own way back and a fourth tap. | A claim takes three taps or fewer in 9 of 10 tries |

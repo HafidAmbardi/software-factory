@@ -16,7 +16,7 @@ Rests on:
 
 ## Screens
 
-<!-- Kind: default, loading, empty, error, partial, success, offline, no-access or first-use. Shows: what the person sees, most important first, with the exact words. Mockup: the screen's grey-box HTML page in mockups/, where the state is an element whose id is the state's id: mockups/<screen>.html#state-1. Under the table, show each screen's default state as a screenshot from shots/. -->
+<!-- Kind: default, loading, empty, error, partial, success, offline, no-access or first-use. Shows: what the person sees, most important first, with the exact words. Mockup: left empty here; stage 6 fills it when it draws the screen in full, as mockups/<screen>.html#state-1, the element whose id is the state's id. -->
 
 | id | Screen | Kind | Shows | Cites | Mockup |
 |---|---|---|---|---|---|

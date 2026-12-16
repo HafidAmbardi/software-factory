@@ -1,5 +1,6 @@
 // Put this file beside each direction page and load it last: <script src="tune-client.js"></script>.
-// It lets tune.html read and set the page's CSS custom properties across file:// frames.
+// It lets tune.html read and set the page's CSS custom properties across file:// frames. A page that draws by
+// script (a canvas, a shader, a texture) reads the same properties and listens for "tune:change".
 (function () {
   var root = document.documentElement;
   var loadedFonts = {};
@@ -34,6 +35,7 @@
         if (value === null || value === "") root.style.removeProperty(name);
         else root.style.setProperty(name, value);
       });
+      window.dispatchEvent(new CustomEvent("tune:change", { detail: read(Object.keys(data.values || {})) }));
     }
   });
   if (window.parent !== window) window.parent.postMessage({ type: "tune:hello", href: location.pathname }, "*");

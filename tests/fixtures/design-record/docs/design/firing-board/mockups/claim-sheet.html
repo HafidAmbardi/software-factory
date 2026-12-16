@@ -1,21 +1,41 @@
 <!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Claim sheet: every state</title>
-<style>body{font-family:system-ui;margin:24px;color:#222}section{border:1px solid #bbb;margin:0 0 16px;padding:12px}</style></head>
+<html lang="en"><head><meta charset="utf-8"><title>Claim sheet: every state</title>
+<style>
+:root{--slip:#E6EAE8;--wash:#FFFFFF;--ink:#14211E;--cobalt:#1B3A9B;--celadon:#588A76;--glow:#A8390A}
+body{margin:0;background:var(--slip);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{padding:24px;display:grid;gap:24px}
+section{background:var(--wash);padding:16px;position:relative}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 12px}
+.stack{display:inline-grid;grid-template-columns:repeat(2,56px);gap:8px;margin-right:24px;vertical-align:top}
+.count{grid-column:1/3;font-weight:900;font-size:40px;font-variant-numeric:tabular-nums}
+.meta{grid-column:1/3;font-size:14px}
+.half{height:56px;border:2px solid var(--cobalt);background:var(--slip)}
+.half.taken{background:var(--celadon);border-color:var(--celadon)}
+.half.own{background:var(--ink);color:var(--wash);border-color:var(--ink);display:grid;place-items:center;font-size:13px}
+.full{color:var(--glow)}
+.alert{background:var(--slip);padding:8px 12px}
+.toast{background:var(--ink);color:var(--wash);padding:12px;display:inline-block}
+button{font:inherit;min-height:56px;padding:0 18px;border:0}
+.main{background:var(--cobalt);color:var(--wash)}
+.plain{background:none;color:var(--ink)}
+.refusal{color:var(--glow)}
+[data-mark]{position:relative}
+[data-mark]::after{content:attr(data-mark);position:absolute;top:-10px;right:-10px;width:20px;height:20px;border-radius:50%;
+  background:var(--glow);color:var(--wash);font:700 12px/20px system-ui;text-align:center}
+body.clean [data-mark]::after{display:none}
+</style></head>
 <body>
 <main>
-  <section id="state-8" data-kind="default">
-    <h2>Claim sheet, default</h2>
-    <p>&quot;Glaze, cone 6, loads Thu 17 Dec&quot;. &quot;How many halves?&quot; with a stepper from 1 to what is free. Buttons: &quot;Claim 2 halves&quot;, &quot;Cancel&quot;.</p>
-  </section>
-  <section id="state-9" data-kind="error">
-    <h2>Claim sheet, error</h2>
-    <p>&quot;Only 1 half is left. Someone claimed while you were choosing.&quot; The stepper is back at 1. Buttons: &quot;Claim 1 half&quot;, &quot;Cancel&quot;.</p>
-  </section>
-  <section id="state-10" data-kind="default">
-    <h2>Claim sheet, default</h2>
-    <p>Opened on the member's own halves: &quot;You have 2 halves in this firing.&quot; Buttons: &quot;Give back 2 halves&quot;, &quot;Keep&quot;. Afterwards the board shows &quot;Given back. Undo&quot; for 10 seconds.</p>
-  </section>
+  <section id="state-8" data-kind="default"><h2>Claim sheet, default</h2>
+    <p data-mark="1">Glaze, cone 6, loads Thu 17 Dec</p>
+    <p>How many halves?</p><p data-mark="2"><button class="plain">−</button> <strong>2</strong> <button class="plain">+</button></p>
+    <p><button class="main" data-mark="3">Claim 2 halves</button> <button class="plain">Cancel</button></p></section>
+  <section id="state-9" data-kind="error"><h2>Claim sheet, error</h2>
+    <p class="refusal" data-mark="4">Only 1 half is left. Someone claimed while you were choosing.</p>
+    <p><button class="plain">−</button> <strong>1</strong> <button class="plain">+</button></p>
+    <p><button class="main">Claim 1 half</button> <button class="plain">Cancel</button></p></section>
+  <section id="state-10" data-kind="default"><h2>Claim sheet, default</h2>
+    <p>You have 2 halves in this firing.</p>
+    <p><button class="main">Give back 2 halves</button> <button class="plain">Keep</button></p></section>
 </main>
-</body>
-</html>
+</body></html>

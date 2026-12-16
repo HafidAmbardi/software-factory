@@ -88,7 +88,7 @@ which it must cite at least one, and its required cells.
 
 A REF Element is whole, layout, type, colour, imagery, motion, density,
 words, navigation or components, and its Take or avoid is take or avoid. A
-STATE also needs Mockup. A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
+From stage 6 a STATE also needs Mockup. A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
 users, data, owner, desk, repo or synthetic. Priority is must, should, could
 or out. An ASSUME status is open, confirmed or refuted; an ISSUE status is
 open, fixed or accepted, and its severity is 0 to 4. A STATE Kind is default,
@@ -212,8 +212,14 @@ Problems reported:
   vendor from a fixed list, unless it is the row of a FACT or REF item or of
   a BRIEF of kind limit or out-of-scope;
 - from stage 3 a must or should REQ that no UC cites, when any UC exists;
-- from stage 5 a STATE whose Mockup is not an .html file inside the record
-  folder or holds no element whose id is the state's id in lower case;
+- from stage 6 a STATE whose Mockup is empty, is not an .html file inside the
+  record folder, or holds no element whose id is the state's id in lower case;
+- from stage 6 a screen of the STATE rows without its "### <screen>" heading
+  under "Screens"; under such a heading, a count of linked .html pages other
+  than one, a missing table with the columns #, Element, Evidence, Principle,
+  Rejected and Test, an empty cell, an Evidence cell that names no item, rows
+  not numbered 1 to n, and a number without an element data-mark="n" on the
+  page or a data-mark without its row;
 - from stage 4 a written "Layout proposals", and from stage 6 a written
   "Tuning", that links no .html file, or links one that is not a file inside
   the record folder;
@@ -256,12 +262,12 @@ The sections, in order; * marks a diagram:
                   timeline*, Use case specifications
   4-structure.md  Activity diagrams*, Process as-is and to-be*, Domain and
                   data model*, State machines*, Sequence diagrams*,
-                  Design principles, Layout proposals, Decision
-                  matrix, Sitemap*, Screen flow*, Navigation rules, Order of
+                  Design principles, Sitemap*, Screen flow*, Navigation
+                  rules, Layout proposals, Decision matrix, Order of
                   content
   5-skeleton.md   Prioritisation, System states
-  6-surface.md    Visual research, Tuning, Design system, Accessibility
-                  checklist
+  6-surface.md    Visual research, Tuning, Design system, Screens,
+                  Accessibility checklist
   7-handoff.md    Existing and proposed, Open design questions, Validation
                   plan, Success metrics, Gaps and conflicts, Brief for the
                   build
@@ -395,10 +401,10 @@ ARTIFACTS: Tuple[Artifact, ...] = (
     + _sections(2, "Personas", "Empathy map", "A day in the calendar*", "Journey as-is and to-be*")
     + _sections(3, "Roles and scope", "Actors", "Use case diagram*", "Release timeline*", "Use case specifications")
     + _sections(4, "Activity diagrams*", "Process as-is and to-be*", "Domain and data model*", "State machines*",
-                "Sequence diagrams*", "Design principles", "Layout proposals", "Decision matrix",
-                "Sitemap*", "Screen flow*", "Navigation rules", "Order of content")
+                "Sequence diagrams*", "Design principles", "Sitemap*", "Screen flow*", "Navigation rules",
+                "Layout proposals", "Decision matrix", "Order of content")
     + _sections(5, "Prioritisation", "System states")
-    + _sections(6, "Visual research", "Tuning", "Design system", "Accessibility checklist")
+    + _sections(6, "Visual research", "Tuning", "Design system", "Screens", "Accessibility checklist")
     + _sections(7, "Existing and proposed", "Open design questions", "Validation plan", "Success metrics",
                 "Gaps and conflicts", "Brief for the build")
 )
@@ -454,13 +460,15 @@ TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "FACT": (("source", "say where the fact was observed"),),
     "ASSUME": (("test", "say how the assumption will be tested"),),
     "STEP": (("screen", "name the screen the step happens on"),),
-    "STATE": (
-        ("screen", "name the screen that the state belongs to"),
-        ("mockup", "give the HTML mockup that shows the state, as mockups/<screen>.html#<state id>"),
-    ),
+    "STATE": (("screen", "name the screen that the state belongs to"),),
     "CHECK": (("evidence", "start with the path of the screenshot or test, or with an https:// URL"),),
     "DECISION": (("rejected", "name the alternative that lost and why it lost"),),
 }
+LATE_CELLS: Dict[str, Tuple[Tuple[str, int, str], ...]] = {
+    "STATE": (("mockup", 6, "give the screen's HTML mockup, drawn in stage 6, as mockups/<screen>.html#<state id>"),),
+}
+SCREEN_TABLE_COLUMNS = ("#", "Element", "Evidence", "Principle", "Rejected", "Test")
+MARK = re.compile(r"\bdata-mark\s*=\s*[\"']?(\d+)")
 DIRECTION_COLUMNS = ("Direction", "Layout idea", "Type", "Colour", "Bold element", "Shot")
 DISTINCT_DIRECTION_COLUMNS = ("Layout idea", "Type", "Colour")
 THRESHOLDS: Dict[str, float] = {"text": 4.5, "large-text": 3.0, "ui": 3.0}
@@ -790,7 +798,10 @@ def read_items(stage: int, tables: List[Table], problems: List[Problem]) -> List
 
 def own_cells(prefix: str) -> List[str]:
     required = [column for column, _, needed in CHOICE_CELLS.get(prefix, ()) if needed]
-    return required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+    return (
+        required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+        + [column for column, _, _ in LATE_CELLS.get(prefix, ())]
+    )
 
 
 def check_stage_items(items: List[Item], stage: int, present: Sequence[int], problems: List[Problem]) -> None:
@@ -2295,13 +2306,124 @@ def check_mockup_sections(
                 problems.append(Problem(STAGE_FILES[number], 0, "\"%s\" links a page that fails: %s" % (heading, problem)))
 
 
+def screen_blocks(text: str) -> List[Tuple[str, List[str]]]:
+    blocks: List[Tuple[str, List[str]]] = []
+    for line in text.splitlines():
+        heading = re.match(r"^###\s+(.*?)\s*#*\s*$", line)
+        if heading:
+            blocks.append((plain(heading.group(1)), []))
+        elif blocks:
+            blocks[-1][1].append(line)
+    return blocks
+
+
+def screen_table(lines: List[str]) -> Optional[Tuple[List[str], List[List[str]]]]:
+    rows = [split_row(line) for line in lines if is_table_row(line) and not is_delimiter_row(line)]
+    for index, row in enumerate(rows):
+        if [plain(cell).lower() for cell in row[:2]] == ["#", "element"]:
+            return [plain(cell) for cell in row], rows[index + 1:]
+    return None
+
+
+def screen_page_marks(title: str, lines: List[str], directory: Path, problems: List[Problem]) -> Optional[Set[str]]:
+    where = "\"Screens\", %s" % quoted(title)
+    pages = sorted({link_path(m.group(3)) for m in LINK.finditer("\n".join(lines))
+                    if link_path(m.group(3)).lower().endswith(".html")})
+    if len(pages) != 1:
+        problems.append(Problem(STAGE_FILES[6], 0, "%s links %d HTML pages; link exactly one, the screen's page"
+                                % (where, len(pages))))
+        return None
+    problem = html_problem(pages[0], directory)
+    if problem:
+        problems.append(Problem(STAGE_FILES[6], 0, "%s links a page that fails: %s" % (where, problem)))
+        return None
+    return set(MARK.findall((directory / pages[0]).read_text(encoding="utf-8", errors="replace")))
+
+
+def check_screen_rows(
+    title: str, lines: List[str], marks: Optional[Set[str]], by_id: Dict[str, Item], problems: List[Problem]
+) -> None:
+    name, where = STAGE_FILES[6], "\"Screens\", %s" % quoted(title)
+    table = screen_table(lines)
+    if table is None:
+        problems.append(Problem(name, 0, "%s has no table of numbered components; write one with the columns %s"
+                                % (where, ", ".join(SCREEN_TABLE_COLUMNS))))
+        return
+    header, rows = table
+    lowered = [column.lower() for column in header]
+    missing = [column for column in SCREEN_TABLE_COLUMNS if column.lower() not in lowered]
+    if missing:
+        problems.append(Problem(name, 0, "%s: the table lacks the column%s %s"
+                                % (where, "s" if len(missing) > 1 else "", ", ".join(missing))))
+        return
+    numbers: List[str] = []
+    for row in rows:
+        cells = {column: (row[index] if index < len(row) else "") for index, column in enumerate(lowered)}
+        number = plain(cells["#"])
+        numbers.append(number)
+        blank = [column for column in SCREEN_TABLE_COLUMNS[1:] if is_blank(cells[column.lower()])]
+        if blank:
+            problems.append(Problem(name, 0, "%s, row %s leaves %s empty" % (where, quoted(number), ", ".join(blank))))
+        if not is_blank(cells["evidence"]) and not any(found in by_id for found in named_in(cells["evidence"])):
+            problems.append(Problem(
+                name, 0, "%s, row %s names no item in Evidence; cite the facts, requirements, references or "
+                "decisions it rests on" % (where, quoted(number)),
+            ))
+    if numbers != [str(n) for n in range(1, len(numbers) + 1)]:
+        problems.append(Problem(name, 0, "%s numbers its rows %s; number them 1 to %d in order"
+                                % (where, ", ".join(numbers) or "not at all", len(numbers))))
+    if marks is None:
+        return
+    unmarked = [n for n in numbers if n not in marks]
+    unlisted = sorted(marks - set(numbers), key=int)
+    if unmarked:
+        problems.append(Problem(
+            name, 0, "%s: the page has no element with data-mark=\"%s\"; mark each numbered component on the page"
+            % (where, "\", \"".join(unmarked)),
+        ))
+    if unlisted:
+        problems.append(Problem(
+            name, 0, "%s: the page marks %s, which the table has no row for; justify every marked component"
+            % (where, ", ".join(unlisted)),
+        ))
+
+
+def check_screen_tables(
+    texts: Dict[int, Dict[str, SectionText]], items: List[Item], by_id: Dict[str, Item], directory: Path,
+    stage: int, problems: List[Problem],
+) -> None:
+    entry = texts.get(6, {}).get(screen_key("Screens"))
+    if stage < 6 or entry is None or entry.status == "same as":
+        return
+    blocks = screen_blocks(entry.text)
+    drawn = {screen_key(title) for title, _ in blocks}
+    screens: List[str] = []
+    for item in items:
+        screen = plain(item.cells.get("screen", ""))
+        if item.prefix == "STATE" and screen and screen_key(screen) not in {screen_key(s) for s in screens}:
+            screens.append(screen)
+    for screen in screens:
+        if screen_key(screen) not in drawn:
+            problems.append(Problem(
+                STAGE_FILES[6], 0,
+                "\"Screens\" has no \"### %s\"; draw every screen of the STATE rows in full, with its page and its "
+                "table of numbered components" % screen,
+            ))
+    for title, lines in blocks:
+        check_screen_rows(title, lines, screen_page_marks(title, lines, directory, problems), by_id, problems)
+
+
 def check_state_mockups(items: List[Item], directory: Path, stage: int, problems: List[Problem]) -> None:
-    if stage < SCREEN_STAGE:
+    ((column, first_stage, hint),) = LATE_CELLS["STATE"]
+    if stage < first_stage:
         return
     pages: Dict[str, str] = {}
     for item in items:
-        mockup = item.cells.get("mockup", "")
-        if item.prefix != "STATE" or is_blank(mockup):
+        if item.prefix != "STATE":
+            continue
+        mockup = item.cells.get(column, "")
+        if is_blank(mockup):
+            problems.append(missing_cell(item, column, hint))
             continue
         link = LINK.search(mockup)
         target = link.group(3) if link else plain(mockup).split()[0]
@@ -2606,6 +2728,7 @@ def check_record(
             check_technology(number, sources[number], items, problems)
     check_state_mockups(items, directory, stage, problems)
     check_mockup_sections(texts, directory, stage, problems)
+    check_screen_tables(texts, items, by_id, directory, stage, problems)
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)

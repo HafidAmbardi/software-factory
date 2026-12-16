@@ -27,12 +27,18 @@ STAGE_FILES = [
 DELIMITER = re.compile(r"^\|\s*:?-{3,}")
 
 
+SCREEN_TABLE = ["#", "Element", "Evidence", "Principle", "Rejected", "Test"]
+
+
 def table_headers(path: Path) -> List[List[str]]:
     lines = path.read_text(encoding="utf-8").splitlines()
     headers: List[List[str]] = []
     for line, following in zip(lines, lines[1:]):
         if line.startswith("|") and DELIMITER.match(following):
-            headers.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+            header = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            repeated = header == SCREEN_TABLE and headers and headers[-1] == header
+            if not repeated:
+                headers.append(header)
     return headers
 
 

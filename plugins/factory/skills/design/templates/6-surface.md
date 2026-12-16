@@ -60,6 +60,17 @@ Rests on:
 |---|---|---|
 | | | |
 
+## Screens
+
+<!-- Every screen, drawn in full once the look is picked and tuned and the kit exists: one HTML page per screen in mockups/, built from the tokens and the kit's components, each state in an element whose id is the state's id, and every component a person meets marked with its number, data-mark="1", shown as a numbered badge. Then fill the Mockup cells of 5-skeleton.md. One heading per screen, named as in the STATE rows; under it the link to its page, the screenshot of its default state from shots/, and one row per mark. Evidence: the items it rests on. Principle: a design principle of 4-structure.md or a named rule. Rejected: the alternative that lost and why. Test: what the validation plan will see. -->
+
+### <Screen>
+
+[The page](mockups/<screen>.html)
+
+| # | Element | Evidence | Principle | Rejected | Test |
+|---|---|---|---|---|---|
+
 ## Specification
 
 <!-- One row per element. Component: its name in the component library, or new with the reason. Rule: tokens by name, and the states it serves. -->

@@ -238,10 +238,15 @@ SECTION_BODIES: Dict[str, str] = {
     "Tuning": "[The tuning page](mockups/tune.html) holds the owner's settings.",
     "Success metrics": "Completed payments per session measure BRIEF-1.",
     "Validation plan": "A two-week trial tests ASSUME-1.",
+    "Screens": "".join(
+        "\n### %s\n\n[The page](mockups/%s)\n\n| # | Element | Evidence | Principle | Rejected | Test |\n"
+        "|---|---|---|---|---|---|\n| 1 | The first field | REQ-1 | Errors by their field | A wizard | 5 of 5 finish |\n"
+        % (screen, page) for screen, page in (("Address form", "address-form.html"), ("Review", "review.html"))
+    ),
 }
 MOCKUPS: Dict[str, str] = {
-    "address-form.html": '<main><section id="state-1">Address</section><section id="state-2">Fix the postcode</section></main>',
-    "review.html": "<main>%s</main>" % "".join('<section id="state-%d">Review</section>' % n for n in range(3, 8)),
+    "address-form.html": '<main data-mark="1"><section id="state-1">Address</section><section id="state-2">Fix the postcode</section></main>',
+    "review.html": '<main data-mark="1">%s</main>' % "".join('<section id="state-%d">Review</section>' % n for n in range(3, 8)),
     "proposal-a.html": "<main>Address, then review</main>",
     "tune.html": "<main>Tuning</main>",
 }
@@ -324,6 +329,7 @@ class RecordTestCase(unittest.TestCase):
         self.repo = self.base / "product"
         self.record = self.repo / "docs" / "design" / "checkout"
         self.files: Dict[str, str] = dict(RECORD)
+        self.mockups: Dict[str, str] = dict(MOCKUPS)
         self.tokens: Any = copy.deepcopy(TOKENS)
         self.token_text: Optional[str] = None
         write(self.repo / "src" / "checkout" / "form.py", "pass\n" * 12)
@@ -339,6 +345,7 @@ class RecordTestCase(unittest.TestCase):
 
     def reset(self) -> None:
         self.files = dict(RECORD)
+        self.mockups = dict(MOCKUPS)
         self.tokens = copy.deepcopy(TOKENS)
         self.token_text = None
 
@@ -381,7 +388,7 @@ class RecordTestCase(unittest.TestCase):
         if "8-qa.md" in self.files:
             write(self.record / "shots" / "address-form.png", "image\n")
             write(self.record / "shots" / "keyboard.txt", "image\n")
-        for name, page in MOCKUPS.items():
+        for name, page in self.mockups.items():
             write(self.record / "mockups" / name, page)
         if "7-handoff.md" in self.files:
             write(self.record / "README.md", "# Index\n")
@@ -3683,11 +3690,73 @@ class MockupTest(RecordTestCase):
             with self.subTest(new=new):
                 self.reset()
                 self.edit("5-skeleton.md", STATE_3, STATE_3.replace(old, new))
-                self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-3 |"), fragment)], "--stage", "5")
+                self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-3 |"), fragment)], "--stage", "6")
+
+    def test_a_skeleton_draws_no_screen_yet(self) -> None:
+        self.edit("5-skeleton.md", STATE_3, STATE_3.replace(" mockups/review.html#state-3 |", " |"))
+        self.assert_passes("--stage", "5")
 
     def test_the_mockup_holds_the_state(self) -> None:
         self.edit("5-skeleton.md", STATE_2, STATE_2.replace("address-form.html#state-2", "review.html"))
-        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-2 |"), 'holds no element with id="state-2"')], "--stage", "5")
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-2 |"), 'holds no element with id="state-2"')], "--stage", "6")
+
+
+class ScreenTableTest(RecordTestCase):
+    ROW = "| 1 | The first field | REQ-1 | Errors by their field | A wizard | 5 of 5 finish |"
+
+    def screens(self) -> str:
+        return SECTION_BODIES["Screens"]
+
+    def test_the_record_passes(self) -> None:
+        self.assert_passes("--stage", "6")
+
+    def test_every_screen_of_the_states_is_drawn(self) -> None:
+        self.edit("6-surface.md", "### Review", "### Basket")
+        self.assert_problems([
+            ("6-surface.md", 0, '"Screens" has no "### Review"'),
+        ], "--stage", "6")
+
+    def test_a_screen_links_one_page_that_exists(self) -> None:
+        self.edit("6-surface.md", "[The page](mockups/review.html)", "[The page](mockups/gone.html)")
+        self.assert_problems([("6-surface.md", 0, '"mockups/gone.html" does not exist')], "--stage", "6")
+        self.reset()
+        self.edit("6-surface.md", "[The page](mockups/review.html)", "The page")
+        self.assert_problems([("6-surface.md", 0, "links 0 HTML pages")], "--stage", "6")
+
+    def test_rows_match_the_marks_on_the_page(self) -> None:
+        self.mockups["review.html"] = MOCKUPS["review.html"].replace(
+            'data-mark="1"', 'data-mark="2"')
+        self.assert_problems([
+            ("6-surface.md", 0, 'the page has no element with data-mark="1"'),
+            ("6-surface.md", 0, "the page marks 2, which the table has no row for"),
+        ], "--stage", "6")
+
+    def test_rows_are_numbered_in_order(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace(self.ROW, self.ROW.replace("| 1 |", "| 3 |"), 1)
+        self.assert_problems([
+            ("6-surface.md", 0, "numbers its rows 3; number them 1 to 1"),
+            ("6-surface.md", 0, 'the page has no element with data-mark="3"'),
+            ("6-surface.md", 0, "the page marks 1, which the table has no row for"),
+        ], "--stage", "6")
+
+    def test_a_row_is_justified_in_every_column(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace(
+            self.ROW, "| 1 | The first field | the owner liked it | Errors by their field | | 5 of 5 finish |", 1)
+        self.assert_problems([
+            ("6-surface.md", 0, 'row "1" leaves Rejected empty'),
+            ("6-surface.md", 0, 'row "1" names no item in Evidence'),
+        ], "--stage", "6")
+
+    def test_a_table_needs_its_columns(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace("| Principle | Rejected |", "| Rejected |", 1).replace(
+            "| Errors by their field | A wizard |", "| A wizard |", 1)
+        self.assert_problems([("6-surface.md", 0, "the table lacks the column Principle")], "--stage", "6")
 
 
 class JourneyTest(RecordTestCase):

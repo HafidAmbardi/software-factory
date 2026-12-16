@@ -30,7 +30,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
 | `docs/design/<slug>/1-frame.md` to `8-qa.md`, `README.md` | design | The design record of one piece of user interface work, one page for each stage, and its index (section 6) |
 | `docs/design/<slug>/shots/` | design | Screenshots of the mockups, the directions and the built screens. They show seed or invented data only |
-| `docs/design/<slug>/mockups/` | design | The record's screens as HTML: grey-box wireframes of stages 4 and 5, the rendered directions and the tuning page of stage 6 |
+| `docs/design/<slug>/mockups/` | design | The record's screens as HTML: the lo-fi layout proposals of stage 4; in stage 6 the directions on the sample screens, the tuning page, and every screen in full with its components numbered |
 | `docs/design/<slug>/AGENTS.md` | design | The build's entry to the record: what to read, in what order |
 | `docs/design/kit.html` | design | The component kit: every component of `DESIGN.md` in every state, from the tokens |
 | `docs/design/DESIGN.md`, `docs/design/design.tokens.json` | design | The product's design system: its point of view, visual direction, principles, components, what it is built with, and its design tokens. The first design record sets them, or writes them from the look the product already has, and later records inherit them |
@@ -334,7 +334,7 @@ The module docstring is the one list of the rules and of the columns the check r
 - A path in the record that leaves the repository or the record folder, through a link too, is refused.
 - Each stage file holds its sections in a fixed order (decision 0023). A section names the items it rests on; one marked as a diagram holds a Mermaid block. `Same as:` with a path takes a section over from an earlier record, and `Not needed:` with a reason leaves one out. The summary and the index list both.
 - `--links` writes the record's links before it checks: an anchor on every item row, and a link to its row for every id the record names. The check fails on a citation that is not such a link, and on an id named anywhere in a stage file that no row defines.
-- From stage 5 every STATE names its HTML mockup in `mockups/`; from stage 6 `docs/design/kit.html` shows every component of `DESIGN.md` in every state; from stage 7 the record holds `AGENTS.md`, the build's entry. The check opens these files.
+- From stage 6 every STATE names its HTML mockup in `mockups/`, every screen has a table of its numbered components whose numbers match the `data-mark` badges on its page, and `docs/design/kit.html` shows every component of `DESIGN.md` in every state; from stage 7 the record holds `AGENTS.md`, the build's entry. The check opens these files.
 - It proves that the chain is complete and that every section is there, not that the design is good or that a diagram renders.
 
 ### `skills/audit/scripts/audit_facts.py`

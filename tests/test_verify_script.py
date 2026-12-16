@@ -27,6 +27,20 @@ class Fine(unittest.TestCase):
     def test_it(self):
         pathlib.Path("%s").touch()
 """
+SLOW_PASS = """import pathlib, time, unittest
+
+class Slow(unittest.TestCase):
+    def test_it(self):
+        time.sleep(1)
+        pathlib.Path("%s").touch()
+"""
+FINDS = """import pathlib, unittest
+
+class Alone(unittest.TestCase):
+    def test_it(self):
+        self.assertTrue(pathlib.Path("%s").exists(), "the timed file ran beside another")
+        pathlib.Path("%s").touch()
+"""
 FAILS = """import unittest
 
 class Broken(unittest.TestCase):
@@ -221,6 +235,21 @@ class QuickStepTest(unittest.TestCase):
         self.write("tests/test_b.py", WAITS_FOR_THE_OTHER % ("b-runs", "a-runs"))
         result = self.run_quick()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_timed_hook_tests_run_after_the_others_alone(self) -> None:
+        self.write("tests/test_a.py", SLOW_PASS % "a-ran")
+        self.write("tests/test_hooks.py", FINDS % ("a-ran", "hooks-ran"))
+        result = self.run_quick()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.repo / "hooks-ran").exists())
+
+    def test_a_failing_timed_file_fails_the_check(self) -> None:
+        self.write("tests/test_a.py", PASSES % "a-ran")
+        self.write("tests/test_hooks.py", FAILS % "too slow")
+        result = self.run_quick()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("too slow", result.stderr)
+        self.assertTrue((self.repo / "a-ran").exists())
 
     def test_one_failing_file_fails_the_check_and_the_others_still_run(self) -> None:
         self.write("tests/test_a.py", PASSES % "a-ran")

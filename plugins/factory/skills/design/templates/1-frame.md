@@ -85,3 +85,13 @@ Rests on:
 |---|---|
 | | |
 
+## References
+
+<!-- What the owner pointed to: products, sites, screenshots, videos, things from the trade. Asked for at the start, then gone through element by element. One row per element the owner has a view on. Element: whole, layout, type, colour, imagery, motion, density, words, navigation or components. Take or avoid: take or avoid. Stage 6 answers every row. With nothing handed over, write "Not needed:" and the owner's words. -->
+
+Rests on:
+
+| id | Reference | Where | Element | Take or avoid | What exactly |
+|---|---|---|---|---|---|
+| REF-1 | | | | | |
+

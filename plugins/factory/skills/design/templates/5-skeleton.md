@@ -16,11 +16,11 @@ Rests on:
 
 ## Screens
 
-<!-- Kind: default, loading, empty, error, partial, success, offline, no-access or first-use. Shows: what the person sees, most important first, with the exact words. -->
+<!-- Kind: default, loading, empty, error, partial, success, offline, no-access or first-use. Shows: what the person sees, most important first, with the exact words. Mockup: left empty here; stage 6 fills it when it draws the screen in full, as mockups/<screen>.html#state-1, the element whose id is the state's id. -->
 
-| id | Screen | Kind | Shows | Cites |
-|---|---|---|---|---|
-| STATE-1 | | | | |
+| id | Screen | Kind | Shows | Cites | Mockup |
+|---|---|---|---|---|---|
+| STATE-1 | | | | | |
 
 ## Not needed
 
@@ -42,7 +42,7 @@ Rests on:
 
 ## Decisions
 
-<!-- The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
+<!-- Ids run across the whole record: continue from the highest DECISION of the earlier pages. The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
 
 | id | Decision | Type | By | Cites | Principle | Rejected | Test |
 |---|---|---|---|---|---|---|---|
@@ -50,7 +50,7 @@ Rests on:
 
 ## Inspection
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the inspection goes in the front matter as inspected. -->
+<!-- Ids run across the whole record: continue from the highest ISSUE of the earlier pages. Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the inspection goes in the front matter as inspected. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a design record for orphans, missing coverage and low colour contrast.
 
-Usage: design_check.py --dir PATH [--stage N] [--repo PATH] [--json | --index]
+Usage: design_check.py --dir PATH [--stage N] [--repo PATH] [--json | --index | --links]
 
 --dir is the design record folder, one Markdown file per stage: 1-frame.md,
 2-evidence.md, 3-define.md, 4-structure.md, 5-skeleton.md, 6-surface.md,
@@ -11,7 +11,13 @@ from 1 to that stage must exist. A file above it that exists is still parsed
 and its items are checked. --repo is the repository root; the default is the
 nearest parent of --dir that contains .git, else the current directory.
 
-The script never writes and makes no network call. Exit status: 0 with no
+The script writes only with --links, and makes no network call. --links first
+rewrites the stage files: every item row gets an anchor, <a id="req-1"></a>, in
+its first cell, and every id of a defined item that the record names outside
+code, comments and existing links becomes a link to that row, such as
+[REQ-1](3-define.md#req-1), or [REQ-1](#req-1) in its own file. An id wrapped
+in code marks alone is unwrapped first. Run twice, it changes nothing. Then
+it checks as without the option. Exit status: 0 with no
 problem, 1 with problems, 2 for a usage error or a folder that does not exist.
 Without --json or --index it prints one `<file>:<line>: <message>` line per problem (file
 relative to --dir, line 0 when there is no line) and then a short summary.
@@ -62,6 +68,8 @@ blocks and inside block quotes are not read, and `\\|` does not split a cell.
 A fully blank row is skipped.
 
   BRIEF     1-frame.md                   must cite nothing; Kind
+  REF       1-frame.md                   must cite nothing; Where, Element,
+                                         Take or avoid
   FACT      2-evidence.md                must cite nothing; Class, Source
   ASSUME    2-evidence.md                must cite nothing; Test, and Status
                                          if its table has the column
@@ -78,7 +86,9 @@ A fully blank row is skipped.
 Each row gives the prefix, the files where it may be defined, the kinds of
 which it must cite at least one, and its required cells.
 
-A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
+A REF Element is whole, layout, type, colour, imagery, motion, density,
+words, navigation or components, and its Take or avoid is take or avoid. A
+From stage 6 a STATE also needs Mockup. A BRIEF Kind is problem, people, outcome, limit or out-of-scope. Class is
 users, data, owner, desk, repo or synthetic. Priority is must, should, could
 or out. An ASSUME status is open, confirmed or refuted; an ISSUE status is
 open, fixed or accepted, and its severity is 0 to 4. A STATE Kind is default,
@@ -187,7 +197,46 @@ Problems reported:
   text, the default) or 3 (Use large-text or ui). The ratio is cut to two
   decimals, never rounded up. Exit 0 from stage 6 means that every pair was
   computed and meets its ratio;
-- from stage 8 a CHECK whose Result is fail or not-run.
+- from stage 8 a CHECK whose Result is fail or not-run;
+- an item row without its anchor, and a citation in a Cites cell or a Rests on
+  line that is not a link to the anchor of the row it names;
+- an id of a known prefix that is not defined, wherever a stage file names it
+  outside comments and code that is not Mermaid: a sentence, a heading, a
+  diagram or a table cell. Cites cells and Rests on lines report their own;
+- a fenced block with no language or text, txt, ascii, plain or plaintext
+  that holds box-drawing characters or a line that starts with +---, or, in
+  one with a named text language, a line that starts and ends with a pipe: a
+  screen drawn in characters, which belongs in an HTML mockup;
+- a task or section label of a Mermaid journey longer than 24 characters;
+- a line in stage files 1 to 7 that names a framework, host, database or
+  vendor from a fixed list, unless it is the row of a FACT or REF item or of
+  a BRIEF of kind limit or out-of-scope;
+- from stage 3 a must or should REQ that no UC cites, when any UC exists;
+- from stage 6 a STATE whose Mockup is empty, is not an .html file inside the
+  record folder, or holds no element whose id is the state's id in lower case;
+- from stage 6 a screen of the STATE rows without its "### <screen>" heading
+  under "Screens"; under such a heading, a count of linked .html pages other
+  than one, a missing table with the columns #, Element, Evidence, Principle,
+  Rejected and Test, an empty cell, an Evidence cell that names no item, rows
+  not numbered 1 to n, and a number without an element data-mark="n" on the
+  page or a data-mark without its row;
+- from stage 4 a written "Layout proposals", and from stage 6 a written
+  "Tuning", that links no .html file, or links one that is not a file inside
+  the record folder;
+- a written section that does not name, anywhere in it, each id it must
+  answer: from stage 3 "Use case specifications" and from stage 4 "Activity
+  diagrams" every UC whose Release is 1; from stage 6 with direction new
+  "Visual research" every REF; from stage 7 "Success metrics" every outcome
+  BRIEF, and "Validation plan" with "Open design questions" every ASSUME that
+  is not confirmed or refuted;
+- from stage 6 a docs/design/kit.html that is missing, and a component of the
+  Components table of docs/design/DESIGN.md (a table with Component and
+  States columns) that has no element with data-component set to its name in
+  the kit, or a state of its States cell, split at commas, semicolons and
+  "and", without an element with data-state inside it;
+- from stage 7 an AGENTS.md in the record folder that is missing, that does
+  not link README.md, 7-handoff.md and ../DESIGN.md, or whose relative link
+  leads nowhere.
 
 A path is inside a folder when its real path is, so a link that leads out of
 the record folder or the repository root is refused: for a stage file, the
@@ -205,18 +254,20 @@ background in sRGB first.
 The sections, in order; * marks a diagram:
 
   1-frame.md      Mind map*, System context*, Problem tree*, Stakeholder
-                  map*, Current and proposed routine*, How might we
+                  map*, Current and proposed routine*, How might we,
+                  References
   2-evidence.md   Personas, Empathy map, A day in the calendar*, Journey
                   as-is and to-be*
   3-define.md     Roles and scope, Actors, Use case diagram*, Release
                   timeline*, Use case specifications
   4-structure.md  Activity diagrams*, Process as-is and to-be*, Domain and
                   data model*, State machines*, Sequence diagrams*,
-                  Architecture*, Design principles, Layout proposals, Decision
-                  matrix, Sitemap*, Screen flow*, Navigation rules, Order of
+                  Design principles, Sitemap*, Screen flow*, Navigation
+                  rules, Layout proposals, Decision matrix, Order of
                   content
   5-skeleton.md   Prioritisation, System states
-  6-surface.md    Visual research, Design system, Accessibility checklist
+  6-surface.md    Visual research, Tuning, Design system, Screens,
+                  Accessibility checklist
   7-handoff.md    Existing and proposed, Open design questions, Validation
                   plan, Success metrics, Gaps and conflicts, Brief for the
                   build
@@ -236,6 +287,7 @@ import math
 import os
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
@@ -264,8 +316,14 @@ ASSUMED_MUST_STAGE = 3
 OUT_STEP_STAGE = 4
 DEFAULT_TOKEN_FILE = "design.tokens.json"
 PRODUCT_DESIGN_FILE = "docs/design/DESIGN.md"
+PRODUCT_KIT_FILE = "docs/design/kit.html"
+ENTRY_FILE = "AGENTS.md"
+ENTRY_STAGE = 7
+KIT_STAGE = 6
+LONGEST_JOURNEY_LABEL = 24
+ENTRY_LINKS = ("README.md", "7-handoff.md", "../DESIGN.md")
 
-PREFIXES = ("BRIEF", "FACT", "ASSUME", "REQ", "UC", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
+PREFIXES = ("BRIEF", "REF", "FACT", "ASSUME", "REQ", "UC", "STEP", "STATE", "SPEC", "CHECK", "DECISION", "ISSUE")
 
 
 class DatedStep(NamedTuple):
@@ -299,6 +357,7 @@ class Kind(NamedTuple):
 
 KINDS: Dict[str, Kind] = {
     "BRIEF": Kind((1,), (), ""),
+    "REF": Kind((1,), (), ""),
     "FACT": Kind((2,), (), ""),
     "ASSUME": Kind((2,), (), ""),
     "REQ": Kind((3,), ("BRIEF", "FACT", "ASSUME"), "BRIEF, FACT or ASSUME"),
@@ -317,6 +376,7 @@ PRODUCED: Dict[int, Tuple[str, ...]] = {
 }
 COVERAGE = (
     ("BRIEF", "REQ", 3, "outcome BRIEF"),
+    ("REQ", "UC", 3, "must and should REQ"),
     ("REQ", "STEP", 4, "must and should REQ"),
     ("STEP", "STATE", 5, "STEP"),
     ("STATE", "SPEC", 6, "STATE"),
@@ -337,14 +397,14 @@ def _sections(stage: int, *names: str) -> Tuple[Artifact, ...]:
 
 ARTIFACTS: Tuple[Artifact, ...] = (
     _sections(1, "Mind map*", "System context*", "Problem tree*", "Stakeholder map*",
-              "Current and proposed routine*", "How might we")
+              "Current and proposed routine*", "How might we", "References")
     + _sections(2, "Personas", "Empathy map", "A day in the calendar*", "Journey as-is and to-be*")
     + _sections(3, "Roles and scope", "Actors", "Use case diagram*", "Release timeline*", "Use case specifications")
     + _sections(4, "Activity diagrams*", "Process as-is and to-be*", "Domain and data model*", "State machines*",
-                "Sequence diagrams*", "Architecture*", "Design principles", "Layout proposals", "Decision matrix",
-                "Sitemap*", "Screen flow*", "Navigation rules", "Order of content")
+                "Sequence diagrams*", "Design principles", "Sitemap*", "Screen flow*", "Navigation rules",
+                "Layout proposals", "Decision matrix", "Order of content")
     + _sections(5, "Prioritisation", "System states")
-    + _sections(6, "Visual research", "Design system", "Accessibility checklist")
+    + _sections(6, "Visual research", "Tuning", "Design system", "Screens", "Accessibility checklist")
     + _sections(7, "Existing and proposed", "Open design questions", "Validation plan", "Success metrics",
                 "Gaps and conflicts", "Brief for the build")
 )
@@ -355,7 +415,12 @@ DIAGRAM_FENCE = "mermaid"
 ITEM_COLUMNS = (
     "cites", "class", "source", "priority", "test", "severity", "status",
     "type", "by", "screen", "kind", "result", "evidence", "rejected", "shows", "requirement",
+    "where", "element", "take or avoid", "mockup", "release",
 )
+REF_ELEMENTS = (
+    "whole", "layout", "type", "colour", "imagery", "motion", "density", "words", "navigation", "components",
+)
+REF_VERDICTS = ("take", "avoid")
 BRIEF_KINDS = ("problem", "people", "outcome", "limit", "out-of-scope")
 FRAME_KINDS = ("problem", "people", "outcome")
 FACT_CLASSES = ("users", "data", "owner", "desk", "repo", "synthetic")
@@ -381,6 +446,7 @@ RESULTS = ("pass", "fail", "not-run")
 BLOCKING_RESULTS = ("fail", "not-run")
 CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
     "BRIEF": (("kind", BRIEF_KINDS, True),),
+    "REF": (("element", REF_ELEMENTS, True), ("take or avoid", REF_VERDICTS, True)),
     "FACT": (("class", FACT_CLASSES, True),),
     "ASSUME": (("status", ASSUME_STATUSES, False),),
     "REQ": (("priority", PRIORITIES, True),),
@@ -390,6 +456,7 @@ CHOICE_CELLS: Dict[str, Tuple[Tuple[str, Tuple[str, ...], bool], ...]] = {
     "ISSUE": (("severity", SEVERITIES, True), ("status", ISSUE_STATUSES, True)),
 }
 TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "REF": (("where", "say where it can be seen: its URL, or where the owner keeps it"),),
     "FACT": (("source", "say where the fact was observed"),),
     "ASSUME": (("test", "say how the assumption will be tested"),),
     "STEP": (("screen", "name the screen the step happens on"),),
@@ -397,6 +464,11 @@ TEXT_CELLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "CHECK": (("evidence", "start with the path of the screenshot or test, or with an https:// URL"),),
     "DECISION": (("rejected", "name the alternative that lost and why it lost"),),
 }
+LATE_CELLS: Dict[str, Tuple[Tuple[str, int, str], ...]] = {
+    "STATE": (("mockup", 6, "give the screen's HTML mockup, drawn in stage 6, as mockups/<screen>.html#<state id>"),),
+}
+SCREEN_TABLE_COLUMNS = ("#", "Element", "Evidence", "Principle", "Rejected", "Test")
+MARK = re.compile(r"\bdata-mark\s*=\s*[\"']?(\d+)")
 DIRECTION_COLUMNS = ("Direction", "Layout idea", "Type", "Colour", "Bold element", "Shot")
 DISTINCT_DIRECTION_COLUMNS = ("Layout idea", "Type", "Colour")
 THRESHOLDS: Dict[str, float] = {"text": 4.5, "large-text": 3.0, "ui": 3.0}
@@ -409,6 +481,19 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DELIMITER_CELL = re.compile(r":?-+:?")
 ID = re.compile(r"([A-Za-z][A-Za-z0-9]*)-(\d+)")
+ANY_ID = re.compile(r"(?<![\w#/-])([A-Z][A-Z0-9]*)-(\d+)(?![\w-])")
+ANCHOR = re.compile(r"<a\s+id=\"([^\"]*)\"\s*>\s*</a>", re.IGNORECASE)
+LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(([^)\s]*)\)")
+BOX_DRAWING = re.compile(r"[\u2500-\u257f]|^\s*\+[-=+]{3,}")
+TEXT_ART_FENCES = ("", "text", "txt", "ascii", "plain", "plaintext")
+PIPE_BOX = re.compile(r"^\s*\|.*\|\s*$")
+JOURNEY_TASK = re.compile(r"^\s*([^:]+?)\s*:\s*\d+\s*(?::.*)?$")
+DATA_ATTRIBUTE = re.compile(r"data-(component|state)\s*=\s*[\"']([^\"']*)[\"']", re.IGNORECASE)
+TECHNOLOGY = re.compile(
+    r"\b(?:Vercel|Netlify|Supabase|Firebase|PostgreSQL|Postgres|MySQL|MongoDB|Redis|Kubernetes|Docker|AWS|"
+    r"Google Cloud|GCP|Azure|Heroku|Cloudflare|Next\.js|Nuxt|Remix|TanStack|React|Vue|Svelte|Angular|Django|"
+    r"Rails|Laravel|Express\.js|Prisma|Drizzle|GraphQL|tRPC)\b"
+)
 LIST_SEPARATOR = re.compile(r"[,\s]+")
 BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
@@ -474,7 +559,15 @@ class Item(NamedTuple):
 
 
 def plain(text: str) -> str:
-    return text.strip().strip("*_`").strip()
+    text = ANCHOR.sub("", text).strip().strip("*_`").strip()
+    link = LINK.fullmatch(text)
+    if link and not link.group(1) and ID.fullmatch(link.group(2).strip("*_`")):
+        return link.group(2).strip("*_`")
+    return text
+
+
+def unlinked(text: str) -> str:
+    return LINK.sub(lambda match: match.group(2), ANCHOR.sub("", text))
 
 
 def is_blank(text: str) -> bool:
@@ -705,7 +798,10 @@ def read_items(stage: int, tables: List[Table], problems: List[Problem]) -> List
 
 def own_cells(prefix: str) -> List[str]:
     required = [column for column, _, needed in CHOICE_CELLS.get(prefix, ()) if needed]
-    return required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+    return (
+        required + [column for column, _ in TEXT_CELLS.get(prefix, ())]
+        + [column for column, _, _ in LATE_CELLS.get(prefix, ())]
+    )
 
 
 def check_stage_items(items: List[Item], stage: int, present: Sequence[int], problems: List[Problem]) -> None:
@@ -1134,6 +1230,8 @@ def check_coverage(
     for cited_prefix, citing_prefix, from_stage, subject in COVERAGE:
         if stage < from_stage or from_stage not in present:
             continue
+        if citing_prefix == "UC" and not any(item.prefix == "UC" for item in items):
+            continue
         covered = {cited_id for item in items if item.prefix == citing_prefix for cited_id in item.cites}
         for item in by_id.values():
             if item.prefix != cited_prefix or item.id in covered:
@@ -1292,7 +1390,7 @@ def check_artifacts(
                 ))
             else:
                 line, text = marks["rests on"]
-                cited = [match.group(0) for match in ID.finditer(text)]
+                cited = [match.group(0) for match in ID.finditer(unlinked(text))]
                 if not cited:
                     problems.append(Problem(name, line, "\"%s\" has a Rests on line that names no id" % title))
                 for cited_id in cited:
@@ -1954,6 +2052,559 @@ def read_direction(
         problems.extend(found)
     return direction
 
+def without_comments(lines: List[str]) -> List[str]:
+    text = COMMENT.sub(lambda match: "\n" * match.group(0).count("\n"), "\n".join(lines))
+    return LINE_BREAK.split(text)
+
+
+def fenced_blocks(lines: List[str]) -> List[Tuple[int, str, List[Tuple[int, str]]]]:
+    blocks: List[Tuple[int, str, List[Tuple[int, str]]]] = []
+    fence = ""
+    for number, line in enumerate(lines, start=1):
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+                fence = ""
+            else:
+                blocks[-1][2].append((number, line))
+        elif marker and not (marker.group(1)[0] == "`" and "`" in marker.group(2)):
+            fence = marker.group(1)
+            info = marker.group(2).strip().lower()
+            blocks.append((number, info.split()[0] if info else "", []))
+    return blocks
+
+
+def check_text_art(number: int, lines: List[str], problems: List[Problem]) -> None:
+    for start, info, body in fenced_blocks(without_comments(lines)):
+        sketched = info in TEXT_ART_FENCES and any(BOX_DRAWING.search(line) for _, line in body)
+        boxed = info in TEXT_ART_FENCES[1:] and any(PIPE_BOX.match(line) for _, line in body)
+        if sketched or boxed:
+            problems.append(Problem(
+                STAGE_FILES[number], start,
+                "the fenced block opened here draws a screen in text; draw a screen as an HTML file in mockups/, "
+                "link it, and show its screenshot here",
+            ))
+
+
+def check_journeys(number: int, lines: List[str], problems: List[Problem]) -> None:
+    for _, info, body in fenced_blocks(without_comments(lines)):
+        filled = [(line_number, line.strip()) for line_number, line in body if line.strip()]
+        if info != DIAGRAM_FENCE or not filled or filled[0][1].lower() != "journey":
+            continue
+        for line_number, line in filled[1:]:
+            if line.lower().startswith("title"):
+                continue
+            if line.lower().startswith("section"):
+                label = line[len("section"):].strip()
+            else:
+                match = JOURNEY_TASK.match(line)
+                if not match:
+                    continue
+                label = match.group(1)
+            if len(label) > LONGEST_JOURNEY_LABEL:
+                problems.append(Problem(
+                    STAGE_FILES[number], line_number,
+                    "the journey label %s has %d characters, and labels longer than %d overlap when the diagram is "
+                    "drawn; shorten it and put the detail in the table under the diagram"
+                    % (quoted(label), len(label), LONGEST_JOURNEY_LABEL),
+                ))
+
+
+def anchor_of(item_id: str) -> str:
+    return item_id.lower()
+
+
+def link_target(item: Item, from_stage: int) -> str:
+    return "#%s" % anchor_of(item.id) if item.stage == from_stage else "%s#%s" % (file_of(item), anchor_of(item.id))
+
+
+def check_undefined_ids(
+    number: int, lines: List[str], items: List[Item], by_id: Dict[str, Item], problems: List[Problem]
+) -> None:
+    reported = {(item.line, cited) for item in items if item.stage == number for cited in item.cites}
+    reported.update((item.line, item.id) for item in items if item.stage == number)
+    quoted_code = {
+        line_number for _, info, body in fenced_blocks(lines) if info != DIAGRAM_FENCE for line_number, _ in body
+    }
+    for line_number, line in enumerate(without_comments(lines), start=1):
+        if line_number in quoted_code or SECTION_LINE.match(line):
+            continue
+        if is_table_row(line):
+            reported.add((line_number, plain(unlinked(split_row(line)[0]))))
+        missing: List[str] = []
+        for match in ANY_ID.finditer(unlinked(line)):
+            if (line_number, match.group(0)) in reported:
+                continue
+            if match.group(1) in KINDS and match.group(0) not in by_id and match.group(0) not in missing:
+                missing.append(match.group(0))
+        if missing:
+            problems.append(Problem(
+                STAGE_FILES[number], line_number,
+                "the line names %s, which %s not defined in the record; every id the record names, in a table, a "
+                "heading, a diagram or a sentence, is defined by one row" % (joined(missing, "and"),
+                                                                             "is" if len(missing) == 1 else "are"),
+            ))
+
+
+def unlinked_citations(text: str, from_stage: int, by_id: Dict[str, Item]) -> List[str]:
+    found: List[str] = []
+    for match in ID.finditer(unlinked(text)):
+        cited = by_id.get(match.group(0))
+        if cited is None or match.group(0) in found:
+            continue
+        if "[%s](%s)" % (cited.id, link_target(cited, from_stage)) not in text:
+            found.append(cited.id)
+    return found
+
+
+def check_links(
+    number: int, lines: List[str], visible: List[Optional[str]], items: List[Item], by_id: Dict[str, Item],
+    problems: List[Problem],
+) -> None:
+    name = STAGE_FILES[number]
+    hint = "run design_check.py with --links to write them"
+    for item in items:
+        if item.stage != number or by_id.get(item.id) is not item:
+            continue
+        first = split_row(lines[item.line - 1])[0]
+        if not any(match.group(1) == anchor_of(item.id) for match in ANCHOR.finditer(first)):
+            problems.append(Problem(
+                name, item.line, "%s has no anchor for links to land on, <a id=\"%s\"></a>; %s"
+                % (item.id, anchor_of(item.id), hint),
+            ))
+        loose = unlinked_citations(item.cells.get("cites", ""), number, by_id)
+        if loose:
+            problems.append(Problem(
+                name, item.line, "%s cites %s as plain text; every citation is a link to the row it names; %s"
+                % (item.id, joined(loose, "and"), hint),
+            ))
+    for index, line in enumerate(visible):
+        match = SECTION_LINE.match(line) if line is not None else None
+        if not match or match.group(1).lower() != "rests on":
+            continue
+        loose = unlinked_citations(match.group(2), number, by_id)
+        if loose:
+            problems.append(Problem(
+                name, index + 1, "the Rests on line names %s as plain text; every citation is a link to the row it "
+                "names; %s" % (joined(loose, "and"), hint),
+            ))
+
+
+def check_technology(number: int, lines: List[str], items: List[Item], problems: List[Problem]) -> None:
+    allowed = {
+        item.line for item in items
+        if item.stage == number and (
+            item.prefix in ("FACT", "REF")
+            or (item.prefix == "BRIEF" and choice(item, "kind", BRIEF_KINDS) in ("limit", "out-of-scope"))
+        )
+    }
+    for line_number, line in enumerate(without_comments(lines), start=1):
+        found = sorted(set(TECHNOLOGY.findall(line)))
+        if found and line_number not in allowed:
+            problems.append(Problem(
+                STAGE_FILES[number], line_number,
+                "the line names %s; the design record says what a person sees and does, and the full lane chooses "
+                "how it is built. A technology may stand only in a FACT about what exists or a BRIEF limit the "
+                "owner set" % joined(found, "and"),
+            ))
+
+
+class SectionText(NamedTuple):
+    status: str
+    text: str
+
+
+def section_texts(number: int, lines: List[str], visible: List[Optional[str]]) -> Dict[str, SectionText]:
+    texts: Dict[str, SectionText] = {}
+    for key, (start, end) in section_bounds(STAGE_FILES[number], visible, []).items():
+        body = without_comments(lines[start + 1:end])
+        marks = [SECTION_LINE.match(line) for line in body]
+        status = next(
+            (match.group(1).lower() for match in marks if match and match.group(1).lower() != "rests on"), "written",
+        )
+        texts[key] = SectionText(status, "\n".join(body))
+    return texts
+
+
+def named_in(text: str) -> Set[str]:
+    return {match.group(0) for match in ANY_ID.finditer(unlinked(text))}
+
+
+def check_section_coverage(
+    texts: Dict[int, Dict[str, SectionText]], by_id: Dict[str, Item], stage: int, direction: Optional[str],
+    problems: List[Problem],
+) -> None:
+    items = list(by_id.values())
+    release_one = [
+        item for item in items if item.prefix == "UC" and plain(item.cells.get("release", "")) == "1"
+    ]
+    outcomes = [item for item in items if item.prefix == "BRIEF" and choice(item, "kind", BRIEF_KINDS) == "outcome"]
+    open_beliefs = [
+        item for item in items
+        if is_assumption(item) and choice(item, "status", ASSUME_STATUSES) not in SETTLED_ASSUME_STATUSES
+    ]
+    references = [item for item in items if item.prefix == "REF"] if direction == "new" else []
+    rules = (
+        (3, ("Use case specifications",), release_one, "a use case of release 1 needs its specification block"),
+        (4, ("Activity diagrams",), release_one, "a use case of release 1 needs its activity diagram"),
+        (6, ("Visual research",), references, "with direction new, visual research answers every reference the "
+                                              "owner handed over"),
+        (7, ("Success metrics",), outcomes, "every outcome is measured by a success metric that names it"),
+        (7, ("Validation plan", "Open design questions"), open_beliefs,
+         "every open belief is tested in the validation plan or listed as an open question"),
+    )
+    for number, headings, wanted, reason in rules:
+        if stage < number or number not in texts:
+            continue
+        found = [texts[number].get(screen_key(heading)) for heading in headings]
+        if any(entry is None or entry.status != "written" for entry in found):
+            continue
+        named = set().union(*(named_in(entry.text) for entry in found if entry))
+        missing = [item.id for item in wanted if item.id not in named]
+        if missing:
+            problems.append(Problem(
+                STAGE_FILES[number], 0,
+                "%s does not name %s; %s" % (joined(["\"%s\"" % heading for heading in headings], "or"),
+                                            joined(missing, "and"), reason),
+            ))
+
+
+def link_path(target: str) -> str:
+    return target.split("#", 1)[0]
+
+
+def html_problem(target: str, directory: Path) -> Optional[str]:
+    path = link_path(target)
+    if not path.lower().endswith(".html"):
+        return "%s is not an .html file" % quoted(path)
+    full = directory / path
+    if path.startswith("/") or not is_inside(str(full), str(directory)):
+        return "%s is not inside the record folder" % quoted(path)
+    if not full.is_file():
+        return "%s does not exist" % quoted(path)
+    return None
+
+
+def check_mockup_sections(
+    texts: Dict[int, Dict[str, SectionText]], directory: Path, stage: int, problems: List[Problem]
+) -> None:
+    for number, heading in ((4, "Layout proposals"), (6, "Tuning")):
+        entry = texts.get(number, {}).get(screen_key(heading))
+        if stage < number or entry is None or entry.status != "written":
+            continue
+        targets = [match.group(3) for match in LINK.finditer(entry.text) if not match.group(1)]
+        pages = [target for target in targets if link_path(target).lower().endswith(".html")]
+        if not pages:
+            problems.append(Problem(
+                STAGE_FILES[number], 0,
+                "\"%s\" links no HTML page; build it as an .html file in the record folder, link it, and show its "
+                "screenshot" % heading,
+            ))
+        for target in pages:
+            problem = html_problem(target, directory)
+            if problem:
+                problems.append(Problem(STAGE_FILES[number], 0, "\"%s\" links a page that fails: %s" % (heading, problem)))
+
+
+def screen_blocks(text: str) -> List[Tuple[str, List[str]]]:
+    blocks: List[Tuple[str, List[str]]] = []
+    for line in text.splitlines():
+        heading = re.match(r"^###\s+(.*?)\s*#*\s*$", line)
+        if heading:
+            blocks.append((plain(heading.group(1)), []))
+        elif blocks:
+            blocks[-1][1].append(line)
+    return blocks
+
+
+def screen_table(lines: List[str]) -> Optional[Tuple[List[str], List[List[str]]]]:
+    rows = [split_row(line) for line in lines if is_table_row(line) and not is_delimiter_row(line)]
+    for index, row in enumerate(rows):
+        if [plain(cell).lower() for cell in row[:2]] == ["#", "element"]:
+            return [plain(cell) for cell in row], rows[index + 1:]
+    return None
+
+
+def screen_page_marks(title: str, lines: List[str], directory: Path, problems: List[Problem]) -> Optional[Set[str]]:
+    where = "\"Screens\", %s" % quoted(title)
+    pages = sorted({link_path(m.group(3)) for m in LINK.finditer("\n".join(lines))
+                    if link_path(m.group(3)).lower().endswith(".html")})
+    if len(pages) != 1:
+        problems.append(Problem(STAGE_FILES[6], 0, "%s links %d HTML pages; link exactly one, the screen's page"
+                                % (where, len(pages))))
+        return None
+    problem = html_problem(pages[0], directory)
+    if problem:
+        problems.append(Problem(STAGE_FILES[6], 0, "%s links a page that fails: %s" % (where, problem)))
+        return None
+    return set(MARK.findall((directory / pages[0]).read_text(encoding="utf-8", errors="replace")))
+
+
+def check_screen_rows(
+    title: str, lines: List[str], marks: Optional[Set[str]], by_id: Dict[str, Item], problems: List[Problem]
+) -> None:
+    name, where = STAGE_FILES[6], "\"Screens\", %s" % quoted(title)
+    table = screen_table(lines)
+    if table is None:
+        problems.append(Problem(name, 0, "%s has no table of numbered components; write one with the columns %s"
+                                % (where, ", ".join(SCREEN_TABLE_COLUMNS))))
+        return
+    header, rows = table
+    lowered = [column.lower() for column in header]
+    missing = [column for column in SCREEN_TABLE_COLUMNS if column.lower() not in lowered]
+    if missing:
+        problems.append(Problem(name, 0, "%s: the table lacks the column%s %s"
+                                % (where, "s" if len(missing) > 1 else "", ", ".join(missing))))
+        return
+    numbers: List[str] = []
+    for row in rows:
+        cells = {column: (row[index] if index < len(row) else "") for index, column in enumerate(lowered)}
+        number = plain(cells["#"])
+        numbers.append(number)
+        blank = [column for column in SCREEN_TABLE_COLUMNS[1:] if is_blank(cells[column.lower()])]
+        if blank:
+            problems.append(Problem(name, 0, "%s, row %s leaves %s empty" % (where, quoted(number), ", ".join(blank))))
+        if not is_blank(cells["evidence"]) and not any(found in by_id for found in named_in(cells["evidence"])):
+            problems.append(Problem(
+                name, 0, "%s, row %s names no item in Evidence; cite the facts, requirements, references or "
+                "decisions it rests on" % (where, quoted(number)),
+            ))
+    if numbers != [str(n) for n in range(1, len(numbers) + 1)]:
+        problems.append(Problem(name, 0, "%s numbers its rows %s; number them 1 to %d in order"
+                                % (where, ", ".join(numbers) or "not at all", len(numbers))))
+    if marks is None:
+        return
+    unmarked = [n for n in numbers if n not in marks]
+    unlisted = sorted(marks - set(numbers), key=int)
+    if unmarked:
+        problems.append(Problem(
+            name, 0, "%s: the page has no element with data-mark=\"%s\"; mark each numbered component on the page"
+            % (where, "\", \"".join(unmarked)),
+        ))
+    if unlisted:
+        problems.append(Problem(
+            name, 0, "%s: the page marks %s, which the table has no row for; justify every marked component"
+            % (where, ", ".join(unlisted)),
+        ))
+
+
+def check_screen_tables(
+    texts: Dict[int, Dict[str, SectionText]], items: List[Item], by_id: Dict[str, Item], directory: Path,
+    stage: int, problems: List[Problem],
+) -> None:
+    entry = texts.get(6, {}).get(screen_key("Screens"))
+    if stage < 6 or entry is None or entry.status == "same as":
+        return
+    blocks = screen_blocks(entry.text)
+    drawn = {screen_key(title) for title, _ in blocks}
+    screens: List[str] = []
+    for item in items:
+        screen = plain(item.cells.get("screen", ""))
+        if item.prefix == "STATE" and screen and screen_key(screen) not in {screen_key(s) for s in screens}:
+            screens.append(screen)
+    for screen in screens:
+        if screen_key(screen) not in drawn:
+            problems.append(Problem(
+                STAGE_FILES[6], 0,
+                "\"Screens\" has no \"### %s\"; draw every screen of the STATE rows in full, with its page and its "
+                "table of numbered components" % screen,
+            ))
+    for title, lines in blocks:
+        check_screen_rows(title, lines, screen_page_marks(title, lines, directory, problems), by_id, problems)
+
+
+def check_state_mockups(items: List[Item], directory: Path, stage: int, problems: List[Problem]) -> None:
+    ((column, first_stage, hint),) = LATE_CELLS["STATE"]
+    if stage < first_stage:
+        return
+    pages: Dict[str, str] = {}
+    for item in items:
+        if item.prefix != "STATE":
+            continue
+        mockup = item.cells.get(column, "")
+        if is_blank(mockup):
+            problems.append(missing_cell(item, column, hint))
+            continue
+        link = LINK.search(mockup)
+        target = link.group(3) if link else plain(mockup).split()[0]
+        problem = html_problem(target, directory)
+        if problem is None:
+            path = link_path(target)
+            if path not in pages:
+                pages[path] = (directory / path).read_text(encoding="utf-8", errors="replace")
+            if not re.search(r"\bid\s*=\s*[\"']%s[\"']" % re.escape(anchor_of(item.id)), pages[path]):
+                problem = "%s holds no element with id=\"%s\"" % (quoted(path), anchor_of(item.id))
+        if problem:
+            problems.append(Problem(
+                file_of(item), item.line,
+                "%s has a Mockup that fails: %s; each state is drawn in an HTML mockup, in an element whose id is "
+                "the state's id" % (item.id, problem),
+            ))
+
+
+VOID_TAGS = ("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+
+
+class KitReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: List[Optional[str]] = []
+        self.found: Dict[str, Set[str]] = {}
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        values = dict(attrs)
+        component = values.get("data-component")
+        current = screen_key(component) if component is not None else (self.stack[-1] if self.stack else None)
+        if current is not None:
+            states = self.found.setdefault(current, set())
+            if values.get("data-state") is not None:
+                states.add(screen_key(values["data-state"] or ""))
+        if tag not in VOID_TAGS:
+            self.stack.append(current)
+
+    def handle_startendtag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag not in VOID_TAGS and self.stack:
+            self.stack.pop()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in VOID_TAGS and self.stack:
+            self.stack.pop()
+
+
+def design_components(repo: Path) -> List[Tuple[str, List[str]]]:
+    lines = read_lines(repo / PRODUCT_DESIGN_FILE) or []
+    found: List[Tuple[str, List[str]]] = []
+    for table in find_tables(visible_lines(lines)[0]):
+        if "component" not in table.positions or "states" not in table.positions:
+            continue
+        for _, row in table.rows:
+            name = plain(cell_at(row, table.positions["component"]))
+            if is_blank(name):
+                continue
+            states = [
+                plain(state) for state in re.split(r",|;|\band\b", cell_at(row, table.positions["states"]))
+                if not is_blank(state)
+            ]
+            found.append((name, states))
+    return found
+
+
+def check_kit(repo: Path, stage: int, present: Sequence[int], problems: List[Problem]) -> None:
+    if stage < KIT_STAGE or KIT_STAGE not in present:
+        return
+    name = STAGE_FILES[KIT_STAGE]
+    path = repo / PRODUCT_KIT_FILE
+    if not path.is_file() or not is_inside(str(path), str(repo)):
+        problems.append(Problem(
+            name, 0,
+            "%s does not exist under the repository root; after the tokens, build the component kit there: every "
+            "component of DESIGN.md in every state it lists" % PRODUCT_KIT_FILE,
+        ))
+        return
+    reader = KitReader()
+    reader.feed(path.read_text(encoding="utf-8", errors="replace"))
+    for component, states in design_components(repo):
+        shown = reader.found.get(screen_key(component))
+        if shown is None:
+            problems.append(Problem(
+                name, 0, "the component %s of DESIGN.md is not in %s; give it an element with "
+                "data-component=\"%s\"" % (quoted(component), PRODUCT_KIT_FILE, component),
+            ))
+            continue
+        missing = [state for state in states if screen_key(state) not in shown]
+        if missing:
+            problems.append(Problem(
+                name, 0, "the component %s in %s does not show %s; give each state an element with data-state "
+                "inside the component" % (quoted(component), PRODUCT_KIT_FILE, joined(missing, "and")),
+            ))
+
+
+def check_entry(directory: Path, stage: int, present: Sequence[int], problems: List[Problem]) -> None:
+    if stage < ENTRY_STAGE or ENTRY_STAGE not in present:
+        return
+    path = directory / ENTRY_FILE
+    lines = read_lines(path) if path.is_file() else None
+    if lines is None:
+        problems.append(Problem(
+            ENTRY_FILE, 0,
+            "the record has no %s; write it from the template, so a build can start from this folder alone"
+            % ENTRY_FILE,
+        ))
+        return
+    targets = {
+        os.path.normpath(link_path(match.group(3))): number
+        for number, line in enumerate(without_comments(lines), start=1)
+        for match in LINK.finditer(line)
+        if "://" not in match.group(3) and link_path(match.group(3))
+    }
+    for target, number in sorted(targets.items(), key=lambda entry: entry[1]):
+        if not os.path.exists(os.path.join(str(directory), target)):
+            problems.append(Problem(ENTRY_FILE, number, "the link to %s leads nowhere" % quoted(target)))
+    for wanted in ENTRY_LINKS:
+        if os.path.normpath(wanted) not in targets:
+            problems.append(Problem(ENTRY_FILE, 0, "%s does not link %s; a build reads it first" % (ENTRY_FILE, wanted)))
+
+
+def protected_spans(line: str) -> List[Tuple[int, int]]:
+    spans = [match.span() for pattern in (LINK, ANCHOR) for match in pattern.finditer(line)]
+    spans.extend(match.span() for match in re.finditer(r"`[^`]*`", line))
+    return spans
+
+
+def linked_line(line: str, number: int, by_id: Dict[str, Item], own: Optional[Item]) -> str:
+    if own is not None:
+        cells = UNESCAPED_PIPE.split(line)
+        position = 1 if line.strip().startswith("|") else 0
+        first = ANCHOR.sub("", cells[position]).strip()
+        cells[position] = " <a id=\"%s\"></a>%s " % (anchor_of(own.id), first)
+        line = "|".join(cells)
+    line = re.sub(
+        r"`\*{0,2}([A-Z][A-Z0-9]*-\d+)\*{0,2}`",
+        lambda match: match.group(1) if match.group(1) in by_id else match.group(0), line,
+    )
+    spans = protected_spans(line)
+    if own is not None:
+        spans.append((0, len("|".join(UNESCAPED_PIPE.split(line)[:position + 1]))))
+    pieces: List[str] = []
+    last = 0
+    for match in ANY_ID.finditer(line):
+        cited = by_id.get(match.group(0))
+        if cited is None or any(start <= match.start() < end for start, end in spans):
+            continue
+        pieces.append(line[last:match.start()])
+        pieces.append("[%s](%s)" % (cited.id, link_target(cited, number)))
+        last = match.end()
+    pieces.append(line[last:])
+    return "".join(pieces)
+
+
+def link_record(directory: Path) -> List[str]:
+    sources: Dict[int, List[str]] = {}
+    items: List[Item] = []
+    for number, name in STAGE_FILES.items():
+        path = directory / name
+        lines = read_lines(path) if path.is_file() and is_inside(str(path), str(directory)) else None
+        if lines is None:
+            continue
+        sources[number] = lines
+        items.extend(read_items(number, find_tables(visible_lines(lines)[0]), []))
+    by_id: Dict[str, Item] = {}
+    for item in items:
+        by_id.setdefault(item.id, item)
+    changed: List[str] = []
+    for number, lines in sources.items():
+        visible = visible_lines(lines)[0]
+        rows = {item.line: item for item in by_id.values() if item.stage == number}
+        out = [
+            line if visible[index] is None else linked_line(line, number, by_id, rows.get(index + 1))
+            for index, line in enumerate(lines)
+        ]
+        if out != lines:
+            (directory / STAGE_FILES[number]).write_text("\n".join(out), encoding="utf-8")
+            changed.append(STAGE_FILES[number])
+    return changed
+
 
 def ordered(problems: List[Problem]) -> List[Problem]:
     rank = {name: stage for stage, name in STAGE_FILES.items()}
@@ -2064,15 +2715,29 @@ def check_record(
     check_blocking_issues(by_id, stage, problems)
     check_results(items, stage, problems)
     sections: List[Dict[str, str]] = []
+    texts: Dict[int, Dict[str, SectionText]] = {}
     for number in sorted(sources):
         if number <= stage:
             sections.extend(check_artifacts(number, sources[number], visible[number], by_id, directory, repo, problems))
+        texts[number] = section_texts(number, sources[number], visible[number])
+        check_text_art(number, sources[number], problems)
+        check_journeys(number, sources[number], problems)
+        check_undefined_ids(number, sources[number], items, by_id, problems)
+        check_links(number, sources[number], visible[number], items, by_id, problems)
+        if number < RESULT_STAGE:
+            check_technology(number, sources[number], items, problems)
+    check_state_mockups(items, directory, stage, problems)
+    check_mockup_sections(texts, directory, stage, problems)
+    check_screen_tables(texts, items, by_id, directory, stage, problems)
     direction: Optional[str] = None
     if DIRECTION_STAGE in sources:
         direction = read_direction(fields[DIRECTION_STAGE], items, stage, repo, problems)
         if direction == "new" and stage >= DIRECTION_STAGE:
             check_directions(tables[DIRECTION_STAGE], directory, repo, problems)
     check_dates(fields, stage, list(sources), direction, problems)
+    check_section_coverage(texts, by_id, stage, direction, problems)
+    check_kit(repo, stage, list(sources), problems)
+    check_entry(directory, stage, list(sources), problems)
     if stage >= CONTRAST_STAGE and CONTRAST_STAGE in sources:
         check_contrast(directory, repo, fields[CONTRAST_STAGE].get("tokens"), tables[CONTRAST_STAGE], problems)
     result = {
@@ -2145,6 +2810,10 @@ def dated(fields: Dict[str, Tuple[str, int]], stage: int) -> str:
     return ", ".join("%s %s" % (key, day) for key, day in days if is_date(day))
 
 
+def linked_ids(ids: Sequence[str], by_id: Dict[str, Item]) -> str:
+    return listed(["[%s](%s)" % (cited, link_target(by_id[cited], 0)) if cited in by_id else cited for cited in ids])
+
+
 def index_page(
     name: str, result: Dict[str, Any], items: List[Item], fields: Dict[int, Dict[str, Tuple[str, int]]]
 ) -> List[str]:
@@ -2177,9 +2846,10 @@ def index_page(
         states = citing(by_id, "STATE", steps)
         specs = citing(by_id, "SPEC", states)
         lines.append(table_row([
-            "%s: %s" % (requirement.id, plain(requirement.cells.get("requirement", ""))),
-            plain(requirement.cells.get("priority", "")), listed(list(requirement.cites)),
-            listed(steps), listed(states), listed(specs), listed(citing(by_id, "CHECK", specs)),
+            "%s: %s" % (linked_ids([requirement.id], by_id), unlinked(plain(requirement.cells.get("requirement", "")))),
+            plain(requirement.cells.get("priority", "")), linked_ids(list(requirement.cites), by_id),
+            linked_ids(steps, by_id), linked_ids(states, by_id), linked_ids(specs, by_id),
+            linked_ids(citing(by_id, "CHECK", specs), by_id),
         ]))
     lines.extend(["", "## Still open", ""] + [printable(line) for line in (
         "- Beliefs not yet tested: %s" % listed(summary["open_assumptions"]),
@@ -2225,6 +2895,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print one JSON object")
     output.add_argument("--index", action="store_true", help="print a Markdown page of the record instead of the report")
+    output.add_argument(
+        "--links", action="store_true",
+        help="write the record's links: an anchor on every item row and a link for every id it names, then check",
+    )
     args = parser.parse_args(argv)
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
@@ -2232,6 +2906,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     repo = Path(args.repo).resolve() if args.repo else default_repo(directory)
     if not repo.is_dir():
         return folder_error("--repo is not a folder", args.json)
+    if args.links:
+        for name in link_record(directory):
+            sys.stderr.write("design_check.py: wrote the links of %s\n" % name)
     result, items, fields = check_record(directory, repo, args.stage)
     if args.json:
         write_out(json.dumps(result, indent=2))

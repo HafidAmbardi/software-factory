@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuning</title>
+<script>
+// The design flow fills this block in stage 6, and nothing else in the file.
+// directions: every direction page, beside this file, each loading tune-client.js.
+// knobs: one per CSS custom property the direction pages read. Kinds: font, color, range, select.
+//   font:   options are [family, vibe] pairs; the family is loaded from Google Fonts when picked.
+//   range:  min, max, step and unit ("px", "", "deg", "%").
+//   select: options are [value, label] pairs, e.g. a gradient or a texture.
+// widths: the narrowest and widest width the frame's limits name.
+window.TUNE = {
+  title: "Tuning: room in the next firing",
+  directions: [
+    { name: "A, Kiln shelves", page: "direction-a.html" },
+    { name: "B, Departure board", page: "direction-b.html" }
+  ],
+  widths: [375, 1280],
+  knobs: [
+    { name: "--font-display", label: "Count typeface", group: "Type", kind: "font",
+      options: [["Barlow Condensed", "the kiln controller"], ["IBM Plex Mono", "a departure board"]] },
+    { name: "--accent", label: "Free room", group: "Colour", kind: "color" },
+    { name: "--radius", label: "Corner radius", group: "Shape", kind: "range", min: 0, max: 16, step: 1, unit: "px" }
+  ]
+};
+</script>
+<style>
+  :root { color-scheme: light; font: 13px/1.4 system-ui, sans-serif; color: #1d1d1f; }
+  body { margin: 0; display: grid; grid-template-columns: 300px 1fr; height: 100vh; background: #ececec; }
+  aside { overflow: auto; background: #fafafa; border-right: 1px solid #d6d6d6; padding: 14px; }
+  h1 { font-size: 15px; margin: 0 0 10px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b6b6b; margin: 18px 0 6px; }
+  label { display: block; margin: 8px 0 2px; }
+  select, input[type=range], input[type=color] { width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { font: inherit; padding: 5px 9px; border: 1px solid #bdbdbd; background: #fff; border-radius: 6px; cursor: pointer; }
+  button[aria-pressed=true] { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+  .value { float: right; color: #6b6b6b; font-variant-numeric: tabular-nums; }
+  main { overflow: auto; padding: 16px; display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  figure { margin: 0; }
+  figcaption { font-size: 12px; color: #555; margin-bottom: 4px; }
+  iframe { border: 0; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); display: block; }
+  textarea { width: 100%; height: 90px; font: 11px ui-monospace, monospace; box-sizing: border-box; }
+  .kept { font-size: 12px; margin-top: 6px; }
+  .kept button { margin: 2px 4px 2px 0; }
+</style>
+</head>
+<body>
+<aside>
+  <h1 id="title"></h1>
+  <h2>Direction</h2>
+  <div class="row" id="presets"></div>
+  <h2>View</h2>
+  <div class="row" id="views"></div>
+  <div id="knobs"></div>
+  <h2>Settings</h2>
+  <div class="row">
+    <button id="undo">Undo</button><button id="reset">Reset</button>
+    <button id="keep">Keep this one</button><button id="copy">Copy settings</button>
+  </div>
+  <div class="kept" id="kept"></div>
+  <h2>Paste these into the chat</h2>
+  <textarea id="out" readonly></textarea>
+</aside>
+<main id="stage"></main>
+<script>
+(function () {
+  var T = window.TUNE;
+  var storeKey = "tune:" + T.title;
+  var state = { direction: T.directions[0].name, view: "one", values: {} };
+  var defaults = {};
+  var history = [];
+  var frames = [];
+  var $ = function (id) { return document.getElementById(id); };
+  $("title").textContent = T.title;
+  document.title = T.title;
+
+  function direction(name) { return T.directions.filter(function (d) { return d.name === name; })[0]; }
+  function fonts() { return T.knobs.filter(function (k) { return k.kind === "font"; }).map(function (k) { return k.name; }); }
+  function current(name) { return name in state.values ? state.values[name] : (defaults[state.direction] || {})[name]; }
+  function changed() {
+    var base = defaults[state.direction] || {};
+    var out = {};
+    Object.keys(state.values).forEach(function (name) { if (state.values[name] !== base[name]) out[name] = state.values[name]; });
+    return out;
+  }
+  function settings() { return JSON.stringify({ direction: state.direction, values: changed() }); }
+
+  function push(values, frame) {
+    frame.contentWindow.postMessage({ type: "tune:set", values: values, fonts: fonts() }, "*");
+  }
+  function applyAll() {
+    frames.forEach(function (f) {
+      var clear = {};
+      T.knobs.forEach(function (k) { clear[k.name] = null; });
+      push(clear, f.el);
+      if (f.direction === state.direction || state.view === "compare") push(f.direction === state.direction ? state.values : {}, f.el);
+    });
+    $("out").value = settings();
+  }
+  function remember() {
+    history.push(JSON.stringify({ direction: state.direction, values: state.values }));
+    if (history.length > 100) history.shift();
+  }
+
+  function control(knob) {
+    var wrap = document.createElement("div");
+    var label = document.createElement("label");
+    var shown = document.createElement("span");
+    shown.className = "value";
+    label.textContent = knob.label || knob.name;
+    label.appendChild(shown);
+    var input;
+    if (knob.kind === "font" || knob.kind === "select") {
+      input = document.createElement("select");
+      knob.options.forEach(function (option) {
+        var el = document.createElement("option");
+        el.value = knob.kind === "font" ? '"' + option[0] + '"' : option[0];
+        el.textContent = option[0] + (option[1] ? ", " + option[1] : "");
+        input.appendChild(el);
+      });
+    } else {
+      input = document.createElement("input");
+      input.type = knob.kind === "color" ? "color" : "range";
+      if (knob.kind === "range") { input.min = knob.min; input.max = knob.max; input.step = knob.step || 1; }
+    }
+    input.addEventListener("input", function () {
+      remember();
+      state.values[knob.name] = knob.kind === "range" ? input.value + (knob.unit || "") : input.value;
+      render();
+    });
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    wrap.sync = function () {
+      var value = current(knob.name) || "";
+      if (knob.kind === "range") input.value = parseFloat(value) || 0;
+      else if (knob.kind === "color") input.value = /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000";
+      else {
+        var family = value.split(",")[0].trim();
+        if (![].some.call(input.options, function (o) { return o.value === family; }) && family) {
+          var extra = document.createElement("option");
+          extra.value = family; extra.textContent = family.replace(/"/g, "") + ", as drawn";
+          input.appendChild(extra);
+        }
+        input.value = family;
+      }
+      shown.textContent = value;
+    };
+    return wrap;
+  }
+
+  var controls = [];
+  var groups = {};
+  T.knobs.forEach(function (knob) {
+    var group = knob.group || "Settings";
+    if (!groups[group]) {
+      var h = document.createElement("h2");
+      h.textContent = group;
+      $("knobs").appendChild(h);
+      groups[group] = true;
+    }
+    var c = control(knob);
+    controls.push(c);
+    $("knobs").appendChild(c);
+  });
+
+  function buttons(host, items, pressed, onPick) {
+    host.innerHTML = "";
+    items.forEach(function (item) {
+      var b = document.createElement("button");
+      b.textContent = item[1];
+      b.setAttribute("aria-pressed", String(item[0] === pressed));
+      b.addEventListener("click", function () { onPick(item[0]); });
+      host.appendChild(b);
+    });
+  }
+
+  function layout() {
+    var stage = $("stage");
+    stage.innerHTML = "";
+    frames = [];
+    var shown = state.view === "compare" ? T.directions : [direction(state.direction)];
+    var widths = state.view === "both" ? T.widths : [state.view === "wide" ? T.widths[T.widths.length - 1] : T.widths[0]];
+    if (state.view === "compare") widths = [T.widths[0]];
+    shown.forEach(function (d) {
+      widths.forEach(function (w) {
+        var fig = document.createElement("figure");
+        var cap = document.createElement("figcaption");
+        cap.textContent = d.name + ", " + w + " px";
+        var frame = document.createElement("iframe");
+        frame.src = d.page;
+        frame.width = w;
+        frame.height = Math.round(w < 700 ? 812 : 800);
+        frame.addEventListener("load", function () {
+          frame.contentWindow.postMessage({ type: "tune:read", frame: frames.length, names: T.knobs.map(function (k) { return k.name; }) }, "*");
+          applyAll();
+        });
+        fig.appendChild(cap);
+        fig.appendChild(frame);
+        stage.appendChild(fig);
+        frames.push({ el: frame, direction: d.name });
+      });
+    });
+  }
+
+  window.addEventListener("message", function (event) {
+    var data = event.data || {};
+    if (data.type !== "tune:values") return;
+    var source = frames.filter(function (f) { return f.el.contentWindow === event.source; })[0];
+    if (!source || defaults[source.direction]) return;
+    defaults[source.direction] = data.values;
+    render();
+  });
+
+  function render() {
+    buttons($("presets"), T.directions.map(function (d) { return [d.name, d.name]; }), state.direction, function (name) {
+      remember(); state.direction = name; state.values = {}; layout(); render();
+    });
+    buttons($("views"), [["one", "Narrow"], ["wide", "Wide"], ["both", "Both widths"], ["compare", "Compare directions"]], state.view, function (view) {
+      state.view = view; layout(); render();
+    });
+    controls.forEach(function (c) { c.sync(); });
+    applyAll();
+    var kept = JSON.parse(localStorage.getItem(storeKey) || "[]");
+    var host = $("kept");
+    host.innerHTML = kept.length ? "Kept: " : "";
+    kept.forEach(function (entry, index) {
+      var b = document.createElement("button");
+      b.textContent = (index + 1) + ". " + entry.direction;
+      b.title = JSON.stringify(entry.values);
+      b.addEventListener("click", function () {
+        remember(); state.direction = entry.direction; state.values = Object.assign({}, entry.values); layout(); render();
+      });
+      host.appendChild(b);
+    });
+  }
+
+  $("undo").addEventListener("click", function () {
+    if (!history.length) return;
+    var before = JSON.parse(history.pop());
+    var relayout = before.direction !== state.direction;
+    state.direction = before.direction;
+    state.values = before.values;
+    if (relayout) layout();
+    render();
+  });
+  $("reset").addEventListener("click", function () { remember(); state.values = {}; render(); });
+  $("keep").addEventListener("click", function () {
+    var kept = JSON.parse(localStorage.getItem(storeKey) || "[]");
+    kept.push({ direction: state.direction, values: changed() });
+    localStorage.setItem(storeKey, JSON.stringify(kept));
+    render();
+  });
+  $("copy").addEventListener("click", function () {
+    var text = settings();
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(function () {
+      $("out").select(); document.execCommand("copy");
+    });
+  });
+  layout();
+  render();
+})();
+</script>
+</body>
+</html>

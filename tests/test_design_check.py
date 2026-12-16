@@ -107,11 +107,11 @@ inspected: 2026-12-03
 ---
 # Skeleton
 
-| Id | State | Screen | Kind | Cites |
-|---|---|---|---|---|
-| STATE-1 | Address form, empty | Address form | default | STEP-1 |
-| STATE-2 | Address form, field error | Address form | error | STEP-1 |
-| STATE-3 | Review, loaded | Review | default | STEP-2 |
+| Id | State | Screen | Kind | Cites | Mockup |
+|---|---|---|---|---|---|
+| STATE-1 | Address form, empty | Address form | default | STEP-1 | mockups/address-form.html#state-1 |
+| STATE-2 | Address form, field error | Address form | error | STEP-1 | mockups/address-form.html#state-2 |
+| STATE-3 | Review, loaded | Review | default | STEP-2 | mockups/review.html#state-3 |
 
 | Id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
@@ -194,8 +194,8 @@ REQ_3 = "| REQ-3 | The basket survives a closed tab | could | ASSUME-1, FACT-3 |
 DECISION_1 = "| DECISION-1 | Guest path comes first | account first \\| a login wall | evidence | agent | REQ-1, FACT-1 |"
 STEP_1 = "| STEP-1 | Enter the delivery address | Address form | REQ-1 |"
 STEP_2 = "| STEP-2 | Review the order and its total | Review | REQ-2, REQ-1 |"
-STATE_2 = "| STATE-2 | Address form, field error | Address form | error | STEP-1 |"
-STATE_3 = "| STATE-3 | Review, loaded | Review | default | STEP-2 |"
+STATE_2 = "| STATE-2 | Address form, field error | Address form | error | STEP-1 | mockups/address-form.html#state-2 |"
+STATE_3 = "| STATE-3 | Review, loaded | Review | default | STEP-2 | mockups/review.html#state-3 |"
 ISSUE_1 = "| ISSUE-1 | The error text sits far from its field | 2 | open | STATE-2 |"
 NO_LOADING = "| Review | loading | The order is already in the page |"
 NO_EMPTY = "| Review | empty | An empty basket never reaches this step |"
@@ -233,8 +233,29 @@ RESTS_ON: Dict[int, str] = {1: "BRIEF-3", 2: "FACT-1", 3: "REQ-1", 4: "REQ-1, UC
 UC_1 = "| UC-1 | Pay as a guest | REQ-1, REQ-2 |"
 
 
+SECTION_BODIES: Dict[str, str] = {
+    "Layout proposals": "[Proposal A](mockups/proposal-a.html) puts the form first.",
+    "Tuning": "[The tuning page](mockups/tune.html) holds the owner's settings.",
+    "Success metrics": "Completed payments per session measure BRIEF-1.",
+    "Validation plan": "A two-week trial tests ASSUME-1.",
+    "Screens": "".join(
+        "\n### %s\n\n[The page](mockups/%s)\n\n| # | Element | Evidence | Principle | Rejected | Test |\n"
+        "|---|---|---|---|---|---|\n| 1 | The first field | REQ-1 | Errors by their field | A wizard | 5 of 5 finish |\n"
+        % (screen, page) for screen, page in (("Address form", "address-form.html"), ("Review", "review.html"))
+    ),
+}
+MOCKUPS: Dict[str, str] = {
+    "address-form.html": '<main data-mark="1"><section id="state-1">Address</section><section id="state-2">Fix the postcode</section></main>',
+    "review.html": '<main data-mark="1">%s</main>' % "".join('<section id="state-%d">Review</section>' % n for n in range(3, 8)),
+    "proposal-a.html": "<main>Address, then review</main>",
+    "tune.html": "<main>Tuning</main>",
+}
+ENTRY = "# Agents\n\nRead [the index](README.md), [the brief](7-handoff.md) and [the look](../DESIGN.md).\n"
+KIT = "<main><div data-component=\"Button\"><button data-state=\"default\">Pay</button></div></main>\n"
+
+
 def section(heading: str, diagram: bool, rests_on: str) -> str:
-    body = "```mermaid\nflowchart LR\n  a --> b\n```" if diagram else "It follows from the items above."
+    body = "```mermaid\nflowchart LR\n  a --> b\n```" if diagram else SECTION_BODIES.get(heading, "It follows from the items above.")
     return "\n## %s\n\nRests on: %s\n\n%s\n" % (heading, rests_on, body)
 
 
@@ -308,10 +329,15 @@ class RecordTestCase(unittest.TestCase):
         self.repo = self.base / "product"
         self.record = self.repo / "docs" / "design" / "checkout"
         self.files: Dict[str, str] = dict(RECORD)
+        self.mockups: Dict[str, str] = dict(MOCKUPS)
         self.tokens: Any = copy.deepcopy(TOKENS)
         self.token_text: Optional[str] = None
         write(self.repo / "src" / "checkout" / "form.py", "pass\n" * 12)
         self.product_design = self.repo / "docs" / "design" / "DESIGN.md"
+        self.kit = self.repo / "docs" / "design" / "kit.html"
+        write(self.kit, KIT)
+        self.linked = True
+        self.entry: Optional[str] = ENTRY
         write(self.product_design, "# Design\n\n## Direction\n\nA calm ledger look.\n")
 
     def tearDown(self) -> None:
@@ -319,6 +345,7 @@ class RecordTestCase(unittest.TestCase):
 
     def reset(self) -> None:
         self.files = dict(RECORD)
+        self.mockups = dict(MOCKUPS)
         self.tokens = copy.deepcopy(TOKENS)
         self.token_text = None
 
@@ -361,6 +388,14 @@ class RecordTestCase(unittest.TestCase):
         if "8-qa.md" in self.files:
             write(self.record / "shots" / "address-form.png", "image\n")
             write(self.record / "shots" / "keyboard.txt", "image\n")
+        for name, page in self.mockups.items():
+            write(self.record / "mockups" / name, page)
+        if "7-handoff.md" in self.files:
+            write(self.record / "README.md", "# Index\n")
+            if self.entry is not None:
+                write(self.record / "AGENTS.md", self.entry)
+        if self.linked:
+            design_check.link_record(self.record)
         if self.token_text is not None:
             write(self.record / "design.tokens.json", self.token_text)
         elif self.tokens is not None:
@@ -398,6 +433,7 @@ class ValidRecordTest(RecordTestCase):
                 "size": "large",
                 "items": {
                     "BRIEF": 4,
+                    "REF": 0,
                     "FACT": 4,
                     "ASSUME": 1,
                     "REQ": 3,
@@ -896,7 +932,11 @@ class SectionTest(RecordTestCase):
 
     def test_stage_3_needs_a_use_case_that_cites_a_requirement(self) -> None:
         self.edit("3-define.md", UC_1, UC_1.replace("REQ-1, REQ-2", "FACT-1"))
-        self.assert_problems([("3-define.md", self.line("3-define.md", "| UC-1 |"), "a UC must cite at least one REQ")])
+        self.assert_problems([
+            ("3-define.md", self.line("3-define.md", "| UC-1 |"), "a UC must cite at least one REQ"),
+            ("3-define.md", self.line("3-define.md", "| REQ-1 |"), "REQ-1 (must) is not cited by any UC"),
+            ("3-define.md", self.line("3-define.md", "| REQ-2 |"), "REQ-2 (should) is not cited by any UC"),
+        ])
         self.reset()
         self.edit("3-define.md", UC_1 + "\n", "")
         self.assert_problems([("3-define.md", 0, "the file holds no UC")], "--stage", "3")
@@ -930,7 +970,7 @@ class CitationTest(RecordTestCase):
     def test_item_that_cites_nothing(self) -> None:
         cases = [
             ("4-structure.md", "| STEP-3 | Pay | Review | |", STEP_2, "STEP-3 cites nothing", "4"),
-            ("5-skeleton.md", "| STATE-4 | Review, empty basket | Review | empty | |", STATE_3, "STATE-4 cites nothing", "5"),
+            ("5-skeleton.md", "| STATE-4 | Review, empty basket | Review | empty | | mockups/review.html |", STATE_3, "STATE-4 cites nothing", "5"),
             ("6-surface.md", "| SPEC-3 | Footer | |", SPEC_2, "SPEC-3 cites nothing", "6"),
             ("5-skeleton.md", "| ISSUE-2 | Low hit area | 1 | open | |", ISSUE_1, "ISSUE-2 cites nothing", "6"),
             (
@@ -1103,7 +1143,7 @@ class FactSourceTest(RecordTestCase):
         problems = json.loads(output)["problems"]
         self.assertEqual(
             [(p["file"], p["line"]) for p in problems],
-            [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |")), ("6-surface.md", 2)],
+            [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |")), ("6-surface.md", 0), ("6-surface.md", 2)],
         )
         self.assertEqual(status, 1)
 
@@ -1117,7 +1157,7 @@ class FactSourceTest(RecordTestCase):
         problems = json.loads(output)["problems"]
         self.assertEqual(
             [(p["file"], p["line"]) for p in problems],
-            [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |")), ("6-surface.md", 2)],
+            [("2-evidence.md", self.line("2-evidence.md", "| FACT-3 |")), ("6-surface.md", 0), ("6-surface.md", 2)],
         )
         self.assertEqual(status, 1)
 
@@ -1155,6 +1195,7 @@ class CoverageTest(RecordTestCase):
 
     def test_must_requirement_without_a_step(self) -> None:
         self.add_row("3-define.md", REQ_3, "| REQ-4 | Pay by wallet | must | BRIEF-2 |")
+        self.add_row("3-define.md", UC_1, "| UC-2 | Pay by wallet | REQ-1, REQ-4 |")
         self.assert_problems(
             [("3-define.md", self.line("3-define.md", "| REQ-4 |"), "REQ-4 (must) is not cited by any STEP")],
             "--stage", "4",
@@ -1175,7 +1216,7 @@ class CoverageTest(RecordTestCase):
         self.assert_passes("--stage", "4")
 
     def test_state_without_a_spec(self) -> None:
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, empty basket | Review | empty | STEP-2 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, empty basket | Review | empty | STEP-2 | mockups/review.html |")
         expected = [("5-skeleton.md", self.line("5-skeleton.md", "| STATE-4 |"), "STATE-4 is not cited by any SPEC")]
         self.assert_problems(expected)
         self.assert_problems(expected, "--stage", "6")
@@ -1467,13 +1508,13 @@ class ScreenStateTest(RecordTestCase):
         for cells, fragment in cases:
             with self.subTest(cells=cells):
                 self.reset()
-                self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, order placed %s STEP-2 |" % cells)
+                self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, order placed %s STEP-2 | mockups/review.html |" % cells)
                 expected = [("5-skeleton.md", self.skeleton_line("| STATE-4 |"), fragment)]
                 self.assert_problems(expected, "--stage", "5")
                 self.assert_problems(expected, "--stage", "4")
 
     def test_state_table_without_screen_and_kind_columns(self) -> None:
-        self.files["5-skeleton.md"] += table("| Id | State | Cites |", "| STATE-4 | Review, order placed | STEP-2 |")
+        self.files["5-skeleton.md"] += table("| Id | State | Cites | Mockup |", "| STATE-4 | Review, order placed | STEP-2 | mockups/review.html |")
         line = self.skeleton_line("| STATE-4 |")
         self.assert_problems(
             [("5-skeleton.md", line, "no Kind column"), ("5-skeleton.md", line, "no Screen column")], "--stage", "5"
@@ -1484,7 +1525,7 @@ class ScreenStateTest(RecordTestCase):
         for kind in kinds:
             with self.subTest(kind=kind):
                 self.reset()
-                self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, another state | Review | %s | STEP-2 |" % kind)
+                self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, another state | Review | %s | STEP-2 | mockups/review.html |" % kind)
                 self.assert_passes("--stage", "5")
 
     def test_screen_without_a_required_kind_needs_a_row_that_says_why(self) -> None:
@@ -1508,12 +1549,12 @@ class ScreenStateTest(RecordTestCase):
 
     def test_state_row_closes_the_gap(self) -> None:
         self.drop_row(NO_LOADING)
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, prices pending | Review | loading | STEP-2 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, prices pending | Review | loading | STEP-2 | mockups/review.html |")
         self.assert_passes("--stage", "5")
 
     def test_each_missing_kind_of_a_screen_is_reported(self) -> None:
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, order placed | Receipt | success | STEP-3 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Receipt, order placed | Receipt | success | STEP-3 | mockups/review.html |")
         line = self.skeleton_line("| STATE-4 |")
         self.assert_problems(
             [
@@ -1568,7 +1609,7 @@ class ScreenStateTest(RecordTestCase):
                 ])
 
     def test_kind_with_a_state_and_a_not_needed_row_is_accepted(self) -> None:
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, prices pending | Review | loading | STEP-2 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, prices pending | Review | loading | STEP-2 | mockups/review.html |")
         self.assert_passes("--stage", "5")
 
     def test_not_needed_row_may_name_a_kind_that_is_not_required(self) -> None:
@@ -1816,6 +1857,7 @@ class QaCheckTest(RecordTestCase):
 
     def test_evidence_path_of_a_record_outside_the_repository(self) -> None:
         self.record = self.base / "records" / "checkout"
+        write(self.base / "records" / "DESIGN.md", "# Design\n")
         self.set_evidence("shots/address-form.png:1")
         self.assert_passes()
         self.reset()
@@ -2289,7 +2331,7 @@ class OutputTest(RecordTestCase):
             output.splitlines(),
             [
                 "stage 6, size large: no problems",
-                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, UC 1, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
+                "items: BRIEF 4, REF 0, FACT 4, ASSUME 1, REQ 3, UC 1, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
                 "decisions: evidence 2, direction 0, constraint 0, assumption 0",
                 "visual direction: inherited",
                 "open assumptions: ASSUME-1",
@@ -2305,7 +2347,7 @@ class OutputTest(RecordTestCase):
         self.edit("3-define.md", REQ_2, REQ_2.replace("| should |", "| must |"))
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | Check the total again | ` review ` | REQ-2, REQ-1 |")
         self.add_row("4-structure.md", STEP_2, "| STEP-4 | Keep the basket | Basket | REQ-3 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Basket, kept | Basket | default | STEP-4 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Basket, kept | Basket | default | STEP-4 | mockups/review.html |")
         self.edit("5-skeleton.md", STATE_3, STATE_3.replace("| STEP-2 |", "| STEP-2, STEP-3 |"))
         for kind in ("loading", "empty", "error"):
             self.add_row("5-skeleton.md", NO_ERROR, "| Basket | %s | The basket is part of the page |" % kind)
@@ -2356,7 +2398,7 @@ class OutputTest(RecordTestCase):
             lines[3:],
             [
                 "stage 6, size unknown: 3 problems",
-                "items: BRIEF 4, FACT 4, ASSUME 1, REQ 3, UC 1, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
+                "items: BRIEF 4, REF 0, FACT 4, ASSUME 1, REQ 3, UC 1, STEP 2, STATE 3, SPEC 2, CHECK 0, DECISION 2, ISSUE 1",
                 "decisions: evidence 2, direction 0, constraint 0, assumption 0",
                 "visual direction: inherited",
                 "open assumptions: ASSUME-1",
@@ -2599,7 +2641,7 @@ class StageItemTest(RecordTestCase):
 class StepScreenTest(RecordTestCase):
     def test_step_on_a_screen_without_states(self) -> None:
         self.add_row("4-structure.md", STEP_2, "| STEP-3 | See the receipt | Receipt | REQ-1 |")
-        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, receipt | Review | success | STEP-2, STEP-3 |")
+        self.add_row("5-skeleton.md", STATE_3, "| STATE-4 | Review, receipt | Review | success | STEP-2, STEP-3 | mockups/review.html |")
         message = 'STEP-3 is on the screen "Receipt", which no STATE has'
         self.assert_problems([("4-structure.md", self.line("4-structure.md", "| STEP-3 |"), message)], "--stage", "5")
         self.assert_passes("--stage", "4")
@@ -2624,7 +2666,7 @@ class ExampleBlankTest(ExampleTestCase):
             lines = []
             for line in path.read_text(encoding="utf-8").splitlines():
                 cells = line.split("|")
-                if len(cells) > 3 and re.fullmatch(r"[A-Z]+-[0-9]+", cells[1].strip()):
+                if len(cells) > 3 and re.fullmatch(r"[A-Z]+-[0-9]+", re.sub(r'<a id="[^"]*"></a>', "", cells[1]).strip()):
                     cells[2] = " "
                 lines.append("|".join(cells))
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -2632,6 +2674,17 @@ class ExampleBlankTest(ExampleTestCase):
         self.assertEqual(status, 1)
         blank = [p["file"] for p in data["problems"] if "has nothing under" in p["message"] or " has no " in p["message"]]
         self.assertEqual(set(blank), set(STAGE_NAMES.values()) - {"7-handoff.md"})
+
+
+class ExampleSectionCoverageTest(ExampleTestCase):
+    def test_a_use_case_moved_to_release_one_needs_its_specification_and_activity_diagram(self) -> None:
+        self.edit("3-define.md", "| Hear that a firing is unloaded | Member | 2 |", "| Hear that a firing is unloaded | Member | 1 |")
+        self.assert_problem(4, "3-define.md", 0, '"Use case specifications" does not name UC-4')
+        self.assert_problem(4, "4-structure.md", 0, '"Activity diagrams" does not name UC-4')
+
+    def test_visual_research_answers_every_reference(self) -> None:
+        self.edit("6-surface.md", ", [REF-1](1-frame.md#ref-1), [REF-2](1-frame.md#ref-2)", "")
+        self.assert_problem(6, "6-surface.md", 0, '"Visual research" does not name REF-1 and REF-2')
 
 
 class TemplateTest(ExampleTestCase):
@@ -2958,8 +3011,8 @@ class SpecColourTest(RecordTestCase):
 
 class PlaceholderTest(RecordTestCase):
     def add_state(self, shows: str) -> str:
-        row = "| STATE-4 | Review | success | %s | STEP-2 |" % shows
-        self.files["5-skeleton.md"] += table("| Id | Screen | Kind | Shows | Cites |", row)
+        row = "| STATE-4 | Review | success | %s | STEP-2 | mockups/review.html |" % shows
+        self.files["5-skeleton.md"] += table("| Id | Screen | Kind | Shows | Cites | Mockup |", row)
         return row
 
     def test_shows_holds_no_placeholder(self) -> None:
@@ -3273,6 +3326,7 @@ class AssumedMustTest(RecordTestCase):
 
     def add_must(self, cites: str) -> None:
         self.add_row("3-define.md", REQ_3, self.REQ_4 % cites)
+        self.add_row("3-define.md", UC_1, "| UC-2 | Be remembered | REQ-1, REQ-4 |")
 
     def add_decision(self, name: str, cells: str) -> None:
         self.files[name] += table(DECISION_HEADER, "| DECISION-2 | Accept the belief | %s | Wait for the trial |" % cells)
@@ -3324,6 +3378,7 @@ class AssumedMustTest(RecordTestCase):
             with self.subTest(priority=priority):
                 self.reset()
                 self.add_row("3-define.md", REQ_3, "| REQ-4 | A guest is remembered next time | %s | ASSUME-1 |" % priority)
+                self.add_row("3-define.md", UC_1, "| UC-2 | Be remembered | REQ-1, REQ-4 |")
                 self.assert_passes("--stage", "3")
         self.reset()
         self.add_must("ASSUME-1")
@@ -3361,8 +3416,8 @@ class ConstraintTest(RecordTestCase):
 
 class ExampleConstraintTest(ExampleTestCase):
     def test_constraint_that_loses_its_fact(self) -> None:
-        self.edit("4-structure.md", "| FACT-5, REQ-2 |", "| REQ-2 |")
-        self.assert_problem(4, "4-structure.md", self.line("4-structure.md", "| DECISION-4 |"), "type constraint must cite")
+        self.edit("4-structure.md", "| [FACT-5](2-evidence.md#fact-5), [REQ-2](3-define.md#req-2) |", "| [REQ-2](3-define.md#req-2) |")
+        self.assert_problem(4, "4-structure.md", self.line("4-structure.md", "DECISION-4 |"), "type constraint must cite")
 
 
 class OutStepTest(RecordTestCase):
@@ -3397,9 +3452,18 @@ class OutStepTest(RecordTestCase):
 
 
 class IndexTest(RecordTestCase):
-    def index(self, *args: str) -> Tuple[int, str]:
+    def raw_index(self, *args: str) -> Tuple[int, str]:
         self.build()
         return run_main("--dir", str(self.record), "--repo", str(self.repo), "--index", *args)
+
+    def index(self, *args: str) -> Tuple[int, str]:
+        status, output = self.raw_index(*args)
+        return status, re.sub(r"\[([A-Z]+-\d+)\]\([^)]*\)", r"\1", output)
+
+    def test_every_id_in_the_index_links_to_its_row(self) -> None:
+        _, output = self.raw_index()
+        self.assertIn("| [REQ-2](3-define.md#req-2): The total is visible before payment | should | "
+                      "[FACT-2](2-evidence.md#fact-2), [FACT-4](2-evidence.md#fact-4) |", output)
 
     def test_index_of_a_record_without_problems(self) -> None:
         status, output = self.index()
@@ -3520,12 +3584,249 @@ class ExampleIndexTest(ExampleTestCase):
 
     def test_a_readme_in_the_record_folder_is_not_read(self) -> None:
         readme = self.record / "README.md"
+        original = readme.read_text(encoding="utf-8")
         readme.write_text("---\nsize: huge\n---\n\n| Id | Cites |\n|---|---|\n| REQ-99 | FACT-99 |\n", encoding="utf-8")
         with_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
-        readme.unlink()
+        readme.write_text(original, encoding="utf-8")
         without_readme = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json")
         self.assertEqual(with_readme, without_readme)
         self.assertEqual(with_readme[0], 0)
+
+class ReferenceTest(RecordTestCase):
+    REFS = table(
+        "| Id | Reference | Where | Element | Take or avoid | What exactly |",
+        "| REF-1 | The kiln controller | In the studio | type | take | Two big numbers |",
+    )
+
+    def test_a_reference_row_needs_its_element_and_verdict(self) -> None:
+        self.files["1-frame.md"] += self.REFS.replace("| type | take |", "| mood | maybe |")
+        line = self.line("1-frame.md", "REF-1 |")
+        self.assert_problems([
+            ("1-frame.md", line, 'REF-1 has Element "mood"'),
+            ("1-frame.md", line, 'REF-1 has Take or avoid "maybe"'),
+        ], "--stage", "1")
+
+    def test_a_reference_belongs_in_the_frame(self) -> None:
+        self.files["2-evidence.md"] += self.REFS
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "REF-1 |"), "belongs in 1-frame.md")], "--stage", "2")
+
+    def test_a_reference_row_passes(self) -> None:
+        self.files["1-frame.md"] += self.REFS
+        self.assert_passes("--stage", "1")
+
+
+class LinkTest(RecordTestCase):
+    def test_plain_citations_are_reported_and_the_link_writer_mends_them(self) -> None:
+        self.linked = False
+        status, data = self.check("--stage", "1")
+        self.assertEqual(status, 1)
+        self.assertTrue(all("--links" in problem["message"] for problem in data["problems"]), data["problems"])
+        self.assertTrue(any("BRIEF-1 has no anchor" in problem["message"] for problem in data["problems"]))
+        status, _ = run_main("--dir", str(self.record), "--repo", str(self.repo), "--links", "--stage", "1")
+        self.assertEqual(status, 0)
+        once = snapshot(self.record)
+        run_main("--dir", str(self.record), "--repo", str(self.repo), "--links", "--stage", "1")
+        self.assertEqual(snapshot(self.record), once)
+
+    def test_written_links_point_at_the_defining_row(self) -> None:
+        self.build()
+        text = (self.record / "3-define.md").read_text(encoding="utf-8")
+        self.assertIn('| <a id="req-1"></a>REQ-1 | A person can pay without an account | must | '
+                      "[BRIEF-1](1-frame.md#brief-1), [FACT-1](2-evidence.md#fact-1) |", text)
+        self.assertIn("[REQ-1](#req-1)", text)
+
+    def test_a_link_to_the_wrong_row_is_reported(self) -> None:
+        self.build()
+        path = self.record / "3-define.md"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "[BRIEF-1](1-frame.md#brief-1), [FACT-1]", "[BRIEF-1](1-frame.md#brief-2), [FACT-1]", 1), encoding="utf-8")
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "3")
+        problems = json.loads(output)["problems"]
+        self.assertEqual([p["message"][:40] for p in problems], ["REQ-1 cites BRIEF-1 as plain text; every"])
+        self.assertEqual(status, 1)
+
+
+class UndefinedIdTest(RecordTestCase):
+    def test_an_id_in_a_sentence_or_heading_must_be_defined(self) -> None:
+        for text in ("\nThe guest path follows REQ-77.\n", "\n### UC-9 Pay later\n", "\n```mermaid\nflowchart LR\n  STEP-40 --> b\n```\n"):
+            with self.subTest(text=text):
+                self.reset()
+                self.files["4-structure.md"] += text
+                needle = [word for word in text.split() if "-" in word and word[0].isupper()][0].strip(".")
+                self.assert_problems([("4-structure.md", self.line("4-structure.md", needle), "which is not defined")], "--stage", "4")
+
+    def test_an_id_in_quoted_code_is_not_read(self) -> None:
+        self.files["4-structure.md"] += "\n```\nREQ-77 in an old note\n```\n"
+        self.assert_passes("--stage", "4")
+
+
+class MockupTest(RecordTestCase):
+    def test_a_screen_drawn_in_text_is_reported(self) -> None:
+        for sketch in ("```text\n+-----+-----+\n| Pay | Back |\n```", "```\n┌──┐\n```", "```text\n| Next firings  |\n```"):
+            with self.subTest(sketch=sketch):
+                self.reset()
+                self.files["4-structure.md"] += "\n" + sketch + "\n"
+                line = self.line("4-structure.md", sketch.splitlines()[0]) if sketch.startswith("```text") else None
+                status, data = self.check("--stage", "4")
+                found = [p for p in data["problems"] if "draws a screen in text" in p["message"]]
+                self.assertEqual(len(found), 1, data["problems"])
+                if line is not None:
+                    self.assertEqual(found[0]["line"], len(self.files["4-structure.md"].splitlines()) - len(sketch.splitlines()) + 1)
+
+    def test_layout_proposals_link_an_html_page(self) -> None:
+        self.edit("4-structure.md", SECTION_BODIES["Layout proposals"], "A puts the form first.")
+        self.assert_problems([("4-structure.md", 0, '"Layout proposals" links no HTML page')], "--stage", "4")
+        self.reset()
+        self.edit("4-structure.md", "mockups/proposal-a.html", "mockups/missing.html")
+        self.assert_problems([("4-structure.md", 0, '"mockups/missing.html" does not exist')], "--stage", "4")
+
+    def test_every_state_names_its_mockup(self) -> None:
+        cases = (
+            (" mockups/review.html#state-3 |", " |", "STATE-3 has no Mockup"),
+            ("mockups/review.html#state-3", "mockups/gone.html#state-3", '"mockups/gone.html" does not exist'),
+            ("mockups/review.html#state-3", "shots/review.png", "is not an .html file"),
+        )
+        for old, new, fragment in cases:
+            with self.subTest(new=new):
+                self.reset()
+                self.edit("5-skeleton.md", STATE_3, STATE_3.replace(old, new))
+                self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-3 |"), fragment)], "--stage", "6")
+
+    def test_a_skeleton_draws_no_screen_yet(self) -> None:
+        self.edit("5-skeleton.md", STATE_3, STATE_3.replace(" mockups/review.html#state-3 |", " |"))
+        self.assert_passes("--stage", "5")
+
+    def test_the_mockup_holds_the_state(self) -> None:
+        self.edit("5-skeleton.md", STATE_2, STATE_2.replace("address-form.html#state-2", "review.html"))
+        self.assert_problems([("5-skeleton.md", self.line("5-skeleton.md", "STATE-2 |"), 'holds no element with id="state-2"')], "--stage", "6")
+
+
+class ScreenTableTest(RecordTestCase):
+    ROW = "| 1 | The first field | REQ-1 | Errors by their field | A wizard | 5 of 5 finish |"
+
+    def screens(self) -> str:
+        return SECTION_BODIES["Screens"]
+
+    def test_the_record_passes(self) -> None:
+        self.assert_passes("--stage", "6")
+
+    def test_every_screen_of_the_states_is_drawn(self) -> None:
+        self.edit("6-surface.md", "### Review", "### Basket")
+        self.assert_problems([
+            ("6-surface.md", 0, '"Screens" has no "### Review"'),
+        ], "--stage", "6")
+
+    def test_a_screen_links_one_page_that_exists(self) -> None:
+        self.edit("6-surface.md", "[The page](mockups/review.html)", "[The page](mockups/gone.html)")
+        self.assert_problems([("6-surface.md", 0, '"mockups/gone.html" does not exist')], "--stage", "6")
+        self.reset()
+        self.edit("6-surface.md", "[The page](mockups/review.html)", "The page")
+        self.assert_problems([("6-surface.md", 0, "links 0 HTML pages")], "--stage", "6")
+
+    def test_rows_match_the_marks_on_the_page(self) -> None:
+        self.mockups["review.html"] = MOCKUPS["review.html"].replace(
+            'data-mark="1"', 'data-mark="2"')
+        self.assert_problems([
+            ("6-surface.md", 0, 'the page has no element with data-mark="1"'),
+            ("6-surface.md", 0, "the page marks 2, which the table has no row for"),
+        ], "--stage", "6")
+
+    def test_rows_are_numbered_in_order(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace(self.ROW, self.ROW.replace("| 1 |", "| 3 |"), 1)
+        self.assert_problems([
+            ("6-surface.md", 0, "numbers its rows 3; number them 1 to 1"),
+            ("6-surface.md", 0, 'the page has no element with data-mark="3"'),
+            ("6-surface.md", 0, "the page marks 1, which the table has no row for"),
+        ], "--stage", "6")
+
+    def test_a_row_is_justified_in_every_column(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace(
+            self.ROW, "| 1 | The first field | the owner liked it | Errors by their field | | 5 of 5 finish |", 1)
+        self.assert_problems([
+            ("6-surface.md", 0, 'row "1" leaves Rejected empty'),
+            ("6-surface.md", 0, 'row "1" names no item in Evidence'),
+        ], "--stage", "6")
+
+    def test_a_table_needs_its_columns(self) -> None:
+        text = self.files["6-surface.md"]
+        at = text.index("### Review")
+        self.files["6-surface.md"] = text[:at] + text[at:].replace("| Principle | Rejected |", "| Rejected |", 1).replace(
+            "| Errors by their field | A wizard |", "| A wizard |", 1)
+        self.assert_problems([("6-surface.md", 0, "the table lacks the column Principle")], "--stage", "6")
+
+
+class JourneyTest(RecordTestCase):
+    def test_a_long_journey_label_is_reported(self) -> None:
+        self.files["2-evidence.md"] += "\n```mermaid\njourney\n  title A day\n  section Morning\n    Walk to the desk and ask about room: 2: Member\n    Ask: 3: Member\n```\n"
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "Walk to the desk"), "has 35 characters")], "--stage", "2")
+
+    def test_a_long_section_is_reported_and_a_title_is_not(self) -> None:
+        self.files["2-evidence.md"] += "\n```mermaid\njourney\n  title A title that is long enough to wrap\n  section A section name far too long here\n    Ask: 3: Member\n```\n"
+        self.assert_problems([("2-evidence.md", self.line("2-evidence.md", "section A section"), "labels longer than 24 overlap")], "--stage", "2")
+
+
+class TechnologyTest(RecordTestCase):
+    def test_a_technology_outside_a_fact_or_limit_is_reported(self) -> None:
+        self.files["4-structure.md"] += "\nThe board reads from Supabase and runs on Vercel.\n"
+        self.assert_problems([("4-structure.md", self.line("4-structure.md", "Supabase"), "names Supabase and Vercel")], "--stage", "4")
+
+    def test_a_fact_or_a_limit_may_name_one(self) -> None:
+        self.add_row("2-evidence.md", FACT_3, "| FACT-5 | The shop runs on Postgres | repo | `src/checkout/form.py:2` |")
+        self.add_row("1-frame.md", "| BRIEF-4 | Shoppers who buy once or twice a year | people |", "| BRIEF-5 | It stays on Django | limit |")
+        status, data = self.check("--stage", "2")
+        self.assertFalse([p for p in data["problems"] if "names" in p["message"] and "technology" in p["message"]], data["problems"])
+
+
+class KitTest(RecordTestCase):
+    COMPONENTS = "\n## Components\n\n| Component | From | States | Used for |\n|---|---|---|---|\n| `Button` | library | default, disabled | Pay |\n"
+
+    def test_the_kit_must_exist(self) -> None:
+        self.kit.unlink()
+        self.build()
+        status, output = run_main("--dir", str(self.record), "--repo", str(self.repo), "--json", "--stage", "6")
+        self.assertIn("docs/design/kit.html does not exist", output)
+        self.assertEqual(status, 1)
+
+    def test_every_component_and_state_of_design_md_is_in_the_kit(self) -> None:
+        write(self.product_design, self.product_design.read_text(encoding="utf-8") + self.COMPONENTS)
+        self.assert_problems([("6-surface.md", 0, 'the component "Button" in docs/design/kit.html does not show disabled')])
+        write(self.product_design, self.product_design.read_text(encoding="utf-8").replace("`Button`", "Stepper"))
+        self.assert_problems([("6-surface.md", 0, 'the component "Stepper" of DESIGN.md is not in docs/design/kit.html')])
+        write(self.kit, KIT.replace('data-state="default">Pay</button>', 'data-state="default">Pay</button><button data-state="disabled" disabled>Pay</button>'))
+        write(self.product_design, self.product_design.read_text(encoding="utf-8").replace("Stepper", "`Button`"))
+        self.assert_passes()
+
+
+class EntryTest(RecordTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.files["7-handoff.md"] = HANDOFF
+
+    def test_the_record_has_an_entry_for_the_build(self) -> None:
+        self.assert_passes("--stage", "7")
+        self.entry = None
+        self.assert_problems([("AGENTS.md", 0, "the record has no AGENTS.md")], "--stage", "7")
+
+    def test_the_entry_links_the_brief_the_index_and_the_look(self) -> None:
+        self.entry = "# Agents\n\nRead [the brief](7-handoff.md) and [the plan](plan.md).\n"
+        self.assert_problems([
+            ("AGENTS.md", 0, "AGENTS.md does not link README.md"),
+            ("AGENTS.md", 0, "AGENTS.md does not link ../DESIGN.md"),
+            ("AGENTS.md", 3, 'the link to "plan.md" leads nowhere'),
+        ], "--stage", "7")
+
+
+class SectionCoverageTest(RecordTestCase):
+    def test_handoff_measures_every_outcome_and_covers_every_open_belief(self) -> None:
+        self.files["7-handoff.md"] = HANDOFF.replace("measure BRIEF-1", "measure the outcome").replace("tests ASSUME-1", "tests it")
+        self.assert_problems([
+            ("7-handoff.md", 0, '"Success metrics" does not name BRIEF-1'),
+            ("7-handoff.md", 0, '"Validation plan" or "Open design questions" does not name ASSUME-1'),
+        ], "--stage", "7")
 
 
 if __name__ == "__main__":

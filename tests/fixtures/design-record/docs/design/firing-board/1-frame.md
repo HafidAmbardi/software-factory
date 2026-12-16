@@ -9,12 +9,12 @@ confirmed: 2026-11-30
 
 | id | Kind | Statement |
 |---|---|---|
-| BRIEF-1 | problem | Members cannot tell whether the next firing has room. They ask at the desk, or loading day shows the kiln overbooked or half empty. |
-| BRIEF-2 | people | The owner reports about 40 members who throw one to three times a week, and one manager who loads the kiln. |
-| BRIEF-3 | people | The owner reports that members look for room while standing at the kiln with clay on their hands, or from home on a phone. |
-| BRIEF-4 | outcome | No firing is overbooked. Counted from the manager's loading log: pieces left out per firing, before and over the four firings after release. |
-| BRIEF-5 | limit | One 10-inch wall tablet beside the kiln, landscape, 1280 px wide, and members' phones from 375 px. |
-| BRIEF-6 | out-of-scope | Paying for firings, scheduling them, and how a member is recognised at the tablet. |
+| <a id="brief-1"></a>BRIEF-1 | problem | Members cannot tell whether the next firing has room. They ask at the desk, or loading day shows the kiln overbooked or half empty. |
+| <a id="brief-2"></a>BRIEF-2 | people | The owner reports about 40 members who throw one to three times a week, and one manager who loads the kiln. |
+| <a id="brief-3"></a>BRIEF-3 | people | The owner reports that members look for room while standing at the kiln with clay on their hands, or from home on a phone. |
+| <a id="brief-4"></a>BRIEF-4 | outcome | No firing is overbooked. Counted from the manager's loading log: pieces left out per firing, before and over the four firings after release. |
+| <a id="brief-5"></a>BRIEF-5 | limit | One 10-inch wall tablet beside the kiln, landscape, 1280 px wide, and members' phones from 375 px. |
+| <a id="brief-6"></a>BRIEF-6 | out-of-scope | Paying for firings, scheduling them, and how a member is recognised at the tablet. |
 
 ## Proposed in the request
 
@@ -26,7 +26,7 @@ confirmed: 2026-11-30
 
 ## Mind map
 
-Rests on: BRIEF-1, BRIEF-2, BRIEF-3, BRIEF-4, BRIEF-5
+Rests on: [BRIEF-1](#brief-1), [BRIEF-2](#brief-2), [BRIEF-3](#brief-3), [BRIEF-4](#brief-4), [BRIEF-5](#brief-5)
 
 ```mermaid
 mindmap
@@ -49,7 +49,7 @@ mindmap
 
 ## System context
 
-Rests on: BRIEF-2, BRIEF-5, BRIEF-6
+Rests on: [BRIEF-2](#brief-2), [BRIEF-5](#brief-5), [BRIEF-6](#brief-6)
 
 ```mermaid
 flowchart LR
@@ -63,7 +63,7 @@ flowchart LR
 
 ## Problem tree
 
-Rests on: BRIEF-1, BRIEF-4
+Rests on: [BRIEF-1](#brief-1), [BRIEF-4](#brief-4)
 
 ```mermaid
 flowchart BT
@@ -81,7 +81,7 @@ flowchart BT
 
 ## Stakeholder map
 
-Rests on: BRIEF-2
+Rests on: [BRIEF-2](#brief-2)
 
 The places are as the owner described them.
 
@@ -97,7 +97,7 @@ quadrantChart
 
 ## Current and proposed routine
 
-Rests on: BRIEF-1, BRIEF-3, BRIEF-4
+Rests on: [BRIEF-1](#brief-1), [BRIEF-3](#brief-3), [BRIEF-4](#brief-4)
 
 ```mermaid
 flowchart LR
@@ -111,9 +111,18 @@ flowchart LR
 
 ## How might we
 
-Rests on: BRIEF-1, BRIEF-3
+Rests on: [BRIEF-1](#brief-1), [BRIEF-3](#brief-3)
 
 | Question | For which cause |
 |---|---|
 | How might we let a member see the room in a firing without adding anything up? | The paper sheet nobody adds up |
 | How might we make a claim beyond the room impossible at the moment it is made? | Nothing stops a line on a full sheet |
+
+## References
+
+Rests on: [BRIEF-3](#brief-3), [BRIEF-5](#brief-5)
+
+| id | Reference | Where | Element | Take or avoid | What exactly |
+|---|---|---|---|---|---|
+| <a id="ref-1"></a>REF-1 | The kiln's own controller | In the studio | type | take | "Two big numbers I can read from the wheel" |
+| <a id="ref-2"></a>REF-2 | A class booking product the studio used before | https://example.com/class-booking | layout | avoid | "A calendar made me hunt for the free slot" |

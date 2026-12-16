@@ -17,7 +17,7 @@ The BRIEF rows, the diagrams of the frame and the material listed under "Handed 
 7. One fact per row. A row that needs "and" is two rows.
 8. Personas: one for each kind of person in the `people` rows, the one the work serves first on top. Each attribute (role, goal, frustration, where and on what they use it) names the item it is known from. An attribute known from nothing is an ASSUME, and the cell says so. Give a persona a role as its name, never a person's name, and no quote unless a `users` fact holds the words.
 9. Empathy map, for the first persona, from the same rows.
-10. A day in the calendar: the first persona's day or week as a Mermaid `journey`, with the moments the problem touches. Scores are guesses until a `users` fact backs them.
+10. A day in the calendar: the first persona's day or week as a Mermaid `journey`, with the moments the problem touches. Scores are guesses until a `users` fact backs them. Keep each task and section label to 24 characters or fewer, because longer labels overlap when the diagram is drawn; the detail goes in a table under it. The check counts them.
 11. Journey as-is and to-be: two `journey` diagrams over the same stages, and the table under them. The to-be column says what must be true, not how a screen does it.
 
 ## What not to write

@@ -14,7 +14,7 @@ critiqued:
 
 ## Critique of the built screens
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the critique goes in the front matter as critiqued. -->
+<!-- Ids run across the whole record: continue from the highest ISSUE of the earlier pages. Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. The date of the critique goes in the front matter as critiqued. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|

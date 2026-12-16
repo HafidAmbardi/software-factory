@@ -38,13 +38,13 @@ Read a stage file only when that stage starts. Copy its template from `${CLAUDE_
 
 | # | Stage file | Its sections, in order | Who decides |
 |---|---|---|---|
-| 1 | [stages/1-frame.md](stages/1-frame.md) | Problem statement (BRIEF), mind map, system context, problem tree, stakeholder map, current and proposed routine, how might we | owner |
+| 1 | [stages/1-frame.md](stages/1-frame.md) | Problem statement (BRIEF), mind map, system context, problem tree, stakeholder map, current and proposed routine, how might we, the owner's references (REF) | owner |
 | 2 | [stages/2-evidence.md](stages/2-evidence.md) | Facts and assumptions (FACT, ASSUME), personas, empathy map, a day in the calendar, journey as-is and to-be | flow |
 | 3 | [stages/3-define.md](stages/3-define.md) | Roles and scope, requirements from evidence to feature (REQ), actors, use case diagram, use case inventory (UC), release timeline, use case specifications, DECISION | owner |
-| 4 | [stages/4-structure.md](stages/4-structure.md) | Activity diagrams, process as-is and to-be, domain and data model, state machines, sequence diagrams, architecture, design principles, layout proposals, decision matrix, sitemap, flows (STEP), screen flow, navigation rules, order of content, DECISION | flow |
-| 5 | [stages/5-skeleton.md](stages/5-skeleton.md) | Prioritisation, every state of every screen with its real words (STATE), system states, DECISION, one inspection (ISSUE) | flow |
-| 6 | [stages/6-surface.md](stages/6-surface.md) | Visual research, directions and their critique, the design system and its tokens, the specification (SPEC), contrast, accessibility checklist | owner picks the direction |
-| 7 | [stages/7-handoff.md](stages/7-handoff.md) | Existing and proposed, open design questions, validation plan, success metrics, gaps and conflicts, brief for the build | flow; the owner reads the record |
+| 4 | [stages/4-structure.md](stages/4-structure.md) | Activity diagrams, process as-is and to-be, domain model, state machines, sequence diagrams, design principles, layout proposals as HTML wireframes, decision matrix, sitemap, flows (STEP), screen flow, navigation rules, order of content, DECISION | flow |
+| 5 | [stages/5-skeleton.md](stages/5-skeleton.md) | Prioritisation, every state of every screen with its real words and its grey-box HTML mockup (STATE), system states, DECISION, one inspection (ISSUE) | flow |
+| 6 | [stages/6-surface.md](stages/6-surface.md) | Visual research, directions and their critique, more directions if the owner asks, the tuning page, the design system, its tokens and its component kit, the specification (SPEC), contrast, accessibility checklist | owner picks and tunes the direction |
+| 7 | [stages/7-handoff.md](stages/7-handoff.md) | Existing and proposed, open design questions, validation plan, success metrics, gaps and conflicts, brief for the build, and `AGENTS.md`, the build's entry to the record | flow; the owner reads the record |
 | 8 | [stages/8-qa.md](stages/8-qa.md) | After the build: proof that each specification was built (CHECK), and the critic's look at the screens | flow; the owner sees the screenshots |
 
 Each stage must pass the check with its number before the next one starts.
@@ -55,7 +55,17 @@ The check is one command. Run it from the repository root and read its output:
 
 Exit status 0 means the stage passed. Each problem is one line that says what to repair. The check also reads the files of later stages when they exist, so a later file that is half written shows up in the run of an earlier stage. The script's module docstring lists every rule, for when a line does not.
 
-The record is the documentation, and it is written step by step: one section at a time in the order of the template, one page for each stage, and each rests on what stands before it. When a stage passes, run the check again with `--index` and save what it prints as `README.md` in the record folder. Commit the stage's page with it, and tell the owner in one line where the page is and what it settled. The index lists the pages and shows, for every requirement, what it rests on and what was built from it.
+The record is the documentation, and it is written step by step: one section at a time in the order of the template, one page for each stage, and each rests on what stands before it. When a stage's page is written, run the check with `--links` once: it puts an anchor on every item row and turns every id the record names into a link to its row, so each citation can be clicked and followed. The check fails on a citation that is not such a link. When a stage passes, run the check again with `--index` and save what it prints as `README.md` in the record folder. Commit the stage's page with it.
+
+## Showing the work in the chat
+
+The owner reads the record in the chat, not only in the repository. After each stage passes, and again at the end of stage 7:
+
+- link every page and file the stage wrote, as a path the owner can click, with one line on what it settled;
+- show what the stage drew: the mockups' screenshots, and the HTML pages themselves, sent to the owner as files with the host's tool for sending files, or published as a page when the host has no such tool. A screen described in words, or drawn in text characters, is not shown;
+- at a point where the owner decides (stages 1, 3 and 6), ask with the host's question tool when it has one, one decision per question, the recommended answer first.
+
+A screen is always drawn as HTML: a grey-box wireframe in stages 4 and 5, a rendered direction in stage 6. Each lives in `mockups/` in the record folder, carries the real words in its markup so a later session can read it as text, and has its screenshot in `shots/`. The page that discusses it links the HTML and shows the screenshot. The check fails on a screen sketched in a fenced text block.
 
 ## Rules that hold in every stage
 
@@ -66,6 +76,8 @@ The record is the documentation, and it is written step by step: one section at 
 - When the check fails, repair the record's content: add the missing fact, state or check, or drop the item that has no ground. Never add a citation to an item it does not rest on, never mark something `synthetic` as another class, and never edit the check or skip a stage.
 - When a later stage shows that an earlier item is wrong, change the earlier file first, then rerun the check for every stage from that file onward. A DECISION may cite the ISSUE of a later stage that changed it.
 - The owner answers at three points: the frame in stage 1, the trade-offs in stage 3, the visual direction in stage 6. At the end of stage 7 the owner reads the record, and asking for the build is their yes to it. Two things add one more: a change to a BRIEF row, or to what a REQ says or its priority, after which that file's `confirmed` date becomes the day of the new yes; and an issue of severity 3 or 4 that is not fixed. A yes answers what is in front of the owner at that point. "Do what you recommend", said earlier, is not one.
+- The designer decides what a person sees and does, never how it is built. No framework, hosting, database, vendor, package or architecture is chosen in the record: the full lane's design step and `docs/adr/` own those, at the build. A technology may stand only in a FACT about what exists or in a BRIEF limit the owner set; the check fails on one anywhere else.
+- Ids run across the whole record. A new page continues every prefix from the highest id the earlier pages hold, so the DECISION of stage 4 after DECISION-7 of stage 3 is DECISION-8. Every id the record names, in a table, a heading, a diagram or a sentence, is defined by exactly one row; the check fails otherwise.
 - Everything else the flow decides. Where it chose between alternatives and the owner might have chosen the other, it writes a DECISION row with `By` set to `agent`, so the owner can see it and overrule it. Where the evidence leaves one answer, citing the fact is enough.
 - A wish the owner adds later is a proposal like those of the request. Write it under "Proposed in the request" in the frame, with its date, take it through stage 3 as a requirement or as `out`, and ask for the yes to that table again.
 - A DECISION has a type. `evidence` cites a FACT or an ISSUE. `assumption` cites an ASSUME. `constraint` cites the limit that forces it: a `limit` row of the frame, or a fact about the device, the code or the platform. `direction` is a choice of taste, and only the owner makes one.
@@ -87,7 +99,7 @@ A later session does not repeat what a record settled. Before any work on the pr
 
 The owner starts this skill with a prompt, and the designer stops after stage 7 with the record on a branch and a pull request that holds only the record. Nothing is built. To build, the owner asks for it, by name or as "build `docs/design/<slug>`", and the request takes the full lane:
 
-1. The lane's clarify and design steps are already done: the record took their place. Read the brief in `7-handoff.md` and the pages it names. A question the record leaves open is in "Open design questions"; ask the owner only those that block the part being built.
+1. The lane's clarify step is already done: the record took its place. Start at the record's `AGENTS.md`, which leads to the brief in `7-handoff.md` and the pages it names. The lane's design step still runs for what the record leaves to the build: the framework, the storage, the packages, the architecture, each recorded in `docs/adr/`. A question the record leaves open is in "Open design questions"; ask the owner only those that block the part being built.
 2. The lane's size and build steps and its verify step. The build reads `6-surface.md` as its specification and the `Done when` column of `3-define.md` for its tests. Build every screen with the `frontend-design` skill, with `DESIGN.md` and the design tokens as its brief, so the craft that drew the direction also builds it.
 3. Stage 8, once, over the whole record.
 4. The lane's review, pull request and findings steps.
@@ -97,5 +109,7 @@ When the full lane offered the flow and the owner said yes, the designer runs fi
 When the work needs more than one session, the record is the input to the specification the lane asks the owner to start. That specification ends with one more ticket, blocked by all the others: stage 8. The other tickets skip stage 8, because its check wants every specification shown as built.
 
 When the build shows that a page of the record is wrong, change that page first, rerun the check from its stage, and say so in the pull request.
+
+When the owner asks to see more designs, at any point after stage 6, it is a new round of stage 6 steps 3 to 6 on the record that exists, not a new record.
 
 Done when the check exits 0 at stage 7 for the designer, and at stage 8 with the pull request holding what stage 8 lists for the build.

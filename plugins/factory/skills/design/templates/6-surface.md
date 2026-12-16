@@ -30,15 +30,21 @@ Rests on:
 
 ## Critique
 
-<!-- Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. With direction new, the date of the critique goes in the front matter as critiqued. -->
+<!-- Ids run across the whole record: continue from the highest ISSUE of the earlier pages. Severity 0 to 4. Status: open, fixed or accepted; an accepted issue gives its reason in the Issue cell. With direction new, the date of the critique goes in the front matter as critiqued. -->
 
 | id | Issue | Severity | Status | Cites |
 |---|---|---|---|---|
 | ISSUE-1 | | | | |
 
+## Tuning
+
+<!-- The tuning page: the key screen with every direction as a preset and a control for each value a direction may change (typeface, colour, gradient, texture, radius, density, motion, the bold element's own settings). Link it, say where it runs, and paste below, as given, the settings the owner sent back. The tokens take their values from them. -->
+
+Rests on:
+
 ## Decisions
 
-<!-- The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
+<!-- Ids run across the whole record: continue from the highest DECISION of the earlier pages. The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
 
 | id | Decision | Type | By | Cites | Principle | Rejected | Test |
 |---|---|---|---|---|---|---|---|
@@ -46,7 +52,7 @@ Rests on:
 
 ## Design system
 
-<!-- What `docs/design/DESIGN.md` and the token file now hold because of this work: token groups, components and the packages and skills in use. -->
+<!-- What `docs/design/DESIGN.md`, the token file and the component kit `docs/design/kit.html` now hold because of this work: token groups and components. Packages are the build's choice. -->
 
 Rests on:
 

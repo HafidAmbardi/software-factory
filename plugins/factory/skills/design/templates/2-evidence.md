@@ -38,7 +38,7 @@ Rests on:
 
 ## A day in the calendar
 
-<!-- The first persona's day or week, with the moments the problem touches. A score is a guess until someone was watched. -->
+<!-- The first persona's day or week, with the moments the problem touches. A score is a guess until someone was watched. A label has at most 24 characters, or the drawn labels overlap: put the detail in a table under the diagram. -->
 
 Rests on:
 

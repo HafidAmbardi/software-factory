@@ -14,7 +14,8 @@ Everything before it. This stage adds no requirement, no screen and no look. Cop
 4. Success metrics: one row per `outcome` of the frame, with where the number is counted and the target the owner named. An outcome nobody can count yet says what would have to be recorded first.
 5. Gaps and conflicts. Read the record once from the first page with one question: where do two items disagree, and what does no item cover? A term with two meanings, a requirement no use case serves, a state of a state machine no screen shows, a rule a later page contradicts. Mend in the earlier page what the record can settle, rerun the check, and list here what needs the owner, with a proposed answer.
 6. Brief for the build: the pages that are the specification (`3-define.md` for the tests, `4-structure.md` for the behaviour and the data, `5-skeleton.md` for the words, `6-surface.md` and the product's `DESIGN.md` and token file for the look), the order of the releases, the decisions that must not be made again, and the questions of step 2 that block a part.
-7. Write the record's index, as `SKILL.md` describes, and show the owner the record: the index, the key screen's chosen direction, the open questions and the gaps. This is the designer's result.
+7. Write `AGENTS.md` in the record folder from `templates/AGENTS.md`: the entry a build session reads first, which leads to the brief, the index, `DESIGN.md`, the tokens, the kit and the pages. The check fails while it is missing or a link in it leads nowhere. Tell the product's own `AGENTS.md` where it is, in one line under "Where things are", when it does not say so yet.
+8. Write the record's index, as `SKILL.md` describes, and show the owner the record in the chat: a link to every page, to `AGENTS.md` and to the kit; the key screen's chosen direction and the kit as pictures; the open questions and the gaps. This is the designer's result.
 
 ## Limits
 
@@ -25,6 +26,8 @@ Everything before it. This stage adds no requirement, no screen and no look. Cop
 
 - Every `outcome` of the frame has a row in "Success metrics".
 - Every open ASSUME is in the validation plan or in the open questions.
+- `AGENTS.md` in the record folder leads a build to the brief, the index and `DESIGN.md`, and every link in it works.
+- The owner has seen, in the chat, a link to every page and the pictures of the chosen direction and the kit.
 - The check in [SKILL.md](../SKILL.md#stages), with `--stage 7`, exits 0.
 
 The designer's work ends here. A build starts from the brief, when the owner asks for one.

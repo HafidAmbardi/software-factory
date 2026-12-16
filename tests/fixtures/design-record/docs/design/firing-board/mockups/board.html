@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Board: every state</title>
+<style>body{font-family:system-ui;margin:24px;color:#222}section{border:1px solid #bbb;margin:0 0 16px;padding:12px}</style></head>
+<body>
+<main>
+  <section id="state-1" data-kind="default">
+    <h2>Board, default</h2>
+    <p>Three firings side by side, soonest on the left. Each: the count &quot;5 halves free&quot;, &quot;Glaze, cone 6&quot;, &quot;Loads Thu 17 Dec&quot;, and its six shelves as two halves each. Free halves can be tapped.</p>
+  </section>
+  <section id="state-2" data-kind="success">
+    <h2>Board, success</h2>
+    <p>The member's halves read &quot;Yours&quot;. The count has dropped by the number claimed.</p>
+  </section>
+  <section id="state-3" data-kind="partial">
+    <h2>Board, partial</h2>
+    <p>A full firing reads &quot;Full&quot; where the count was, then &quot;Next glaze: Tue 22 Dec&quot;. That firing is marked.</p>
+  </section>
+  <section id="state-4" data-kind="loading">
+    <h2>Board, loading</h2>
+    <p>Three sets of empty shelves. No counts, no words.</p>
+  </section>
+  <section id="state-5" data-kind="empty">
+    <h2>Board, empty</h2>
+    <p>&quot;No firings are scheduled. The manager adds them: ask at the desk.&quot;</p>
+  </section>
+  <section id="state-6" data-kind="error">
+    <h2>Board, error</h2>
+    <p>&quot;Can't reach the studio's server. Trying again every 30 seconds.&quot; Button: &quot;Try now&quot;.</p>
+  </section>
+  <section id="state-7" data-kind="offline">
+    <h2>Board, offline</h2>
+    <p>The last known board. &quot;As of 14:05. Claiming is off until the tablet is back online.&quot; Free halves cannot be tapped.</p>
+  </section>
+</main>
+</body>
+</html>

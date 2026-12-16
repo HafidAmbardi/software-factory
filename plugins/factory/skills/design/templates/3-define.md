@@ -68,7 +68,7 @@ Rests on:
 
 ## Decisions
 
-<!-- One row per choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. -->
+<!-- Ids run across the whole record: continue from the highest DECISION of the earlier pages. One row per choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. -->
 
 | id | Decision | Type | By | Cites | Rejected |
 |---|---|---|---|---|---|

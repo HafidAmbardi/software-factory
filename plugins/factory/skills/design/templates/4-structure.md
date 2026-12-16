@@ -26,7 +26,7 @@ flowchart LR
 
 ## Domain and data model
 
-<!-- The things a person acts on and how they relate, in the words of the code and the glossary. -->
+<!-- The things a person acts on and how they relate, in the words a person reads and the glossary uses. No tables, keys, storage or services: how data is kept is the build's choice. -->
 
 Rests on:
 
@@ -54,16 +54,6 @@ Rests on:
 sequenceDiagram
 ```
 
-## Architecture
-
-<!-- The parts that exist and the parts the work adds, and what runs where. -->
-
-Rests on:
-
-```mermaid
-flowchart TB
-```
-
 ## Design principles
 
 <!-- Three to five, each one sentence that would be wrong for another product. -->
@@ -76,7 +66,7 @@ Rests on:
 
 ## Layout proposals
 
-<!-- Two or three structures that differ in where the task starts or how many screens it crosses. Each: a name, one line, and a sketch in boxes with real words in a fenced text block. -->
+<!-- Two or three structures that differ in where the task starts or how many screens it crosses. Each: a name, one line, a link to its wireframe in mockups/ (grey boxes, real words, the browser's own typeface, no colour), and its screenshot below the link. Never a sketch in text characters. -->
 
 Rests on:
 
@@ -144,7 +134,7 @@ Rests on:
 
 ## Decisions
 
-<!-- The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
+<!-- Ids run across the whole record: continue from the highest DECISION of the earlier pages. The justification of every choice made in this stage. Type: evidence, direction, constraint or assumption. By: owner or agent. Principle: a row of "Design principles" or a named rule, or "none". Test: how the validation plan will check it, with a pass mark, or "none" and why. -->
 
 | id | Decision | Type | By | Cites | Principle | Rejected | Test |
 |---|---|---|---|---|---|---|---|

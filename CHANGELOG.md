@@ -2,6 +2,12 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+### Changed
+
+- **Tickets built side by side stay apart.** The owner asked to "make a software factory PR to improve the stuff you've found as well, taking into account what causes reverts, slowing down, low code quality, etc". On the first big run, 26 tickets with 5 to 7 agents at once on 10 cores, ticket branches were stacked on unmerged branches and merged into each other, so one inherited test failure was fixed three times; generated code was merged by hand; the full verify, about 35 minutes under load, ran two or three times per pull request; and more than 4 agents drove the load to 15 to 20. The Queue lane now gives each subagent `skills/intake/parallel.md`, read only by the queue: every ticket branches from the default branch, a sibling's branch is never merged in, a ticket that needs another waits for its merge, generated files are generated again rather than merged, the full verify runs once per pull request plus the merge gate, and `queue.wip_limit` stays within what the machine can carry. A new eval case, `intake-queue-separate-branches`, has not run.
+
 ## 0.5.1 (2026-12-17)
 
 The design check refuses stray screenshots. The unit tests pass, and the check found the three strays in the owner's own record at the commit that still held them.

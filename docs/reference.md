@@ -70,7 +70,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `protected_paths` | Globs an agent must never edit to make a check pass (for example an acceptance suite). |
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
-| `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
+| `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once, which is also how many tickets the queue builds at once; keep it at or under the number of full verify runs the machine carries at once. Attempts per ticket before it is labelled `ready-for-human`. |
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
 | `trust_level` | 0: you merge everything. 1: a pull request of the fast lane may auto-merge when checks pass. 2: so may every pull request that touches no risk path. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |

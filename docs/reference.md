@@ -29,7 +29,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 | `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
 | `docs/design/<slug>/1-frame.md` to `8-qa.md`, `README.md` | design | The design record of one piece of user interface work, one page for each stage, and its index (section 6) |
-| `docs/design/<slug>/shots/` | design | Screenshots of the mockups, the directions and the built screens. They show seed or invented data only |
+| `docs/design/<slug>/shots/` | design | Screenshots of the mockups, the directions and the built screens. They show seed or invented data only, and a build never works from them: a screen is built from its page in `mockups/` |
 | `docs/design/<slug>/mockups/` | design | The record's screens as HTML: the lo-fi layout proposals of stage 4; in stage 6 the directions on the sample screens, the tuning page, and every screen in full with its components numbered |
 | `docs/design/<slug>/AGENTS.md` | design | The build's entry to the record: what to read, in what order |
 | `docs/design/kit.html` | design | The component kit: every component of `DESIGN.md` in every state, from the tokens |

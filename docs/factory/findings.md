@@ -36,6 +36,7 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-18 | guard | the gate saw `gh pr create` only, and a cloud session opens its pull request through `gh api` or a connector's tool; a reviewer found it before any session did | plugins/factory/hooks/guard_bash.py -> decision 0024
 - 2026-12-17 | checks | the advice for quick runs named related tests without saying that they follow imports only; in a product the quick run missed one of eight planted faults, in a file that a test opens by its path | plugins/factory/skills/setup/playbooks/checks.md -> decision 0024
 - 2026-12-17 | verify | the full lane ran the full verify before the review, so every fix called for another run: 87 runs for about 18 pull requests in one session of a product | plugins/factory/skills/intake/lanes.md -> decision 0024
 - 2026-12-17 | verify | nothing remembered a pass, so the agent, the orchestrator and the merge each ran the same checks on the same content; setup wrote an all-or-nothing verify and never asked which files a check reads | plugins/factory/skills/setup/templates/scripts/verify -> decision 0024

@@ -26,7 +26,7 @@ So a product repo lists its checks with the files each one reads. `scripts/check
 - Only passes are remembered, so a failure is always shown again.
 - A flaky check that passed once counts as passed for that content. `--fresh` runs it again.
 - The memory is a file that an agent could write by hand. The gate is against forgetting, not against deceit.
-- A pull request opened in the browser, or by a tool other than the shell, does not pass the gate.
+- The gate sees `gh`, `gh api` and a connector's `create_pull_request` tool. A pull request opened in the browser or with `curl` does not pass it.
 
 ## Evidence
 

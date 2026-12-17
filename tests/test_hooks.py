@@ -923,9 +923,20 @@ class GuardBashTest(HookTestCase):
             "gh pr \\\n  create --fill",
             "gh pr create -Hfeature/health",
             "gh pr create -t'Fix the thing'",
+            "gh api repos/o/r/pulls -X POST -f title=x",
+            "gh api /repos/{owner}/{repo}/pulls -f title=x -f head=work -f base=main",
+            "gh api --method=post repos/o/r/pulls --input body.json",
+            "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
         ):
             with self.subTest(command=command):
                 self.assertEqual(self.refusal(command)[1:], ["MISSING no proof"])
+
+    def test_the_tool_of_a_connector_passes_the_same_gate(self) -> None:
+        tool = "mcp__github__create_pull_request"
+        self.gate_answers("exit 1")
+        self.assertEqual(self.decision_for("", tool_name=tool), "deny")
+        self.gate_answers("exit 0")
+        self.assertIsNone(self.decision_for("", tool_name=tool))
 
     def test_a_pull_request_in_the_same_command_as_its_commit_is_denied(self) -> None:
         self.gate_answers("exit 0")
@@ -937,7 +948,8 @@ class GuardBashTest(HookTestCase):
         self.gate_answers("exit 1")
         for command in (
             "gh pr view 7", "gh pr create --help", "gh pr ready 7 --undo", "echo 'gh pr create'", "git status",
-            "git commit -m 'run gh pr create later'",
+            "git commit -m 'run gh pr create later'", "gh api repos/o/r/pulls", "gh api repos/o/r/pulls -X GET -f state=all",
+            "gh api repos/o/r/pulls/7/comments -f body=x",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self.decision_for(command))

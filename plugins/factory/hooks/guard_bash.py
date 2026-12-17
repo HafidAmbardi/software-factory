@@ -133,7 +133,12 @@ SECONDS_TO_FOLLOW = 3
 SECONDS_FOR_THE_GATE = 20
 GATE_CLOSED = 1
 MOVES_HEAD = {"commit", "merge", "switch", "checkout", "rebase", "pull", "reset", "cherry-pick", "revert", "am"}
-PULL_REQUEST_WORDS = (re.compile(r"\bgh\b"), re.compile(r"\bpr\b"), re.compile(r"\b(?:create|new|ready)\b"))
+PULL_REQUEST_WORDS = re.compile(r"\bpr\b[\s\S]*\b(?:create|new|ready)\b|\bapi\b[\s\S]*(?:pulls|PullRequest)")
+PULLS_ENDPOINT = re.compile(r"(?:^|/)repos/[^/]+/[^/]+/pulls/?$")
+READY_MUTATION = re.compile(r"\b(?:createPullRequest|markPullRequestReadyForReview)\b")
+METHOD = re.compile(r"(?:-X|--method=)?(GET|HEAD|POST)", re.IGNORECASE)
+SENDS_FIELDS = {"-f", "-F", "--field", "--raw-field", "--input"}
+PULL_REQUEST_TOOL = re.compile(r"mcp__.*__create_pull_request")
 
 
 def matches_allow_list(command: str, allow_patterns: Any) -> bool:
@@ -259,6 +264,19 @@ def merges_on_github(arguments: List[str], names_merge_mutation: bool) -> bool:
     if "graphql" in names:
         return names_merge_mutation
     return any(map(MERGE_ENDPOINT.search, names)) and any(map(PUT.fullmatch, arguments))
+
+
+def opens_pull_request(arguments: List[str], names_ready_mutation: bool) -> bool:
+    options, names = options_and_names(arguments)
+    if names[:1] == ["pr"] and names[1:2] in (["create"], ["new"], ["ready"]):
+        return "-h" not in arguments and not options & {"--help", "--undo", "--dry-run"}
+    if names[:1] != ["api"]:
+        return False
+    if "graphql" in names:
+        return names_ready_mutation
+    methods = {match.group(1).upper() for match in map(METHOD.fullmatch, arguments) if match}
+    sends = "POST" in methods or (not methods and bool(options & SENDS_FIELDS))
+    return sends and any(map(PULLS_ENDPOINT.search, names))
 
 
 def joined(directory: str, target: str) -> str:
@@ -389,15 +407,11 @@ def pull_requests_opened(command: str, directory: str) -> Tuple[Set[str], bool]:
     checkouts: Set[str] = set()
     moves_first = False
     moves = False
+    names_ready_mutation = READY_MUTATION.search(command) is not None
     for program, arguments, where in program_calls(command, directory, Checkouts()):
         if program == "git":
             moves = moves or git_call(arguments, where)[0] in MOVES_HEAD
-        elif program == "gh":
-            options, names = options_and_names(arguments)
-            if names[:1] != ["pr"] or names[1:2] not in (["create"], ["new"], ["ready"]):
-                continue
-            if "-h" in arguments or options & {"--help", "--undo", "--dry-run"}:
-                continue
+        elif program == "gh" and opens_pull_request(arguments, names_ready_mutation):
             checkouts.add(checkout_root(where))
             moves_first = moves_first or moves
     return checkouts, moves_first
@@ -412,7 +426,7 @@ def not_ready(missing: str) -> Dict[str, Any]:
 
 
 def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(gate, str) or not gate.strip() or not all(word.search(command) for word in PULL_REQUEST_WORDS):
+    if not isinstance(gate, str) or not gate.strip() or not PULL_REQUEST_WORDS.search(command):
         return None
     cannot_tell = decision(
         "ask", "The factory guard cannot tell whether this pull request is ready, because its gate did not answer."
@@ -501,10 +515,13 @@ def main() -> int:
     root, config = found
     if hook_context.setting(config, "hooks", "guard_bash", True) is False:
         return 0
-    if payload.get("tool_name") != "Bash":
-        return 0
+    tool_name = str(payload.get("tool_name"))
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if PULL_REQUEST_TOOL.fullmatch(tool_name):
+        command = "gh pr create"
+    elif tool_name != "Bash":
+        return 0
     if not isinstance(command, str) or not command.strip():
         return 0
     if matches_allow_list(command, hook_context.setting(config, "guard", "allow", [])):

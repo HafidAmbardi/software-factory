@@ -74,27 +74,27 @@ A question is answered directly. A request that changes files goes to intake, wh
 
 | Lane | For | What happens | Checked by |
 |---|---|---|---|
-| **fast** | a small change with a clear result | the change, test first if behaviour changes | quick verify, one reviewer |
-| **bug** | something that worked and is now broken | a failing test, then the fix | full verify, one reviewer |
-| **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | full verify, two or three reviewers |
+| **fast** | a small change with a clear result | the change, test first if behaviour changes | one reviewer, full verify |
+| **bug** | something that worked and is now broken | a failing test, then the fix | one reviewer, full verify |
+| **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | two or three reviewers, full verify |
 | **queue** | tickets that the sweep finds ready, or that you name | a worktree, a lane and a draft pull request per ticket | the checks of that lane |
 
-Every lane ends the same way: `scripts/verify` passes, a review runs for at most two rounds, and a pull request opens with its evidence. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
+Every lane ends the same way: a review runs for at most two rounds, the change is shown working in the running application, `scripts/verify` passes once, and a pull request opens with its evidence. The guard refuses the pull request while one of these is missing. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
 
 ```mermaid
 flowchart LR
   accTitle: The path of one request
-  accDescr: Intake sends a request that changes files to the fast, bug, full or queue lane. Every lane ends in the verify command, a review and a pull request, which you merge.
+  accDescr: Intake sends a request that changes files to the fast, bug, full or queue lane. Every lane ends in a review, proof from the running application, the verify command and a pull request, which you merge.
   request([Your request]) --> intake{Intake}
   intake -- fast --> fast[Make the change]
   intake -- bug --> bug[Failing test, then the fix]
   intake -- full --> full[Questions, design check, tests first]
   intake -- queue --> queue[One worktree per ticket]
-  fast --> verify[scripts/verify]
-  bug --> verify
-  full --> verify
-  queue --> verify
-  verify --> review[Review] --> pr[Pull request] --> you([You merge])
+  fast --> review[Review]
+  bug --> review
+  full --> review
+  queue --> review
+  review --> proof[Walk through the app] --> verify[scripts/verify, once] --> pr[Pull request] --> you([You merge])
 ```
 
 The [full diagram](docs/architecture.md#the-path-of-one-request) has every step, and the [glossary](GLOSSARY.md) defines the words.

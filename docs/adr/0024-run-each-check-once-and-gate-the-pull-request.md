@@ -17,7 +17,7 @@ So a product repo lists its checks with the files each one reads. `scripts/check
 - Turborepo, Nx or Wireit: they remember by content too, but describe packages of JavaScript, and a product repo may have none.
 - mise tasks with `sources`: one memory for each checkout, so each worktree starts again.
 - The result caches of the tools themselves, such as Go's: kept, and better than anything above where they exist. Most linters, type checkers and builds have none.
-- A small script with declared inputs (chosen). It is custom code, about 450 lines with the gate.
+- A small script with declared inputs (chosen). It is custom code, about 700 lines with the gate.
 
 ## Consequences
 

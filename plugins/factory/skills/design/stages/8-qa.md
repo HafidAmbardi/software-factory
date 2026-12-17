@@ -4,7 +4,7 @@ After the build: show that what was specified is what was built, and look at it 
 
 ## Builds on
 
-SPEC rows and the built product. The lane's verify step has passed; accessibility scans, performance and behaviour tests belong to the verify command and are not repeated here.
+SPEC rows and the built product. The quick verify command passes. Accessibility scans, performance and behaviour tests belong to the verify command and are not repeated here.
 
 ## Steps
 

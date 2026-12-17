@@ -57,12 +57,12 @@ Four upstream tools, all free: osv-scanner is under Apache-2.0, the others under
 
 | Tool and version | Finds | Runs in | Command | Network |
 |---|---|---|---|---|
-| [Betterleaks](https://github.com/betterleaks/betterleaks) 1.10.1 | secrets in the git history, except in the changes of a merge commit | `full()`, and `scripts/pre-push` for new commits | `betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -` | none |
-| [zizmor](https://docs.zizmor.sh/usage/) 1.33.1 | unsafe workflow files | `full()` | `zizmor --offline --strict-collection --collect=workflows .` | none |
+| [Betterleaks](https://github.com/betterleaks/betterleaks) 1.10.1 | secrets in the git history, except in the changes of a merge commit | a check of the full verify, and `scripts/pre-push` for new commits | `betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -` | none |
+| [zizmor](https://docs.zizmor.sh/usage/) 1.33.1 | unsafe workflow files | a check of the full verify | `zizmor --offline --strict-collection --collect=workflows .` | none |
 | [osv-scanner](https://google.github.io/osv-scanner/usage/) 2.7.1 | dependencies with a known vulnerability | a CI step | `osv-scanner scan -r .` | sends package names and versions to OSV.dev |
 | [Supabase CLI](https://github.com/supabase/cli/blob/v3.6.0/apps/cli/docs/supabase/issues.md) 3.6.0 | tables and views without row level security | CI steps, on Supabase only | in [database.md](database.md) | reads the local database; the CLI sends usage data unless `DO_NOT_TRACK=1` is set |
 
-A hit in `full()` fails the verify command, and so blocks the merge. The factory has run the first three only on its own small repository, where Betterleaks raised two false alarms, both invented passwords in tests. It has not run the Supabase command or the security lint rules in the stack playbooks. So the first run on a repository is a trial: drop a rule that is mostly noise there before the setup is committed, and say in the setup report which rules were kept. A clean run is not proof: each rule knows the simple cases, and `REVIEW.md` asks the reviewer for the rest.
+A hit in the full verify fails the verify command, and so blocks the merge. The factory has run the first three only on its own small repository, where Betterleaks raised two false alarms, both invented passwords in tests. It has not run the Supabase command or the security lint rules in the stack playbooks. So the first run on a repository is a trial: drop a rule that is mostly noise there before the setup is committed, and say in the setup report which rules were kept. A clean run is not proof: each rule knows the simple cases, and `REVIEW.md` asks the reviewer for the rest.
 
 - `scripts/pre-push` scans the commits that the remote you push to does not have yet. A hit stops the push, and so does a missing Betterleaks. Git does not clone hooks, so every run of `scripts/verify` puts this one in place, and each lane runs that before its push. It does not cover a push with `--no-verify`, a commit made on GitHub, or a clone where `scripts/verify` has not run or may not write to `.git/hooks`. On a branch from before setup, and in a push from outside the working folder, it says that nothing was scanned. In all these cases the scan in CI sees a secret first, after the push.
 - A pre-push hook that is there already stays. Call `scripts/pre-push "$@"` from it with a copy of its standard input, which Git LFS reads too. Where a hook manager installs that hook, also delete the `--install` line in `scripts/verify`. If the user does not want Betterleaks on their machine, delete that line and the file.
@@ -76,7 +76,7 @@ A hit in `full()` fails the verify command, and so blocks the merge. The factory
 
 ## Workflow hardening
 
-Add the zizmor line to `full()`. It reports issue text, pull request text or a branch name that reaches a shell step, an action that is not pinned to a full commit SHA, and the triggers `pull_request_target`, `workflow_run` and `issue_comment`. An agent job that answers comments needs the last one. Mark that line `# zizmor: ignore[dangerous-triggers]` and add the reason.
+Add the zizmor line as a check, with the input `.github/**`. It reports issue text, pull request text or a branch name that reaches a shell step, an action that is not pinned to a full commit SHA, and the triggers `pull_request_target`, `workflow_run` and `issue_comment`. An agent job that answers comments needs the last one. Mark that line `# zizmor: ignore[dangerous-triggers]` and add the reason.
 
 That mark silences the rule for every trigger in the file. zizmor also passes whatever `permissions` a job lists for itself, and the list at the top of a file with one job. So apply all of these to every workflow file by hand:
 

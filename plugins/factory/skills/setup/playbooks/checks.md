@@ -8,7 +8,8 @@
 2. `inputs` holds every file the command reads, also those outside its package: fixtures that another language owns, a generated contract, a linked package. Look for them with a search for `../` in the tests. A test that walks the whole repository has the input `**`.
 3. `shared` holds what changes every answer: tool versions and the root lockfile.
 4. `inert` holds files that no listed check needs, such as notes and records. Leave out a file you are not sure of. A file that nothing names runs every check, which is slow and safe.
-5. `"quick": false` goes on what takes minutes. `max_age_hours` goes on a check that asks the outside world, such as an advisory scan. `varies_with` goes on a check that compares with another commit.
+5. `"quick": false` goes on what takes minutes. Where the test runner can pick the tests related to a change, as `vitest run --changed` does, add it as a second check with `"quick": "only"`: the quick run takes the related tests, the full run the whole suite. `max_age_hours` goes on a check that asks the outside world, such as an advisory scan. `varies_with` goes on a check that compares with another commit. `"alone": true` goes on a check that writes files another check reads.
+6. A check that passes when its tool is missing is remembered as a pass. Put a test for each such tool in `setup`, so that the run fails instead.
 
 ## Prove the inputs
 

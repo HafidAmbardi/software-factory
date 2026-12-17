@@ -909,9 +909,19 @@ class GuardBashTest(HookTestCase):
             "gh pr ready 7",
             "GH_TOKEN=x gh -R o/r pr create",
             "url=$(gh pr create --fill)",
+            "gh pr new --fill",
+            "gh pr -R o/r create",
+            "gh pr \\\n  create --fill",
+            "gh pr create -Hfeature/health",
+            "gh pr create -t'Fix the thing'",
         ):
             with self.subTest(command=command):
                 self.assertEqual(self.refusal(command)[1:], ["MISSING no proof"])
+
+    def test_a_pull_request_in_the_same_command_as_its_commit_is_denied(self) -> None:
+        self.gate_answers("exit 0")
+        self.assertIn("commits first", self.refusal("git commit -qm x && gh pr create --fill")[1])
+        self.assertIsNone(self.decision_for("gh pr create --fill && git commit -qm x"))
 
     def test_a_ready_pull_request_and_everything_else_pass_the_gate(self) -> None:
         self.gate_answers("exit 1")
@@ -939,6 +949,8 @@ class GuardBashTest(HookTestCase):
         os.makedirs(os.path.join(other, ".git"))
         self.gate_answers("pwd; exit 1")
         self.assertEqual(self.refusal("cd '%s/deep' && gh pr create --fill" % other)[-1], other)
+        self.gate_answers("test $(pwd) != '%s' || { echo closed; exit 1; }" % other)
+        self.assertEqual(self.refusal("gh pr create --fill && cd '%s' && gh pr create --fill" % other)[-1], "closed")
 
     def test_disabled_guard_does_nothing(self) -> None:
         self.write_config({"hooks": {"guard_bash": False}})

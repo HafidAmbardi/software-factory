@@ -44,10 +44,6 @@ _Avoid_: step, job, task
 Pictures or output of the running application that show a change working, with a page that says what was done and seen.
 _Avoid_: demo, evidence pack
 
-**Gate**:
-The command that the guard runs before a pull request opens. It is closed while a **Check**, the review or the **Proof** is missing.
-_Avoid_: blocker, checkpoint
-
 **Intake**:
 The step that reads a request, picks a **Lane** and runs it.
 _Avoid_: router, dispatcher, triage

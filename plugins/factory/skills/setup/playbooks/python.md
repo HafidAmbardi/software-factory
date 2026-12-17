@@ -14,7 +14,7 @@ Fill these in from what `detect_repo.py` found. Prefer the tools the repository 
 A typical pair, using Ruff, a type checker and pytest:
 
 ```json
-"shared": ["pyproject.toml", "uv.lock"],
+"shared": ["pyproject.toml", "uv.lock", "conftest.py"],
 "checks": [
   { "name": "format", "run": "ruff format --check .", "inputs": ["**/*.py"] },
   { "name": "lint", "run": "ruff check .", "inputs": ["**/*.py"] },
@@ -22,7 +22,7 @@ A typical pair, using Ruff, a type checker and pytest:
   { "name": "unit", "run": "pytest -q -m 'not slow and not integration'", "inputs": ["src/**", "tests/**"] },
   { "name": "tests", "run": "pytest -q", "inputs": ["src/**", "tests/**"], "quick": false },
   { "name": "imports", "run": "lint-imports", "inputs": ["**/*.py"], "quick": false },
-  { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list --all", "quick": false }
+  { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list HEAD", "quick": false }
 ]
 ```
 

@@ -11,20 +11,23 @@ Usage:
 The checks are in `.factory/checks.json`:
   {"shared": [GLOB], "inert": [GLOB], "setup": [COMMAND], "jobs": 1,
    "checks": [{"name": NAME, "run": COMMAND, "inputs": [GLOB],
-               "quick": true, "max_age_hours": HOURS, "varies_with": COMMAND}],
+               "quick": true, "alone": false,
+               "max_age_hours": HOURS, "varies_with": COMMAND}],
    "proof": {"screens": [GLOB], "behaviour": [GLOB]}}
 
 A glob that starts with `!` takes files out again. A check is skipped only when
 the same command has passed on the same content of all its inputs, on this
 machine, in any worktree of this clone. Its inputs are the files its globs
 match, the `shared` files, and every file that no check names and `inert` does
-not list. So a file nobody thought of runs every check. `**` alone takes every
-file and does not count as naming it. `max_age_hours` is for a check whose
+not list. So a file nobody thought of runs every check. `**` alone does not count
+as naming a file. `max_age_hours` is for a check whose
 answer also depends on the world outside. The output of `varies_with` counts as
 an input, for a check that compares with another commit. Only a pass is
 remembered, and not when the inputs changed while the check ran. `setup` runs
 first, when anything runs. `--fresh` ignores what is remembered. `--quick`
-leaves out the checks with `"quick": false`.
+leaves out the checks with `"quick": false`, and only `--quick` runs one with
+`"quick": "only"`, such as the tests related to a change. A check with `"alone": true` runs
+before the others and beside none, because it writes files that others read.
 
 `record review` remembers that the commit at HEAD was reviewed. `record proof`
 remembers that the branch's change was seen working: FOLDER holds a README.md
@@ -34,7 +37,7 @@ video; one under `proof.behaviour` needs any evidence file.
 
 `gate` exits 0 when every check has passed on the content of HEAD, a commit of
 this branch was reviewed, and the change has the proof it needs. Otherwise it
-prints one line for each thing that is missing and exits 1. It runs no check.
+says what is missing and exits 1. It runs no check.
 
 Exit status: 0 good, 1 a check failed or the gate is closed, 2 bad arguments or settings.
 """
@@ -63,11 +66,13 @@ SETTINGS = ".factory/checks.json"
 EVERYTHING = "**"
 GLOB_PARTS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 GIT_SECONDS = 120
+CHECK_SECONDS = 3 * 3600
+SUBMODULE = "160000"
 SHOWN_OF_A_FAILURE = 12000
 KEPT_DAYS = 30
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 LINK = re.compile(r"\]\(<?([^)>\s]+)>?[^)]*\)|`([^`\s]+\.[A-Za-z0-9]{2,5})`")
-FAILED_STEP = re.compile(r"\|\s*\**FAIL\b")
+FAILED_STEP = re.compile(r"\|[^\w|\n]*fail(?:ed|s)?\b", re.IGNORECASE)
 
 Files = dict[str, str]
 
@@ -80,9 +85,10 @@ class Check(NamedTuple):
     name: str
     command: str
     inputs: list[str]
-    quick: bool
+    quick: Any
     max_age_hours: float | None
     varies_with: str
+    alone: bool
 
 
 class Settings(NamedTuple):
@@ -99,13 +105,11 @@ def git(
     root: Path,
     *arguments: str,
     env: dict[str, str] | None = None,
-    stdin: bytes | None = None,
 ) -> bytes:
     result = subprocess.run(
         ["git", *arguments],
         cwd=str(root),
         env=env,
-        input=stdin,
         capture_output=True,
         timeout=GIT_SECONDS,
     )
@@ -125,35 +129,38 @@ def git_line(root: Path, *arguments: str) -> str:
         return ""
 
 
-def globs(value: Any, where: str) -> list[str]:
+def texts(value: Any, where: str) -> list[str]:
     if not isinstance(value, list) or not all(
         isinstance(item, str) and item for item in value
     ):
-        raise BadSettings(f"{where} in {SETTINGS} must be a list of globs")
+        raise BadSettings(f"{where} in {SETTINGS} must be a list of texts")
+    return value
+
+
+def known_keys(value: dict[str, Any], known: set[str], where: str) -> None:
+    unknown = sorted(set(value) - known)
+    if unknown:
+        raise BadSettings(f"{where} has an unknown key: {', '.join(unknown)}")
+
+
+def globs(value: Any, where: str) -> list[str]:
+    value = texts(value, where)
+    if any(set(glob) & set("{}[]") for glob in value):
+        raise BadSettings(
+            f"{where} in {SETTINGS}: write one glob for each {{a,b}} or [ab]"
+        )
     return value
 
 
 def read_check(entry: Any) -> Check:
-    if (
-        not isinstance(entry, dict)
-        or not isinstance(entry.get("name"), str)
-        or not isinstance(entry.get("run"), str)
-    ):
+    words = (entry.get("name"), entry.get("run")) if isinstance(entry, dict) else (0,)
+    if not all(isinstance(word, str) and word for word in words):
         raise BadSettings(f"every check in {SETTINGS} needs a name and a run command")
-    unknown = set(entry) - {
-        "name",
-        "run",
-        "inputs",
-        "quick",
-        "max_age_hours",
-        "varies_with",
-    }
-    if unknown:
-        raise BadSettings(
-            "check {} has an unknown key: {}".format(
-                entry["name"], ", ".join(sorted(unknown))
-            )
-        )
+    quick = entry.get("quick", True)
+    if quick not in (True, False, "only"):
+        raise BadSettings(f"quick of check {entry['name']} must be true, false or only")
+    optional = {"quick", "max_age_hours", "varies_with", "alone"}
+    known_keys(entry, {"name", "run", "inputs"} | optional, "check " + entry["name"])
     age = entry.get("max_age_hours")
     if age is not None and (
         isinstance(age, bool) or not isinstance(age, (int, float)) or age <= 0
@@ -173,9 +180,10 @@ def read_check(entry: Any) -> Check:
         entry["name"],
         entry["run"],
         inputs,
-        entry.get("quick", True) is not False,
+        quick,
         age,
         varies_with,
+        entry.get("alone", False) is True,
     )
 
 
@@ -188,22 +196,20 @@ def read_settings(root: Path) -> Settings:
         ) from None
     if not isinstance(raw, dict) or not isinstance(raw.get("checks", []), list):
         raise BadSettings(f"{SETTINGS} must hold an object with a list of checks")
+    top = {"shared", "inert", "setup", "jobs", "checks", "proof"}
+    known_keys(raw, top, SETTINGS)
     checks = [read_check(entry) for entry in raw.get("checks", [])]
     if len({check.name for check in checks}) != len(checks):
         raise BadSettings(f"two checks in {SETTINGS} have the same name")
     jobs = raw.get("jobs", 1)
     proof = raw.get("proof", {})
-    if (
-        isinstance(jobs, bool)
-        or not isinstance(jobs, int)
-        or jobs < 1
-        or not isinstance(proof, dict)
-    ):
+    if type(jobs) is not int or jobs < 1 or not isinstance(proof, dict):
         raise BadSettings(f"jobs in {SETTINGS} must be 1 or more, and proof an object")
+    known_keys(proof, {"screens", "behaviour"}, "proof in " + SETTINGS)
     return Settings(
         globs(raw.get("shared", []), "shared"),
         globs(raw.get("inert", []), "inert"),
-        globs(raw.get("setup", []), "setup"),
+        texts(raw.get("setup", []), "setup"),
         jobs,
         checks,
         globs(proof.get("screens", []), "proof.screens"),
@@ -228,22 +234,18 @@ def any_of(patterns: tuple[str, ...]) -> Pattern[str]:
 def matching(paths: Sequence[str], patterns: Sequence[str]) -> set[str]:
     wanted = any_of(tuple(glob for glob in patterns if not glob.startswith("!")))
     unwanted = any_of(tuple(glob[1:] for glob in patterns if glob.startswith("!")))
-    return {
-        path
-        for path in paths
-        if wanted.fullmatch(path) and not unwanted.fullmatch(path)
-    }
+    found = {path for path in paths if wanted.fullmatch(path)}
+    return {path for path in found if not unwanted.fullmatch(path)}
 
 
-def listed(output: bytes, separator_fields: int) -> Files:
+def listed(output: bytes, column: int) -> Files:
     files: Files = {}
     for record in output.split(b"\0"):
         if record:
             facts, _, path = record.partition(b"\t")
             fields = facts.decode("ascii").split()
-            files[path.decode("utf-8", "surrogateescape")] = (
-                fields[0] + " " + fields[separator_fields]
-            )
+            name = path.decode("utf-8", "surrogateescape")
+            files[name] = fields[0] + " " + fields[column]
     return files
 
 
@@ -254,22 +256,21 @@ def files_in_work_tree(root: Path) -> Files:
     copy = Path(name)
     try:
         if index.exists():
-            shutil.copyfile(index, copy)
+            shutil.copy2(
+                index, copy
+            )  # Git finds an edit within one second only by the mtime.
         else:
             copy.unlink()
         env = dict(os.environ, GIT_INDEX_FILE=name)
-        git(
-            root,
-            "-c",
-            "core.safecrlf=false",
-            "-c",
-            "advice.addEmbeddedRepo=false",
-            "add",
-            "-A",
-            ".",
-            env=env,
-        )
-        return listed(git(root, "ls-files", "-s", "-z", env=env), 1)
+        quiet = ("-c", "core.safecrlf=false", "-c", "advice.addEmbeddedRepo=false")
+        git(root, *quiet, "add", "-A", ".", env=env)
+        files = listed(git(root, "ls-files", "-s", "-z", env=env), 1)
+        for path, facts in files.items():
+            if facts.startswith(SUBMODULE) and git_line(
+                root / path, "status", "--porcelain"
+            ):
+                files[path] = f"{SUBMODULE} with edits, seen at {time.time_ns()}"
+        return files
     finally:
         for leftover in (copy, Path(name + ".lock")):
             if leftover.exists():
@@ -352,6 +353,10 @@ class Memory:
             json.dump(dict(facts, at=time.time()), handle)
         Path(temporary).replace(self.path(kind, key))
 
+    def forget(self, kind: str, key: str) -> None:
+        if self.path(kind, key).exists():
+            self.path(kind, key).unlink()
+
     def earlier_pass(self, check: Check, key: str) -> dict[str, Any] | None:
         found = self.read("pass", key)
         if (
@@ -375,6 +380,10 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
+def complain(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
 def run_command(root: Path, command: str, log: Path) -> int:
     with log.open("wb") as output:
         return subprocess.run(
@@ -384,13 +393,19 @@ def run_command(root: Path, command: str, log: Path) -> int:
             stdin=subprocess.DEVNULL,
             stdout=output,
             stderr=subprocess.STDOUT,
+            timeout=CHECK_SECONDS,
         ).returncode
 
 
 def show_failure(name: str, status: int, log: Path) -> None:
     text = log.read_text(encoding="utf-8", errors="replace")
-    shown = text[-SHOWN_OF_A_FAILURE:]
-    say(f"FAIL {name} (exit status {status})\n{shown}\nThe whole output is in {log}")
+    say(f"FAIL {name} (exit status {status})\n{text[-SHOWN_OF_A_FAILURE:]}")
+    say(f"The whole output is in factory-checks/{log.name} of the common git directory")
+
+
+def mode(settings: Settings, quick: bool) -> list[Check]:
+    unwanted = False if quick else "only"
+    return [check for check in settings.checks if check.quick != unwanted]
 
 
 def run(
@@ -400,17 +415,10 @@ def run(
     unknown = set(only) - {check.name for check in settings.checks}
     if unknown:
         raise BadSettings("no check is called " + ", ".join(sorted(unknown)))
-    wanted = [
-        c
-        for c in settings.checks
-        if (c.quick or not quick) and (not only or c.name in only)
-    ]
+    wanted = [c for c in mode(settings, quick) if not only or c.name in only]
     if not wanted:
         kind = "quick " if quick else ""
-        print(
-            f"no {kind}checks are configured yet. Run /factory:setup, or fill in {SETTINGS}.",
-            file=sys.stderr,
-        )
+        complain(f"no {kind}checks are configured yet. Fill in {SETTINGS}.")
         return 1
     memory = Memory(root)
     memory.prune()
@@ -420,18 +428,13 @@ def run(
         earlier = None if fresh else memory.earlier_pass(check, keys[check.name])
         if earlier:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(earlier["at"]))
-            say(
-                "SAME {}: passed on the same inputs at {} in {:.0f} s".format(
-                    check.name, when, earlier.get("seconds", 0)
-                )
-            )
+            took = f"{earlier.get('seconds', 0):.0f} s"
+            say(f"SAME {check.name}: passed on the same inputs at {when} in {took}")
         else:
             due.append(check)
     logs = memory.folder
     for command in settings.setup if due else []:
-        log = logs / (
-            f"setup-{hashlib.sha256((str(root) + command).encode()).hexdigest()[:16]}.log"
-        )
+        log = logs / f"setup-{os.getpid()}.log"
         status = run_command(root, command, log)
         if status:
             show_failure(command, status, log)
@@ -440,32 +443,27 @@ def run(
     def run_one(check: Check) -> bool:
         say("RUN  " + check.name)
         begun = time.monotonic()
-        log = logs / (
-            "{}-{}.log".format(re.sub(r"\W+", "-", check.name), keys[check.name][:16])
-        )
+        name = re.sub(r"\W+", "-", check.name)
+        log = logs / f"{name}-{keys[check.name][:16]}.log"
         status = run_command(root, check.command, log)
         seconds = time.monotonic() - begun
         if status:
+            memory.forget("pass", keys[check.name])
             show_failure(check.name, status, log)
             return False
-        if (
-            keys_of(root, settings, files_in_work_tree(root))[check.name]
-            != keys[check.name]
-        ):
-            say(
-                f"PASS {check.name} ({seconds:.1f} s), not remembered: its inputs changed while it ran"
-            )
-            return True
-        memory.write(
-            "pass",
-            keys[check.name],
-            {"check": check.name, "seconds": round(seconds, 1)},
-        )
-        say(f"PASS {check.name} ({seconds:.1f} s)")
+        note = ", not remembered: its inputs changed while it ran"
+        now = keys_of(root, settings, files_in_work_tree(root))
+        if now[check.name] == keys[check.name]:
+            facts = {"check": check.name, "seconds": round(seconds, 1)}
+            memory.write("pass", keys[check.name], facts)
+            note = ""
+        say(f"PASS {check.name} ({seconds:.1f} s){note}")
         return True
 
+    failures = [run_one(check) for check in due if check.alone].count(False)
     with concurrent.futures.ThreadPoolExecutor(max_workers=settings.jobs) as pool:
-        failures = list(pool.map(run_one, due)).count(False)
+        together = [check for check in due if not check.alone]
+        failures += list(pool.map(run_one, together)).count(False)
     result = "FAILED" if failures else "OK"
     say(
         f"{result}: {len(due)} ran, {failures} failed,"
@@ -478,21 +476,17 @@ def run(
 def plan(root: Path, settings: Settings, quick: bool) -> int:
     memory = Memory(root)
     keys = keys_of(root, settings, files_in_work_tree(root))
-    for check in settings.checks:
-        if check.quick or not quick:
-            state = "same" if memory.earlier_pass(check, keys[check.name]) else "run "
-            say(f"{state} {check.name}: {check.command}")
+    for check in mode(settings, quick):
+        state = "same" if memory.earlier_pass(check, keys[check.name]) else "run "
+        say(f"{state} {check.name}: {check.command}")
     return 0
 
 
 def base_commit(root: Path) -> str:
-    for name in (
-        "refs/remotes/origin/HEAD",
-        "refs/remotes/origin/main",
-        "refs/remotes/origin/master",
-    ):
-        if git_line(root, "rev-parse", "-q", "--verify", name):
-            return git_line(root, "merge-base", name, "HEAD")
+    for name in ("HEAD", "main", "master"):
+        remote = "refs/remotes/origin/" + name
+        if git_line(root, "rev-parse", "-q", "--verify", remote):
+            return git_line(root, "merge-base", remote, "HEAD")
     return ""
 
 
@@ -534,10 +528,20 @@ def change_to_prove(root: Path, settings: Settings) -> Change | None:
         line for line in patch.split(b"\n") if not line.startswith((b"index ", b"@@ "))
     )
     latest = git_line(
-        root, "log", "-1", "--no-merges", "--format=%at", base + "..HEAD", "--", *chosen
+        root,
+        "log",
+        "-1",
+        "--no-merges",
+        "--format=%at %ct",
+        base + "..HEAD",
+        "--",
+        *chosen,
     )
     return Change(
-        files, bool(screens), hashlib.sha256(content).hexdigest(), int(latest or 0)
+        files,
+        bool(screens),
+        hashlib.sha256(content).hexdigest(),
+        max(map(int, latest.split()), default=0),
     )
 
 
@@ -561,12 +565,7 @@ def evidence_problem(folder: Path, change: Change) -> str:
     if change.needs_picture:
         evidence = [path for path in evidence if path.suffix.lower() in PICTURES]
     if not evidence:
-        wanted = (
-            "picture or video of the screen"
-            if change.needs_picture
-            else "evidence file"
-        )
-        return f"README.md names no {wanted}"
+        return f"README.md names no {'picture' if change.needs_picture else 'evidence'} file"
     if any(path.stat().st_mtime < change.last_commit_at for path in evidence):
         return "some of the evidence is older than the change it should show"
     return ""
@@ -575,14 +574,8 @@ def evidence_problem(folder: Path, change: Change) -> str:
 def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
     memory = Memory(root)
     if kind == "review":
-        if (
-            not target.is_file()
-            or not target.read_text(encoding="utf-8", errors="replace").strip()
-        ):
-            print(
-                f"the review was not recorded: {target} is missing or empty",
-                file=sys.stderr,
-            )
+        if not target.is_file() or not target.read_bytes().strip():
+            complain(f"the review was not recorded: {target} is missing or empty")
             return 1
         commit = git_line(root, "rev-parse", "HEAD")
         memory.write("review", commit, {"report": target.name})
@@ -594,7 +587,7 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
         return 0
     problem = evidence_problem(target, change)
     if problem:
-        print("the proof was not recorded: " + problem, file=sys.stderr)
+        complain("the proof was not recorded: " + problem)
         return 1
     memory.write("proof", change.key, {"folder": target.name})
     say(f"recorded: the change to {len(change.files)} files was seen working")
@@ -604,35 +597,33 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
 def gate(root: Path, settings: Settings) -> int:
     memory = Memory(root)
     missing = []
+    if not settings.checks:
+        missing.append(f"no checks are configured in {SETTINGS}")
     keys = keys_of(root, settings, files_at_head(root))
     unproven = [
         check.name
-        for check in settings.checks
+        for check in mode(settings, False)
         if not memory.earlier_pass(check, keys[check.name])
     ]
     if unproven:
+        names = ", ".join(unproven)
         missing.append(
-            "not passed on the content of HEAD: {}. Commit, then run scripts/verify.".format(
-                ", ".join(unproven)
-            )
+            f"not passed on the content of HEAD: {names}. Commit, then run scripts/verify."
         )
     base = base_commit(root)
     commits = git_line(
-        root, "rev-list", "--no-merges", "HEAD", *(["^" + base] if base else [])
+        root, "rev-list", "HEAD", *(["^" + base] if base else [])
     ).split()
     if not any(memory.read("review", commit) for commit in commits):
         missing.append(
-            "no commit of this branch was reviewed. After the review: scripts/checks.py record review REPORT"
+            "no commit of this branch was reviewed. Then: checks.py record review REPORT"
         )
     change = change_to_prove(root, settings)
     if change and not memory.read("proof", change.key):
-        what = (
-            "screenshots of a walk through the running app"
-            if change.needs_picture
-            else "output of the running app"
-        )
+        what = "screenshots" if change.needs_picture else "output"
         missing.append(
-            f"no proof that this change works ({what}). Walk through it, then: scripts/checks.py record proof FOLDER"
+            f"no proof that this change works: {what} of the running app."
+            " Then: checks.py record proof FOLDER"
         )
     for line in missing:
         say("MISSING " + line)
@@ -642,9 +633,7 @@ def gate(root: Path, settings: Settings) -> int:
 
 
 def arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Run each check once for each state of its inputs."
-    )
+    parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     runner = commands.add_parser("run")
     runner.add_argument("--quick", action="store_true")
@@ -670,8 +659,8 @@ def main(argv: list[str] | None = None) -> int:
         if chosen.action == "record":
             return record(root, settings, chosen.kind, chosen.target)
         return gate(root, settings)
-    except (BadSettings, subprocess.TimeoutExpired) as error:
-        print(f"scripts/checks.py: {error}", file=sys.stderr)
+    except (BadSettings, OSError, subprocess.TimeoutExpired) as error:
+        complain(f"scripts/checks.py: {error}")
         return 2
 
 

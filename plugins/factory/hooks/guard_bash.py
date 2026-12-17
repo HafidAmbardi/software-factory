@@ -12,7 +12,7 @@ It prints nothing when `hooks.guard_bash` is false, when the tool is not
 Otherwise the first of these that matches decides:
 
 1. DENY_RULES, searched in the whole command string.
-2. `gh pr create` or `gh pr ready`, drafts included, when the shell command in
+2. `gh pr create`, `new` or `ready`, drafts included, when the shell command in
    `pull_requests.gate`, run at the root of the checkout, exits 1. Its output is
    the reason. With any other failure, or after 20 seconds, the answer is `ask`.
 3. A push that reaches the default branch, or a merge. The command is split
@@ -132,6 +132,7 @@ PUT = re.compile(r"(?:-X|--method=)?PUT")
 SECONDS_TO_FOLLOW = 3
 SECONDS_FOR_THE_GATE = 20
 GATE_CLOSED = 1
+PULL_REQUEST_WORDS = (re.compile(r"\bgh\b"), re.compile(r"\bpr\b"), re.compile(r"\b(?:create|new|ready)\b"))
 
 
 def matches_allow_list(command: str, allow_patterns: Any) -> bool:
@@ -383,39 +384,55 @@ def program_calls(command: str, directory: str, checkouts: Checkouts) -> Iterato
             yield program, arguments, directory
 
 
-def opens_pull_request(command: str, directory: str) -> Optional[str]:
+def pull_requests_opened(command: str, directory: str) -> Tuple[Set[str], bool]:
+    checkouts: Set[str] = set()
+    commits_first = False
+    has_commit = False
     for program, arguments, where in program_calls(command, directory, Checkouts()):
-        if program == "gh":
+        if program == "git":
+            has_commit = has_commit or git_call(arguments, where)[0] == "commit"
+        elif program == "gh":
             options, names = options_and_names(arguments)
-            if names[:2] in (["pr", "create"], ["pr", "ready"]) and not options & {"-h", "--help", "--undo", "--dry-run"}:
-                return checkout_root(where)
-    return None
+            if names[:1] != ["pr"] or names[1:2] not in (["create"], ["new"], ["ready"]):
+                continue
+            if "-h" in arguments or options & {"--help", "--undo", "--dry-run"}:
+                continue
+            checkouts.add(checkout_root(where))
+            commits_first = commits_first or has_commit
+    return checkouts, commits_first
+
+
+def not_ready(missing: str) -> Dict[str, Any]:
+    return decision(
+        "deny",
+        "The factory guard stopped this pull request because it is not ready; "
+        "settle what is missing, then run the command on its own.\n" + missing,
+    )
 
 
 def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(gate, str) or not gate.strip() or not re.search(r"\bpr\s+(?:create|ready)\b", command):
+    if not isinstance(gate, str) or not gate.strip() or not all(word.search(command) for word in PULL_REQUEST_WORDS):
         return None
+    cannot_tell = decision(
+        "ask", "The factory guard cannot tell whether this pull request is ready, because its gate did not answer."
+    )
+    give_up_at = time.monotonic() + SECONDS_FOR_THE_GATE
     try:
-        root = opens_pull_request(command, directory)
-        if root is None:
-            return None
-        result = subprocess.run(
-            gate, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=SECONDS_FOR_THE_GATE,
-        )
-        status = result.returncode
+        checkouts, commits_first = pull_requests_opened(command, directory)
+        if commits_first:
+            return not_ready("The command commits first, and the gate judges the commit that is there now.")
+        for checkout in sorted(checkouts):
+            result = subprocess.run(
+                gate, shell=True, cwd=checkout, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=max(give_up_at - time.monotonic(), 0.1),
+            )
+            if result.returncode == GATE_CLOSED:
+                return not_ready(result.stdout.decode("utf-8", "replace").strip())
+            if result.returncode:
+                return cannot_tell
     except (CannotTell, OSError, subprocess.TimeoutExpired):
-        status = None
-    if status == 0:
-        return None
-    if status == GATE_CLOSED:
-        missing = result.stdout.decode("utf-8", "replace").strip()
-        return decision(
-            "deny",
-            "The factory guard stopped this pull request because it is not ready; "
-            "settle what is missing, then run the command on its own.\n" + missing,
-        )
-    return decision("ask", "The factory guard cannot tell whether this pull request is ready, because its gate did not answer.")
+        return cannot_tell
+    return None
 
 
 def push_or_merge(command: str, directory: str) -> str:
@@ -456,9 +473,9 @@ def guard_decision(command: str, directory: str, gate: Any = None) -> Optional[D
             "The factory guard blocked this command because it matches '{0}'; "
             "if it is intended, a person can run it themselves.".format(denied),
         )
-    not_ready = gate_decision(command, directory, gate)
-    if not_ready is not None:
-        return not_ready
+    gated = gate_decision(joined_lines, directory, gate)
+    if gated is not None:
+        return gated
     reason = ""
     if re.search("push|merge", command, re.IGNORECASE):
         try:

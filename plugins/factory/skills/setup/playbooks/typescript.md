@@ -14,15 +14,16 @@ Fill these in from what `detect_repo.py` found. Prefer the tools and scripts the
 A typical pair, with the repository's package manager in place of `pnpm`:
 
 ```json
-"shared": ["package.json", "pnpm-lock.yaml"],
+"shared": ["package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.*"],
 "setup": ["pnpm install --frozen-lockfile --silent"],
 "checks": [
-  { "name": "types", "run": "pnpm exec tsc --noEmit", "inputs": ["src/**", "tests/**", "tsconfig.json"] },
+  { "name": "types", "run": "pnpm exec tsc --noEmit", "inputs": ["src/**", "tests/**"] },
   { "name": "lint", "run": "pnpm exec eslint .", "inputs": ["src/**", "tests/**", "eslint.config.*"] },
-  { "name": "unit", "run": "pnpm exec vitest run", "inputs": ["src/**", "tests/**", "vitest.config.*"] },
+  { "name": "related", "run": "pnpm exec vitest run --changed origin/main", "inputs": ["src/**", "tests/**", "vitest.config.*"], "quick": "only" },
+  { "name": "unit", "run": "pnpm exec vitest run", "inputs": ["src/**", "tests/**", "vitest.config.*"], "quick": false },
   { "name": "boundaries", "run": "pnpm exec depcruise src", "inputs": ["src/**"], "quick": false },
-  { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list --all", "quick": false },
-  { "name": "build", "run": "pnpm run build && test -d dist && betterleaks dir dist --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["src/**", "public/**", "vite.config.*"], "quick": false }
+  { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list HEAD", "quick": false },
+  { "name": "build", "run": "pnpm run build && test -d dist && betterleaks dir dist --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["src/**", "public/**"], "quick": false }
 ]
 ```
 

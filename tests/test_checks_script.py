@@ -176,6 +176,62 @@ class RunTest(ChecksCase):
             path.write_text(json.dumps({"at": time.time() - 3700}))
         self.assertEqual(self.ran_by("run"), ["advisories"])
 
+    def test_an_edit_of_the_same_size_in_the_same_second_is_seen(self) -> None:
+        for attempt in range(5):
+            self.write("api/main.txt", "broken%d\n" % attempt)
+            self.commit("break it")
+            self.write("api/main.txt", "fixed!%d\n" % attempt)
+            self.ran_by("run")
+            self.assertIn("not passed on the content of HEAD: api", self.checks("gate").stdout)
+
+    def test_a_failure_takes_back_an_earlier_pass(self) -> None:
+        flag = self.base / "down"
+        self.settings({"checks": [{"name": "site", "run": "test ! -e ../down", "inputs": ["**"]}]})
+        self.ran_by("run")
+        flag.write_text("")
+        self.ran_by("run", "--fresh", status=1)
+        self.ran_by("run", status=1)
+
+    def test_an_edit_inside_a_submodule_is_never_remembered(self) -> None:
+        self.git("-c", "protocol.file.allow=always", "clone", "-q", str(self.repo), str(self.repo / "web/part"))
+        self.commit("add a part")
+        self.ran_by("run")
+        self.assertEqual(self.ran_by("run"), [])
+        self.write("web/part/web/page.txt", "edited\n")
+        self.assertEqual(self.ran_by("run"), ["links", "web"])
+        self.assertEqual(self.ran_by("run"), ["links", "web"])
+
+    def test_a_check_that_runs_alone_runs_before_the_others(self) -> None:
+        order = "echo %s >> \"$RAN\""
+        self.settings({"jobs": 4, "checks": [
+            {"name": "reads", "run": order % "reads", "inputs": ["**"]},
+            {"name": "writes", "run": "sleep 0.3; " + order % "writes", "inputs": ["**"], "alone": True},
+        ]})
+        self.assertEqual(self.checks("run").returncode, 0)
+        self.assertEqual(self.ran.read_text().split(), ["writes", "reads"])
+
+    def test_settings_that_would_silently_match_nothing_are_refused(self) -> None:
+        check = {"name": "a", "run": "true", "inputs": ["**"]}
+        for settings in (
+            {"checks": [dict(check, inputs=["web/*.{ts,js}"])]},
+            {"checks": [check], "proof": {"behavior": ["api/**"]}},
+            {"checks": [check], "proof": {"screens": ["web/*.{ts,js}"]}},
+            {"checks": [check], "ignored": ["notes/**"]},
+        ):
+            self.settings(settings)
+            self.assertEqual(self.checks("run").returncode, 2, settings)
+
+    def test_only_the_quick_run_runs_the_related_tests(self) -> None:
+        run = "echo %s >> \"$RAN\""
+        self.settings({"checks": [
+            {"name": "related", "run": run % "related", "inputs": ["**"], "quick": "only"},
+            {"name": "all", "run": run % "all", "inputs": ["**"], "quick": False},
+        ]})
+        self.commit("settings")
+        self.assertEqual(self.ran_by("run"), ["all"])
+        self.assertNotIn("not passed", self.checks("gate").stdout)
+        self.assertEqual(self.ran_by("run", "--quick"), ["related"])
+
     def test_what_a_check_varies_with_is_an_input(self) -> None:
         self.settings({"checks": [{"name": "compare", "run": "echo compare >> \"$RAN\"", "inputs": ["api/**"], "varies_with": "cat ../base"}]})
         self.ran_by("run", status=2)
@@ -271,9 +327,29 @@ class GateTest(ChecksCase):
             ("![page](page.png)", {"page_png": b""}),
             ("[log](log.txt)", {"log_txt": b"200 OK"}),
             ("| open | a page | an error | **FAIL** | ![page](page.png)", {"page_png": PICTURE}),
+            ("| open | a page | an error | Failed | ![page](page.png)", {"page_png": PICTURE}),
+            ("| open | a page | an error | \u274c FAIL | ![page](page.png)", {"page_png": PICTURE}),
         ):
             self.assertEqual(self.proof(text, **files).returncode, 1, text)
         self.assertIn("no proof", self.missing())
+
+    def test_the_gate_stays_closed_while_no_check_is_configured(self) -> None:
+        self.settings({"checks": []})
+        self.commit("no checks")
+        self.review()
+        self.assertIn("no checks are configured", self.missing())
+
+    def test_a_review_of_a_merge_commit_counts(self) -> None:
+        self.write("notes/idea.txt", "second\n")
+        self.commit("change a note")
+        self.git("checkout", "-q", "main")
+        self.write("notes/other.txt", "other\n")
+        self.commit("other work")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.review()
+        self.assertNotIn("reviewed", self.missing())
 
     def test_old_pictures_do_not_prove_a_new_change(self) -> None:
         self.write("web/page.txt", "second\n")

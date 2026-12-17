@@ -17,9 +17,9 @@ This repository uses the software-factory workflow. A request that will change f
 
 | Lane | For | What happens |
 |---|---|---|
-| fast | a small change with a clear expected result | change, quick verify, light review, pull request |
-| bug | something that worked and is now broken | failing test first, fix, full verify, review, pull request |
-| full | a feature, a refactor, anything that touches a risk path | clarify, design check, test-first build, full verify, up to three reviewers, pull request |
+| fast | a small change with a clear expected result | change, quick verify, light review, proof, full verify, pull request |
+| bug | something that worked and is now broken | failing test first, fix, review, proof, full verify, pull request |
+| full | a feature, a refactor, anything that touches a risk path | clarify, design check, test-first build, up to three reviewers, proof, full verify, pull request |
 | queue | tickets the plugin's sweep finds ready, or the user names | one worktree and one draft pull request per ticket |
 
 A question or a read-only request needs no lane. If the factory plugin is not installed in this session, follow the table by hand, except the queue: only the plugin checks who labelled a ticket.

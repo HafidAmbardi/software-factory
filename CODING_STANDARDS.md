@@ -23,7 +23,7 @@ This list follows the comment rule in Lauren Tan's pstack. [Decision 0007](docs/
 - Python 3.9-compatible, standard library only, `from __future__ import annotations` first, type hints on every function, `argparse` for command lines.
 - A script prints one JSON object to stdout. Findings go in the JSON; the exit status says only whether the script ran, unless `docs/reference.md` says otherwise for that script.
 - A script never prints an absolute path that contains a home directory, a token, or the content of an environment variable.
-- Every `subprocess` call has a timeout and takes its arguments as a list. There are two exceptions. The verify command is a shell string by design, and the `claude plugin eval` call in `scripts/run_evals.py` has no time limit, because it waits for a person.
+- Every `subprocess` call has a timeout and takes its arguments as a list. There are three exceptions. The verify command and the gate are shell strings by design, so are the commands in `.factory/checks.json`, and the `claude plugin eval` call in `scripts/run_evals.py` has no time limit, because it waits for a person.
 - A hook never lets an exception escape. A broken hook exits 0 in silence, because it must not block work.
 - Internal helpers have no docstring. Their names say what they do.
 

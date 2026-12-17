@@ -25,6 +25,7 @@ Add a line when a measurement settled something, also when the answer was no. Co
 - **A writer beside its readers.** A check that rewrites files another check reads gives either of them a false result. It runs alone, and the others are decided after it.
 - **Waiting in a `sleep` loop.** It was about 56 percent of the tool time of one 16-hour session. Start the command in the background and let its end call you.
 - **Timing on a busy machine, or past the shared queue.** The same web change took 462 s at load 90 and 128 s at load 29. Write the load beside each time, and compare CPU seconds too.
+- **A wall-time limit in a test.** The guard's limit of 2.5 s failed on a busy machine, for the old code as well (2.97 s, of which 1.3 s was its own CPU time). The test now limits CPU time, with the same number.
 - **Blaming the agent first.** The repeated verifies looked like an agent's mistake. The lane had ordered them.
 
 ## Where time is left

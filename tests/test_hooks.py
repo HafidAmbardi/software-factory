@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,11 @@ SECONDS_FOR_THE_GATE = 20
 def guard_time_limit() -> float:
     with open(os.path.join(HOOKS_DIR, "hooks.json"), encoding="utf-8") as handle:
         return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] - SECONDS_FOR_THE_GATE - 5
+
+
+def cpu_seconds_of_children() -> float:
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
 
 
 class HookTestCase(unittest.TestCase):
@@ -815,10 +821,12 @@ class GuardBashTest(HookTestCase):
         commands += ["git push origin " + "a" * 400000]
         commands += ["git push origin b\ncat <<EOF\n" + "KEY=value\n" * 40000 + "EOF"]
         commands += ["cd " + "a/" * 458 + ";" + "".join("git -C %d checkout x;" % n for n in range(16000)) + "git push"]
-        for command in commands:
+        # CPU time, because on a busy machine the wall time measures the other programs.
+        for command, expected in [(command, None) for command in commands] + [("git push <<A\n" * 30000, "ask")]:
             with self.subTest(command=command[:40]):
-                self.assertIsNone(self.decision_for(command, timeout=guard_time_limit() / 2))
-        self.assertEqual(self.decision_for("git push <<A\n" * 30000, timeout=guard_time_limit() / 2), "ask")
+                before = cpu_seconds_of_children()
+                self.assertEqual(self.decision_for(command, timeout=guard_time_limit()), expected)
+                self.assertLess(cpu_seconds_of_children() - before, guard_time_limit() / 2)
 
     def test_asks_when_it_cannot_find_out_in_time(self) -> None:
         self.start_on_branch("my-branch")

@@ -2,7 +2,9 @@
 
 Fill these in from what `detect_repo.py` found. Prefer the tools and scripts the repository already has. Add a tool only where a row below has nothing behind it.
 
-## `scripts/verify`
+## `.factory/checks.json`
+
+`scripts/verify` runs the checks in this file, each once for each state of its inputs. [Checks](checks.md) says how to fill it.
 
 | Mode | Runs | Target time |
 |---|---|---|
@@ -11,23 +13,18 @@ Fill these in from what `detect_repo.py` found. Prefer the tools and scripts the
 
 A typical pair, with the repository's package manager in place of `pnpm`:
 
-```sh
-quick() {
-  pnpm exec tsc --noEmit
-  pnpm exec eslint .
-  pnpm exec vitest run --changed
-}
-
-full() {
-  pnpm exec tsc --noEmit
-  pnpm exec eslint .
-  pnpm exec vitest run
-  pnpm exec depcruise src
-  betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -
-  pnpm run build
-  test -d dist
-  betterleaks dir dist --redact --ignore-gitleaks-allow --report-format json --report-path -
-}
+```json
+"shared": ["package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.*"],
+"setup": ["pnpm install --frozen-lockfile --silent"],
+"checks": [
+  { "name": "types", "run": "pnpm exec tsc --noEmit", "inputs": ["src/**", "tests/**"] },
+  { "name": "lint", "run": "pnpm exec eslint .", "inputs": ["src/**", "tests/**", "eslint.config.*"] },
+  { "name": "related", "run": "pnpm exec vitest run --changed origin/main", "inputs": ["src/**", "tests/**", "vitest.config.*"], "varies_with": "git rev-parse origin/main", "quick": "only" },
+  { "name": "unit", "run": "pnpm exec vitest run", "inputs": ["src/**", "tests/**", "vitest.config.*"], "quick": false },
+  { "name": "boundaries", "run": "pnpm exec depcruise src", "inputs": ["src/**"], "quick": false },
+  { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list HEAD", "quick": false },
+  { "name": "build", "run": "pnpm run build && test -d dist && betterleaks dir dist --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["src/**", "public/**"], "quick": false }
+]
 ```
 
 Where `package.json` already has `typecheck`, `lint` and `test` scripts, call those instead.

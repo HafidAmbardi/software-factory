@@ -25,15 +25,18 @@ clears `turn_start_fingerprint` and `blocked_fingerprint` and resets
    number); on timeout the whole process group is killed.
    After a run, "the fingerprint" is that of the tree as the run left it.
    - Pass: stores it as `passed_fingerprint`, closes the turn, exits 0.
-   - Fail or timeout below `hooks.max_stop_blocks`: increments the counter,
+   - Exit status 127 or timeout: an environment failure. Stores it as
+     `released_fingerprint`, closes the turn, prints a `systemMessage` that
+     names the cause and ends with the last 500 characters of the output,
+     exits 0.
+   - Other fail below `hooks.max_stop_blocks`: increments the counter,
      stores it as `blocked_fingerprint`, writes the block message to stderr,
      exits 2.
-   - Fail or timeout at the limit: releases.
+   - Other fail at the limit: releases.
 
 Release: stores the fingerprint as `released_fingerprint`, closes the turn,
 prints a `systemMessage` saying verify still fails and a person should look,
-exits 0. The block message is a line naming the command and its exit status or
-timeout, a line asking to fix what this turn broke, or to say so and stop
+exits 0. The block message is a line naming the command and its exit status, a line asking to fix what this turn broke, or to say so and stop
 without more edits when the failure is not the agent's own work or needs the
 person's answer, and the last 4,000 characters of the combined output. A shell that cannot be
 launched yields a `systemMessage`, closes the turn and exits 0. Any internal
@@ -55,6 +58,8 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 MAX_TIMEOUT_SECONDS = 240.0
 DEFAULT_MAX_STOP_BLOCKS = 2
 OUTPUT_TAIL_CHARACTERS = 4000
+ENVIRONMENT_TAIL_CHARACTERS = 500
+COMMAND_NOT_FOUND_STATUS = 127
 KILL_GRACE_SECONDS = 5
 BLOCK_EXIT_STATUS = 2
 ENVIRONMENT_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -129,10 +134,28 @@ def format_seconds(seconds: float) -> str:
     return str(int(seconds)) if seconds == int(seconds) else str(seconds)
 
 
-def failure_summary(command: str, exit_status: Optional[int], timeout: float) -> str:
-    if exit_status is None:
-        return "Verify command `{0}` timed out after {1} seconds.".format(command, format_seconds(timeout))
+def failure_summary(command: str, exit_status: int) -> str:
     return "Verify command `{0}` failed with exit status {1}.".format(command, exit_status)
+
+
+def environment_failure(command: str, exit_status: Optional[int], timeout: float) -> str:
+    if exit_status is None:
+        return (
+            "Verify command `{0}` timed out after {1} seconds. A timeout most often comes from the size of the check "
+            "or the load on the machine, not from this turn's changes; `hooks.verify_timeout_seconds` "
+            "(at most 240) sets the limit, and a quick command that checks only changed files finishes sooner."
+        ).format(command, format_seconds(timeout))
+    return (
+        "Verify command `{0}` failed with exit status 127: the shell could not find a program it runs. "
+        "The hook runs it through /bin/sh without a login shell's setup, so tools that a manager "
+        "such as mise or asdf puts on PATH are missing unless `verify.quick` puts their shims on PATH."
+    ).format(command)
+
+
+def environment_message(reason: str, output: str) -> str:
+    message = "{0} No change to the code fixes this, so the agent was allowed to stop; a person should look.".format(reason)
+    tail = output[-ENVIRONMENT_TAIL_CHARACTERS:].strip()
+    return message + ("\nLast output:\n" + tail if tail else "")
 
 
 def system_message(text: str) -> None:
@@ -210,9 +233,16 @@ def main() -> int:
         turn_state.save(path, state)
         return 0
 
+    if exit_status is None or exit_status == COMMAND_NOT_FOUND_STATUS:
+        state["released_fingerprint"] = after_run
+        turn_state.close_turn(state)
+        turn_state.save(path, state)
+        system_message(environment_message(environment_failure(command, exit_status, timeout), output))
+        return 0
+
     blocks = block_count(state)
     limit = max_stop_blocks(hook_context.setting(config, "hooks", "max_stop_blocks", DEFAULT_MAX_STOP_BLOCKS))
-    summary = failure_summary(command, exit_status, timeout)
+    summary = failure_summary(command, exit_status)
     if blocks < limit:
         state["consecutive_blocks"] = blocks + 1
         state["blocked_fingerprint"] = after_run

@@ -36,6 +36,14 @@ _Avoid_: version lock
 
 ### Doing work
 
+**Check**:
+One command in `.factory/checks.json`, with the files it reads. It runs once for each state of those files.
+_Avoid_: step, job, task
+
+**Proof**:
+Pictures or output of the running application that show a change working, with a page that says what was done and seen.
+_Avoid_: demo, evidence pack
+
 **Intake**:
 The step that reads a request, picks a **Lane** and runs it.
 _Avoid_: router, dispatcher, triage

@@ -46,15 +46,16 @@ Read only the playbooks that match the detection.
 | TypeScript or JavaScript | [playbooks/typescript.md](playbooks/typescript.md) | the same, for that toolchain |
 | A GitHub remote | [playbooks/git-github.md](playbooks/git-github.md) | branch rules, labels, code owners, workflow hardening |
 | A user interface | [playbooks/frontend.md](playbooks/frontend.md) | the UI rule, the checks on rendered pages, and the design files the design flow will write |
+| Always | [playbooks/checks.md](playbooks/checks.md) | `.factory/checks.json`: the checks, the files each one reads, and what needs proof |
 | Any database signal | [playbooks/database.md](playbooks/database.md) | how the agent gets a database, and what it must never hold |
 | Always | [playbooks/scheduling.md](playbooks/scheduling.md) | how audits, improvement cycles and the queue run on a schedule |
 | Docs or tickets that live outside the repository | [playbooks/connectors.md](playbooks/connectors.md) | which connectors to use and how their content reaches the repository |
 
-For any other language, fill `scripts/verify` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet. [Security checks](playbooks/git-github.md#security-checks) apply there too.
+For any other language, fill `.factory/checks.json` from the repository's own format, lint, typecheck and test commands, and say that no playbook exists yet. [Security checks](playbooks/git-github.md#security-checks) apply there too.
 
 Then replace every `<angle-bracket placeholder>` in `AGENTS.md`, `CODING_STANDARDS.md` and `docs/architecture.md` with facts from this repository. `AGENTS.md` stays under 150 lines.
 
-Done when `scripts/verify --quick` and `scripts/verify` run real checks and no placeholder remains.
+Done when `scripts/verify --quick` and `scripts/verify` run real checks, a second `scripts/verify` runs none, and no placeholder remains.
 
 ## 6. Upstream plugins
 

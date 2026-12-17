@@ -27,6 +27,8 @@ A candidate needs at least one of:
 - an alarm from step 2;
 - a finding in the newest audit with the verdict `remove`, `replace` or `bump`.
 
+Where `docs/factory/lessons.md` exists, read it here. A candidate that repeats a line under its "What does not work" needs new evidence that the line is wrong.
+
 Anything else is an idea, not evidence. Drop it. A suggestion to adopt a different upstream skill or tool is a candidate only if it names the recorded failures it would fix.
 
 No candidate: write a record with status `no-change`, one sentence on what was looked at, and stop.
@@ -64,7 +66,7 @@ Read the diff yourself before trusting a score. A change that names a test case,
 - `rejected`: it did not.
 - `inconclusive`: the result is inside the noise. Treat it as rejected and revert.
 
-Fill in the result and its evidence. Move the findings that led here to `## Handled` with ` -> experiment <id>`. Add a line to `CHANGELOG.md` for an adopted change.
+Fill in the result and its evidence. Move the findings that led here to `## Handled` with ` -> experiment <id>`. Add a line to `CHANGELOG.md` for an adopted change. Whatever the verdict, add what the measurement settled to `docs/factory/lessons.md`, with the number; create the page if it is missing.
 
 ## 8. Hand over
 

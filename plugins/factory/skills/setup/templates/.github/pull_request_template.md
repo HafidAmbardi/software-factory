@@ -14,6 +14,7 @@
 
 ## Review
 
+- Review: <N> rounds, <F> findings fixed, <L> left open
 - Bugs: <result of the built-in code review>
 - Spec and standards: <result, or "full lane only">
 - Security: <result, or "no risk path touched">

@@ -56,6 +56,7 @@ flowchart TB
 | `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a launch and report whether to launch, what blocks it, what the owner decides and what needs a lawyer; only the owner starts it |
 | Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |
+| Check runner | `scripts/checks.py` in each product repo | Run each check once for each state of its inputs, remember reviews and proof, answer the gate |
 | Verify command | `scripts/verify` in each product repo | Say whether the repository is healthy; CI runs the same command |
 | Records | `docs/adr/`, `docs/factory/` | Keep the reasons and the results |
 
@@ -67,12 +68,15 @@ flowchart TD
   changes -- no --> answer[Answered directly, no lane]
   changes -- yes --> lane{intake picks a lane}
 
-  lane -- fast --> f1[Make the change] --> f2[Quick verify] --> f3[Bug review, low effort] --> pr
-  lane -- bug --> b1[Reproduce with a failing test] --> b2[Fix the cause] --> b3[Full verify] --> b4[Bug review] --> pr
+  lane -- fast --> f1[Make the change] --> f2[Quick verify] --> f3[Bug review, low effort] --> prove
+  lane -- bug --> b1[Reproduce with a failing test] --> b2[Fix the cause] --> b4[Bug review] --> prove
   lane -- full --> c1[Clarify: questions, glossary, decisions] --> c2[Design check] --> size{Fits one session?}
   size -- yes --> build[Build test-first]
   size -- no --> typed[You type three commands: spec, tickets, implement] --> build
-  build --> c5[Full verify and real-app check] --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> pr
+  build --> c6[Reviewers: bugs, spec and standards, security on risk paths] --> prove
+  prove[Walk through the running app, with pictures] --> once[Full verify, once] --> gate{Checked, reviewed and proven?}
+  gate -- no --> prove
+  gate -- yes --> pr
   lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] -- each gets a lane --> lane
 
   pr[Pull request with evidence] --> trust{Does the trust level let it merge?}
@@ -100,10 +104,10 @@ flowchart TD
   s5 --> s6[6 Surface: visual research, directions, a critic, you pick, the design system]
   s6 --> s7[7 Handoff: open questions, validation plan, gaps, brief for the build]
   s7 --> ask{You ask for the build}
-  ask --> build[Build test-first, full verify]
+  ask --> build[Build test-first]
   build --> qa{Is there a design record?}
   qa -- yes --> s8[8 QA: each specification shown on the built screen] --> review
-  qa -- no --> review[Review and pull request]
+  qa -- no --> review[Review, proof, full verify, pull request]
   class clarify,check,build,review lane
   classDef lane fill:#e5e7eb,stroke:#6b7280,color:#111827
 ```

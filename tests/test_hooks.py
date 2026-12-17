@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -31,9 +32,17 @@ def isolated_environment(project_dir: str, data_dir: str) -> Dict[str, str]:
     return environment
 
 
+SECONDS_FOR_THE_GATE = 20
+
+
 def guard_time_limit() -> float:
     with open(os.path.join(HOOKS_DIR, "hooks.json"), encoding="utf-8") as handle:
-        return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
+        return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] - SECONDS_FOR_THE_GATE - 5
+
+
+def cpu_seconds_of_children() -> float:
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
 
 
 class HookTestCase(unittest.TestCase):
@@ -812,10 +821,12 @@ class GuardBashTest(HookTestCase):
         commands += ["git push origin " + "a" * 400000]
         commands += ["git push origin b\ncat <<EOF\n" + "KEY=value\n" * 40000 + "EOF"]
         commands += ["cd " + "a/" * 458 + ";" + "".join("git -C %d checkout x;" % n for n in range(16000)) + "git push"]
-        for command in commands:
+        # CPU time, because on a busy machine the wall time measures the other programs.
+        for command, expected in [(command, None) for command in commands] + [("git push <<A\n" * 30000, "ask")]:
             with self.subTest(command=command[:40]):
-                self.assertIsNone(self.decision_for(command, timeout=guard_time_limit() / 2))
-        self.assertEqual(self.decision_for("git push <<A\n" * 30000, timeout=guard_time_limit() / 2), "ask")
+                before = cpu_seconds_of_children()
+                self.assertEqual(self.decision_for(command, timeout=guard_time_limit()), expected)
+                self.assertLess(cpu_seconds_of_children() - before, guard_time_limit() / 2)
 
     def test_asks_when_it_cannot_find_out_in_time(self) -> None:
         self.start_on_branch("my-branch")
@@ -887,6 +898,81 @@ class GuardBashTest(HookTestCase):
                 "gh pr merge --auto --merge; git push --force origin main",
             ],
         )
+
+    def gate_answers(self, gate: str) -> None:
+        self.write_config({"pull_requests": {"gate": gate}})
+
+    def refusal(self, command: str) -> List[str]:
+        result = self.run_hook(GUARD_BASH, {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.project_dir})
+        answer = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(answer["permissionDecision"], "deny")
+        return answer["permissionDecisionReason"].splitlines()
+
+    def test_a_pull_request_that_is_not_ready_is_denied_with_what_is_missing(self) -> None:
+        self.gate_answers("echo 'MISSING no proof'; exit 1")
+        for command in (
+            "gh pr create --fill",
+            "gh pr create --draft --title x --body y",
+            "git push -u origin work && gh pr create --fill",
+            "gh pr ready 7",
+            "GH_TOKEN=x gh -R o/r pr create",
+            "url=$(gh pr create --fill)",
+            "gh pr new --fill",
+            "# open it \\\ngh pr create --fill",
+            "gh pr -R o/r create",
+            "gh pr \\\n  create --fill",
+            "gh pr create -Hfeature/health",
+            "gh pr create -t'Fix the thing'",
+            "gh api repos/o/r/pulls -X POST -f title=x",
+            "gh api /repos/{owner}/{repo}/pulls -f title=x -f head=work -f base=main",
+            "gh api --method=post repos/o/r/pulls --input body.json",
+            "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command)[1:], ["MISSING no proof"])
+
+    def test_the_tool_of_a_connector_passes_the_same_gate(self) -> None:
+        tool = "mcp__github__create_pull_request"
+        self.gate_answers("exit 1")
+        self.assertEqual(self.decision_for("", tool_name=tool), "deny")
+        self.gate_answers("exit 0")
+        self.assertIsNone(self.decision_for("", tool_name=tool))
+
+    def test_a_pull_request_in_the_same_command_as_its_commit_is_denied(self) -> None:
+        self.gate_answers("exit 0")
+        for first in ("git commit -qm x", "git switch other", "git merge x"):
+            self.assertIn("changes the commit", self.refusal(first + " && gh pr create --fill")[1])
+        self.assertIsNone(self.decision_for("gh pr create --fill && git commit -qm x"))
+
+    def test_a_ready_pull_request_and_everything_else_pass_the_gate(self) -> None:
+        self.gate_answers("exit 1")
+        for command in (
+            "gh pr view 7", "gh pr create --help", "gh pr ready 7 --undo", "echo 'gh pr create'", "git status",
+            "git commit -m 'run gh pr create later'", "gh api repos/o/r/pulls", "gh api repos/o/r/pulls -X GET -f state=all",
+            "gh api repos/o/r/pulls/7/comments -f body=x",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decision_for(command))
+        self.gate_answers("exit 0")
+        self.assertIsNone(self.decision_for("gh pr create --fill"))
+        self.write_config({})
+        self.assertIsNone(self.decision_for("gh pr create --fill"))
+
+    def test_a_gate_that_cannot_answer_asks_a_person(self) -> None:
+        for gate in ("exit 2", "no-such-command-here"):
+            self.gate_answers(gate)
+            self.assertEqual(self.decision_for("gh pr create --fill"), "ask")
+
+    def test_the_gate_runs_in_the_checkout_of_the_pull_request(self) -> None:
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        other = os.path.realpath(outside.name)
+        os.makedirs(os.path.join(other, "deep"))
+        os.makedirs(os.path.join(other, ".git"))
+        self.gate_answers("pwd; exit 1")
+        self.assertEqual(self.refusal("cd '%s/deep' && gh pr create --fill" % other)[-1], other)
+        self.gate_answers("test $(pwd) != '%s' || { echo closed; exit 1; }" % other)
+        self.assertEqual(self.refusal("gh pr create --fill && cd '%s' && gh pr create --fill" % other)[-1], "closed")
 
     def test_disabled_guard_does_nothing(self) -> None:
         self.write_config({"hooks": {"guard_bash": False}})
@@ -1105,13 +1191,47 @@ class VerifyOnStopTest(HookTestCase):
         self.assertEqual(self.stop().returncode, 0)
         self.assertEqual(self.verify_runs(), 0)
 
-    def test_timeout_is_a_failure(self) -> None:
-        self.setup_repo("echo started; sleep 10", verify_timeout_seconds=0.5)
+    def assert_environment_release(self, result: subprocess.CompletedProcess, cause: str) -> str:
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, "")
+        message = json.loads(result.stdout)["systemMessage"]
+        self.assertIn(cause, message)
+        self.assertIn("No change to the code fixes this", message)
+        self.assertNotIn("Fix what this turn", message)
+        state = self.read_state()
+        self.assertIsNone(state["turn_start_fingerprint"])
+        self.assertEqual(state["consecutive_blocks"], 0)
+        return message
+
+    def test_timeout_releases_as_an_environment_failure(self) -> None:
+        self.setup_repo(self.counting_command("echo started; sleep 10"), verify_timeout_seconds=0.5)
         self.prompt()
         self.change("new\n")
-        result = self.stop()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("timed out", result.stderr)
+        message = self.assert_environment_release(self.stop(), "timed out after 0.5 seconds")
+        self.assertIn("hooks.verify_timeout_seconds", message)
+        self.assertIn("started", message)
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.verify_runs(), 1)
+
+    def test_command_not_found_releases_as_an_environment_failure(self) -> None:
+        self.setup_repo(self.counting_command("no-such-tool-for-the-factory-test --version"))
+        self.prompt()
+        self.change("new\n")
+        message = self.assert_environment_release(self.stop(), "exit status 127")
+        self.assertIn("mise or asdf", message)
+        self.assertIn("no-such-tool-for-the-factory-test", message)
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.verify_runs(), 1)
+
+    def test_a_new_change_after_an_environment_failure_runs_verify_again(self) -> None:
+        self.setup_repo(self.counting_command("exit 127"))
+        self.prompt()
+        self.change("one\n")
+        self.assert_environment_release(self.stop(), "exit status 127")
+        self.prompt()
+        self.change("two\n")
+        self.assert_environment_release(self.stop(), "exit status 127")
+        self.assertEqual(self.verify_runs(), 2)
 
     def test_disabled_hook_does_nothing(self) -> None:
         self.setup_repo(self.counting_command("exit 1"), verify_on_stop=False)

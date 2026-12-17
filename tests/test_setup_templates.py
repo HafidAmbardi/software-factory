@@ -21,7 +21,7 @@ SECRET = "api_key = live-1234\n"
 NOT_CONFIGURED = "no quick checks are configured yet"
 NO_SCAN = "pushes without a secret scan"
 NOT_SCANNED = "no secret scan ran"
-SCAN_COMMAND = re.compile(r"betterleaks (?:git|dir) [.\w]+ (-[^`\n]*)")
+SCAN_COMMAND = re.compile(r'betterleaks (?:git|dir) [.\w]+ (-[^`"\n]*)')
 SCAN_FLAGS = "--redact --ignore-gitleaks-allow --report-format json --report-path -"
 GLOB_PARTS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
 
@@ -81,6 +81,9 @@ def build_remote_and_clone(base: Path, shell: str) -> None:
     git(clone, "add", "-A")
     git(clone, "commit", "-q", "-m", "Before setup")
     git(clone, "branch", "before-setup")
+    (clone / ".factory").mkdir()
+    shutil.copy(TEMPLATES / ".factory" / "checks.json", clone / ".factory" / "checks.json")
+    write_executable(clone / "scripts" / "checks.py", (TEMPLATES / "scripts" / "checks.py").read_text(encoding="utf-8"))
     for name in ("verify", "pre-push"):
         text = (TEMPLATES / "scripts" / name).read_text(encoding="utf-8")
         write_executable(clone / "scripts" / name, text.replace("#!/bin/sh", "#!" + shell, 1))
@@ -286,6 +289,7 @@ class PushScanTest(unittest.TestCase):
 
     def test_verify_runs_outside_a_repository(self) -> None:
         shutil.copytree(self.clone / "scripts", self.base / "export" / "scripts")
+        shutil.copytree(self.clone / ".factory", self.base / "export" / ".factory")
         self.assertNotIn(NO_SCAN, self.verify(self.base / "export"))
 
 
@@ -312,12 +316,16 @@ class DefaultSettingsTest(unittest.TestCase):
         self.documented = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
 
     def test_the_template_states_the_defaults_of_the_reference(self) -> None:
+        self.assertEqual(self.template["pull_requests"].pop("gate"), "python3 scripts/checks.py gate")
+        self.assertEqual(self.documented["pull_requests"].pop("gate"), "")
         self.assertEqual(self.template, {key: self.documented[key] for key in self.documented if key not in ("budget", "scout")})
 
     def test_a_file_that_decides_a_check_is_a_risk_path(self) -> None:
         for path in (
             "REVIEW.md",
             "scripts/verify",
+            "scripts/checks.py",
+            ".factory/checks.json",
             "scripts/pre-push",
             "scripts/checks/no_float_money.py",
             "eslint-rules/no-float-money.js",

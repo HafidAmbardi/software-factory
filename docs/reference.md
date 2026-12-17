@@ -17,19 +17,22 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/adr/NNNN-slug.md` | upstream `domain-modeling` skill, intake | Decision records |
 | `docs/architecture.md` | setup, then pull requests | Diagrams and the module map |
 | `docs/factory/findings.md` | intake, you | Inbox of observed problems (section 6) |
+| `docs/factory/lessons.md` | improve, you | What measurements showed to work and not to work; the improvement cycle reads it before it picks a change |
 | `docs/factory/audits/YYYY-MM-DD.md` | audit | Audit reports (section 6) |
 | `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
 | `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |
 | `docs/factory/launch/YYYY-MM-DD.md` | launch-check | What a launch check found (section 6) |
-| `scripts/verify` | setup | The one command that says whether the repo is healthy |
+| `scripts/verify` | setup | The one command that says whether the repo is healthy. It calls `scripts/checks.py` |
+| `scripts/checks.py` | setup | Runs each check once for each state of its inputs, records reviews and proof, and answers the gate (section 5) |
+| `.factory/checks.json` | setup, then pull requests | The checks, the files each one reads, and which files need proof |
 | `scripts/pre-push` | setup | Stops a push whose new commits hold a secret. Each run of `scripts/verify` installs it as the git hook of that clone, because git does not clone hooks |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
-| `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
+| `.github/pull_request_template.md` | setup | Evidence a pull request must carry, including the line `Review: <N> rounds, <F> findings fixed, <L> left open` |
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 | `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |
 | `docs/design/<slug>/1-frame.md` to `8-qa.md`, `README.md` | design | The design record of one piece of user interface work, one page for each stage, and its index (section 6) |
-| `docs/design/<slug>/shots/` | design | Screenshots of the mockups, the directions and the built screens. They show seed or invented data only |
+| `docs/design/<slug>/shots/` | design | Screenshots of the mockups, the directions and the built screens. They show seed or invented data only, and a build never works from them: a screen is built from its page in `mockups/` |
 | `docs/design/<slug>/mockups/` | design | The record's screens as HTML: the lo-fi layout proposals of stage 4; in stage 6 the directions on the sample screens, the tuning page, and every screen in full with its components numbered |
 | `docs/design/<slug>/AGENTS.md` | design | The build's entry to the record: what to read, in what order |
 | `docs/design/kit.html` | design | The component kit: every component of `DESIGN.md` in every state, from the tokens |
@@ -45,10 +48,10 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 {
   "version": 1,
   "verify": { "quick": "scripts/verify --quick", "full": "scripts/verify" },
-  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*", ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
+  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/checks.py", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*", ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
   "protected_paths": [],
   "review": { "max_rounds": 2 },
-  "pull_requests": { "fast_lane": true },
+  "pull_requests": { "fast_lane": true, "gate": "" },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
   "sweep": { "writes": "none", "max_items": 10, "stale_days": 14 },
   "trust_level": 0,
@@ -70,7 +73,8 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `protected_paths` | Globs an agent must never edit to make a check pass (for example an acceptance suite). |
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
-| `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once; attempts per ticket before it is labelled `ready-for-human`. |
+| `pull_requests.gate` | A shell command that the guard runs, at the root of the checkout, before `gh pr create` and `gh pr ready`. Empty: no gate. The template sets `python3 scripts/checks.py gate`. |
+| `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once, which is also how many tickets the queue builds at once; keep it at or under the number of full verify runs the machine carries at once. Attempts per ticket before it is labelled `ready-for-human`. |
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
 | `trust_level` | 0: you merge everything. 1: a pull request of the fast lane may auto-merge when checks pass. 2: so may every pull request that touches no risk path. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
@@ -169,20 +173,22 @@ Keeps the agent from stopping while the quick verify command fails. It acts only
   6. Otherwise runs `verify.quick` through the shell from the project root. The limit is `hooks.verify_timeout_seconds`, capped at 240 because the hook itself is registered with a 300 second limit; a value that is not a positive number means 120. On timeout the whole process group is killed.
      After a run, "the fingerprint" means that of the work tree as the run left it, because a verify command may write files.
      - Pass: stores the fingerprint as `passed_fingerprint`, closes the turn, exits 0.
-     - Fail or timeout, with `consecutive_blocks` below `hooks.max_stop_blocks`: increments the counter, stores the fingerprint as `blocked_fingerprint`, writes the block message to stderr and exits 2. Exit 2 keeps the agent working. The turn stays open.
-     - Fail or timeout at the limit: releases.
+     - Exit status 127 or a timeout: an environment failure, which no change to the code fixes. Exit status 127 means the shell could not find a program, most often a tool that a manager such as mise or asdf puts on the PATH of an interactive shell only. A timeout most often comes from the size of the check or the load on the machine. Stores the fingerprint as `released_fingerprint`, closes the turn, prints a `systemMessage` that names the cause, says the agent was allowed to stop and a person should look, and ends with the last 500 characters of the output. Exits 0. It never blocks.
+     - Any other failure, with `consecutive_blocks` below `hooks.max_stop_blocks`: increments the counter, stores the fingerprint as `blocked_fingerprint`, writes the block message to stderr and exits 2. Exit 2 keeps the agent working. The turn stays open.
+     - Any other failure at the limit: releases.
 - Release: stores the fingerprint as `released_fingerprint`, closes the turn, prints a `systemMessage` saying verify still fails, that the agent was allowed to stop and that a person should look, and exits 0.
-- Block message: one line naming the command and its exit status (or the timeout); one line saying to fix what this turn's changes broke and, if the failure comes from work that is not the agent's or the fix needs the person's answer, to say so and stop without more edits (case 4 then lets it stop); then the last 4,000 characters of the command's combined output.
+- Block message: one line naming the command and its exit status; one line saying to fix what this turn's changes broke and, if the failure comes from work that is not the agent's or the fix needs the person's answer, to say so and stop without more edits (case 4 then lets it stop); then the last 4,000 characters of the command's combined output.
 - `hooks.max_stop_blocks` of 0 means the hook never blocks: a failure only produces the release message.
 - If the shell cannot be launched, prints a `systemMessage` saying so, closes the turn and exits 0.
 
-### `guard_bash.py` (PreToolUse, matcher `Bash`)
+### `guard_bash.py` (PreToolUse, matcher `Bash|mcp__.*__create_pull_request`)
 
 A seatbelt against destructive shell commands, and against a session that pushes to the default branch or merges a pull request on its own. It is not the control that protects production or the default branch; keeping production write credentials out of reach is (see the database playbook), and so is a ruleset on the server (see the GitHub playbook).
 
 - Input fields used: `tool_name`, `tool_input.command`, `cwd`.
 - Exits 0 with no output when `hooks.guard_bash` is false, when the tool is not `Bash`, or when the command matches any regular expression in `guard.allow`. An invalid expression in `guard.allow` is skipped.
 - Deny list (the command never runs): `terraform destroy`, `terraform apply` with `-destroy`, `tofu destroy`, `pulumi destroy`; recursive forced `rm` of `/`, `/*`, `~`, `~/*`, `$HOME` or `.git`; SQL `DROP DATABASE`; `gh repo delete`; a force push (`--force`, `-f`, `--force-with-lease`) that names `main` or `master`; `aws rds delete-db-instance` and `delete-db-cluster`; `gcloud sql instances delete`; `supabase db reset --linked`; `railway` volume, environment or service delete; `fly` or `flyctl` apps or volumes destroy; `kubectl delete namespace` (or `ns`).
+- Not ready: `gh pr create`, `gh pr new` and `gh pr ready`, drafts included, the same through `gh api`, and a connector's `create_pull_request` tool are denied when `pull_requests.gate` exits 1 in a checkout they name, and when a git command that moves `HEAD`, such as `git commit`, stands before them in the same command. The first line of the reason is one sentence; the lines after it are what the gate printed. Any other failure, or no answer within 20 seconds, asks a person. `--help`, `--dry-run` and `--undo` pass. The command is split as for a push, so a mention passes, and the misses listed below hold here too.
 - Ask list (a person must confirm): SQL `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE`; `git reset --hard`; `git clean` with `-f`; any other force push; `git branch -D`; `prisma migrate reset`; `alembic downgrade base`; `rails db:drop` and `db:reset`; `dropdb`.
 - Also on the ask list, since experiment 0002: a merge on GitHub and a `git push` that reaches the default branch.
   - A merge is `gh pr merge`, `gh api` with the method `PUT` and a path that ends in `pulls/<number>/merge`, or `gh api graphql` in a command that names the mutation `mergePullRequest` or `enablePullRequestAutoMerge`. With `--help` or `--disable-auto`, `gh pr merge` passes.
@@ -202,7 +208,7 @@ A seatbelt against destructive shell commands, and against a session that pushes
   - other ways to change the default branch on the server: `gh api` on refs, contents or merges, `gh repo create --push`, `git subtree push`, `curl`, `glab`.
 - A force push to `main` asks, and is not denied, when the `+` of `+main` takes the place of a flag, when the branch is in quotes, or when no branch is named.
 - `guard.allow` switches off every rule for the whole command, so a pattern must leave no room for a second command. To let a session turn on auto-merge from trust level 1 on, the owner adds `^gh pr merge --auto --merge( [0-9]+)?$`, with the repository's merge method. Without the anchors the same pattern would let `git push --force origin main && gh pr merge --auto --merge` through.
-- Claude Code gives the hook 5 seconds and runs the command when they are over. The rules that search the whole string need at most 0.7 seconds for 400 KB, and the guard follows a push or a merge for at most 3 seconds before it asks.
+- Claude Code gives the hook 30 seconds, 20 of them for the gate, and runs the command when they are over. The rules that search the whole string need at most 0.7 seconds for 400 KB, and the guard follows a push or a merge for at most 3 seconds before it asks.
 - The reason is one sentence. A denial names the rule that matched and says that a person can run the command themselves. A question about the default branch says whether the command pushes to it, overwrites it or deletes it, or that the guard could not tell, and what to do instead. One about a merge says to leave the pull request open. Any other question names the rule that matched and says that work or data may be lost. No reason mentions `guard.allow`: the way around the guard is the owner's to use, not the agent's.
 - On a match prints, and exits 0:
 
@@ -415,6 +421,15 @@ Prints one metrics snapshot (section 6) and writes it to `<out-dir>/<YYYY-MM-DD>
 - Notes never contain a path, a token or `gh` output.
 
 The module exposes pure functions that the tests call with canned data: `summarize_pull_requests(prs, first_check_conclusions, now, days)` returns the `pull_requests` block, `summarize_transcripts(records)` the `sessions` block, `compute_fingerprint(repo_dir)` the `fingerprint` block, and `evaluate_alarms(snapshot, previous, alarms_config)` a tuple `(alarms, notes)` of two lists of strings. All network access goes through one function, `run_gh(args)`, which tests replace.
+
+### `scripts/checks.py` (a template, runs in the product repo)
+
+The docstring is the contract: the form of `.factory/checks.json`, the commands `run`, `plan`, `record` and `gate`, and the exit status. Decision 0024 has the reasons.
+
+- The content of a file is its git blob and mode, taken from the work tree for `run` and `plan` and from `HEAD` for `gate`. Files that git ignores are not inputs.
+- Passes, reviews and proof are kept in `factory-checks/` in the common git directory, so every worktree of a clone shares them and none is committed. Entries older than 30 days are deleted.
+- Proof belongs to the branch's own change to the files under `proof`: merging the default branch keeps it, and another edit to one of those files ends it.
+- Known limits: git hides an edit to a file marked `skip-worktree`, so the script does not see it. A review counts for the branch from the reviewed commit on, so the gate does not see that a later commit was not reviewed. The evidence is checked for being there, being newer than the change and having no failed step. Whether a picture shows the right thing is for the reader.
 
 ### `scripts/verify` (factory repo)
 

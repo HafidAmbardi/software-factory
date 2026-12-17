@@ -24,7 +24,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `scripts/verify` | setup | The one command that says whether the repo is healthy |
 | `scripts/pre-push` | setup | Stops a push whose new commits hold a secret. Each run of `scripts/verify` installs it as the git hook of that clone, because git does not clone hooks |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
-| `.github/pull_request_template.md` | setup | Evidence a pull request must carry |
+| `.github/pull_request_template.md` | setup | Evidence a pull request must carry, including the line `Review: <N> rounds, <F> findings fixed, <L> left open` |
 | `.claude/settings.json` | setup | Deny rules that keep local secret files out of an agent's reach, and an `attribution` block with empty `commit` and `pr` texts and `sessionUrl` off, which removes Claude's lines from commits and pull requests. The block stays an object: a Claude Code older than 2.1.281 rejects `"attribution": false` and then skips the whole file, deny rules included |
 | `docs/factory/setup-report.md` | setup | What setup did, and what is left for a person |
 | `.claude/rules/ui.md` | setup, when the repository has a user interface | UI rules. Claude Code loads them only when a matching file is read or changed |

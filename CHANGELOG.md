@@ -2,6 +2,12 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+### Changed
+
+- **No pull request before a review.** The owner asked to "make a software factory PR to improve the stuff you've found as well, taking into account what causes reverts, slowing down, low code quality, etc". On the first big run, 26 tickets with 5 to 7 agents at once, several full-lane pull requests were opened with no review round recorded, and a later review found blockers in two of them. Step 7 of the full lane now opens a pull request, a draft included, only after a review round, and the body records it in the line `Review: <N> rounds, <F> findings fixed, <L> left open`. The pull request template that setup writes carries that line. A new eval case, `intake-full-review-line`, has not run.
+
 ## 0.5.1 (2026-12-17)
 
 The design check refuses stray screenshots. The unit tests pass, and the check found the three strays in the owner's own record at the commit that still held them.

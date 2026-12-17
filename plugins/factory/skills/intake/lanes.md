@@ -38,7 +38,7 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - bugs: the built-in `code-review` skill at effort `high`, with the target `<merge base with the default branch>..HEAD`;
    - spec and standards: `mattpocock-skills:code-review`, with the same merge base as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
    - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
-7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. The user merges.
+7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 6 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. The user merges.
 8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
 
 ## Queue

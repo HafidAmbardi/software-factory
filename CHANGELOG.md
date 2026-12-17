@@ -2,6 +2,12 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+### Changed
+
+- **Screens are built from the HTML mockups, never from screenshots.** The owner asked to "make a software factory PR to improve the stuff you've found as well, taking into account what causes reverts, slowing down, low code quality, etc". On the first big run, screens were built from the PNG screenshots of a design record instead of its HTML mockup pages, and had to be built again. The record's `AGENTS.md` template still said that the mockups "show order and words, not the final look", which has been false since 0.5.0, when stage 6 began to draw every screen in full from the tokens and the kit. That template, the build step of the design skill and the UI rule file that setup writes now say: build each screen from its page in `mockups/`, never from a screenshot, and show it beside that page at a phone and a desktop width. Stage 8 puts each `default` screenshot beside the mockup page's at the same width and compares against both. A new eval case, `design-build-from-mockups`, has not run.
+
 ## 0.5.1 (2026-12-17)
 
 The design check refuses stray screenshots. The unit tests pass, and the check found the three strays in the owner's own record at the commit that still held them.

@@ -100,7 +100,7 @@ A later session does not repeat what a record settled. Before any work on the pr
 The owner starts this skill with a prompt, and the designer stops after stage 7 with the record on a branch and a pull request that holds only the record. Nothing is built. To build, the owner asks for it, by name or as "build `docs/design/<slug>`", and the request takes the full lane:
 
 1. The lane's clarify step is already done: the record took its place. Start at the record's `AGENTS.md`, which leads to the brief in `7-handoff.md` and the pages it names. The lane's design step still runs for what the record leaves to the build: the framework, the storage, the packages, the architecture, each recorded in `docs/adr/`. A question the record leaves open is in "Open design questions"; ask the owner only those that block the part being built.
-2. The lane's size and build steps and its verify step. The build reads `6-surface.md` as its specification and the `Done when` column of `3-define.md` for its tests. Build every screen with the `frontend-design` skill, with `DESIGN.md` and the design tokens as its brief, so the craft that drew the direction also builds it.
+2. The lane's size and build steps and its verify step. The build reads `6-surface.md` as its specification and the `Done when` column of `3-define.md` for its tests. Build every screen with the `frontend-design` skill, with `DESIGN.md` and the design tokens as its brief, so the craft that drew the direction also builds it. Each screen is built from its HTML page in `mockups/`, never from a screenshot in `shots/`.
 3. Stage 8, once, over the whole record.
 4. The lane's review, pull request and findings steps.
 

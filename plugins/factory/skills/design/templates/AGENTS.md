@@ -24,6 +24,7 @@ This folder is the design record of <the work>. It is the whole specification fo
 ## Rules for the build
 
 - The record decides what is built. A change of mind goes into the record first, and the design check runs again from that page.
-- The mockups in `mockups/` show order and words, not the final look: the look comes from the tokens and the kit.
+- Each screen is built from its full HTML page in `mockups/`, which stage 6 drew from the tokens and the kit: its markup gives the structure, the words and the components. The screenshots in `shots/` are pictures of those pages, never the source to build from: a screen rebuilt from a picture drifts from the page and gets built again.
+- A built screen is shown beside its mockup page, both at the narrowest and the widest width the record names, before it counts as built.
 - Choosing how it is built (framework, hosting, storage, packages) is the build's work, recorded in `docs/adr/`. The record names none.
 - Nothing in the record identifies a real person. Seed data stays invented.

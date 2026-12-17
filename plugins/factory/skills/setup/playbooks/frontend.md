@@ -24,7 +24,7 @@ Show the report, then run it again without `--dry-run`. Treat `differs` as in st
 
 The template writes `.claude/rules/ui.md`. Its `paths` front matter makes Claude Code load it only when a matching file is read, written or edited, so a session that never touches UI files pays nothing. Keep every glob quoted: if the front matter does not parse, the rule loads in every session ([Claude Code docs](https://code.claude.com/docs/en/memory)).
 
-The rule holds seven lines: what applies to any interface and no check catches. Add a line when the agent got the same thing wrong twice in this repository, and delete a line when a check starts to cover it.
+The rule holds eight lines: what applies to any interface and no check catches. Add a line when the agent got the same thing wrong twice in this repository, and delete a line when a check starts to cover it.
 
 Its first three lines point at `docs/design/DESIGN.md` and `docs/design/design.tokens.json`. The design flow writes those, not this playbook. If they do not exist yet, list them as a manual step in the setup report. Add `docs/design/DESIGN.md` and `docs/design/design.tokens.json` to `risk_paths` in `.factory/config.json`, and `components.json` where the repository uses shadcn, so that a change of the look or a new registry waits for the owner.
 

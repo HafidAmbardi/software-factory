@@ -30,6 +30,7 @@ To change a decision, add a new record that says which one it replaces, and set 
 | [0021](0021-check-a-product-before-launch.md) | Check a product before launch with one skill that only the owner starts | accepted |
 | [0022](0022-list-every-upstream-plugin-here.md) | List every upstream plugin in this marketplace | accepted |
 | [0023](0023-the-designer-writes-a-record-of-fixed-sections.md) | The designer writes a record of fixed sections, in order, and stops before the build | accepted |
+| [0024](0024-run-each-check-once-and-gate-the-pull-request.md) | Run each check once for each state of its inputs, and gate the pull request | accepted |
 <!-- generated:adr-index:end -->
 
 The table is generated. Run `python3 scripts/gen_docs.py` after adding a record.

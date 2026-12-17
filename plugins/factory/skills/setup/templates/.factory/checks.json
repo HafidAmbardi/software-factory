@@ -1,0 +1,8 @@
+{
+  "shared": [],
+  "inert": [".factory/**", "docs/**", "*.md"],
+  "setup": [],
+  "jobs": 1,
+  "checks": [],
+  "proof": { "screens": [], "behaviour": [] }
+}

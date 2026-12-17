@@ -31,9 +31,12 @@ def isolated_environment(project_dir: str, data_dir: str) -> Dict[str, str]:
     return environment
 
 
+SECONDS_FOR_THE_GATE = 20
+
+
 def guard_time_limit() -> float:
     with open(os.path.join(HOOKS_DIR, "hooks.json"), encoding="utf-8") as handle:
-        return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
+        return json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] - SECONDS_FOR_THE_GATE - 5
 
 
 class HookTestCase(unittest.TestCase):
@@ -887,6 +890,55 @@ class GuardBashTest(HookTestCase):
                 "gh pr merge --auto --merge; git push --force origin main",
             ],
         )
+
+    def gate_answers(self, gate: str) -> None:
+        self.write_config({"pull_requests": {"gate": gate}})
+
+    def refusal(self, command: str) -> List[str]:
+        result = self.run_hook(GUARD_BASH, {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.project_dir})
+        answer = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(answer["permissionDecision"], "deny")
+        return answer["permissionDecisionReason"].splitlines()
+
+    def test_a_pull_request_that_is_not_ready_is_denied_with_what_is_missing(self) -> None:
+        self.gate_answers("echo 'MISSING no proof'; exit 1")
+        for command in (
+            "gh pr create --fill",
+            "gh pr create --draft --title x --body y",
+            "git push -u origin work && gh pr create --fill",
+            "gh pr ready 7",
+            "GH_TOKEN=x gh -R o/r pr create",
+            "url=$(gh pr create --fill)",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command)[1:], ["MISSING no proof"])
+
+    def test_a_ready_pull_request_and_everything_else_pass_the_gate(self) -> None:
+        self.gate_answers("exit 1")
+        for command in (
+            "gh pr view 7", "gh pr create --help", "gh pr ready 7 --undo", "echo 'gh pr create'", "git status",
+            "git commit -m 'run gh pr create later'",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decision_for(command))
+        self.gate_answers("exit 0")
+        self.assertIsNone(self.decision_for("gh pr create --fill"))
+        self.write_config({})
+        self.assertIsNone(self.decision_for("gh pr create --fill"))
+
+    def test_a_gate_that_cannot_answer_asks_a_person(self) -> None:
+        for gate in ("exit 2", "no-such-command-here"):
+            self.gate_answers(gate)
+            self.assertEqual(self.decision_for("gh pr create --fill"), "ask")
+
+    def test_the_gate_runs_in_the_checkout_of_the_pull_request(self) -> None:
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        other = os.path.realpath(outside.name)
+        os.makedirs(os.path.join(other, "deep"))
+        os.makedirs(os.path.join(other, ".git"))
+        self.gate_answers("pwd; exit 1")
+        self.assertEqual(self.refusal("cd '%s/deep' && gh pr create --fill" % other)[-1], other)
 
     def test_disabled_guard_does_nothing(self) -> None:
         self.write_config({"hooks": {"guard_bash": False}})

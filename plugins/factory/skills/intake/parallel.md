@@ -14,7 +14,9 @@ The Queue lane builds several tickets at once, each in its own worktree. These r
 
 ## Verify
 
-- The full verify command runs once per pull request: in step 5 of the Full lane, before the review. Fixes from the review are checked with the quick command. The merge gate in CI runs the full command again, so a second local run before the pull request opens adds nothing but load. In the run, a full verify took about 35 minutes under load and ran two or three times per pull request.
+- The full verify command runs once per pull request: in step 6 of the Full lane, after the review and its fixes. Fixes are checked with the quick command. In the run, the full verify stood before the review, so every fix called for another: 87 runs for about 18 pull requests, at about 35 minutes each under load.
+- `scripts/checks.py` remembers each pass for the whole clone. A second run on the same content, by the orchestrator or before a merge, takes seconds and starts nothing. Do not pass `--fresh` to be sure.
+- Wait for a background command by its own notice, not with `sleep` in a loop. In the run, agents spent more than half of their tool time in such loops.
 
 ## How many at once
 

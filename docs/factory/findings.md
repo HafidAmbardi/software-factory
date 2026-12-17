@@ -36,6 +36,10 @@ Format: `- YYYY-MM-DD | area | what happened | where it happened`
 
 ## Handled
 
+- 2026-12-17 | verify | the full lane ran the full verify before the review, so every fix called for another run: 87 runs for about 18 pull requests in one session of a product | plugins/factory/skills/intake/lanes.md -> decision 0024
+- 2026-12-17 | verify | nothing remembered a pass, so the agent, the orchestrator and the merge each ran the same checks on the same content; setup wrote an all-or-nothing verify and never asked which files a check reads | plugins/factory/skills/setup/templates/scripts/verify -> decision 0024
+- 2026-12-17 | proof | the real-application check was one sentence of the full lane and nothing looked for its result, so features were reported as done without it | plugins/factory/skills/intake/lanes.md -> decision 0024
+- 2026-12-17 | agents | more than half of the tool time of a 16-hour session was `sleep` in loops that waited for a check, a commit or a log | plugins/factory/skills/intake/parallel.md -> decision 0024
 - 2026-12-14 | readme | the quick start starts with a `claude` command, and the desktop app brings none to the terminal, so the first step failed for someone who has only the app | README.md -> pull request #10
 - 2026-12-14 | verify | the quick check had grown to about 120 seconds, the time limit of the stop hook, so the hook, run by hand, reported a failure where nothing was broken | scripts/verify -> pull request #9
 - 2026-12-14 | metrics | the first-pass CI rate read the first commit of a pull request, and a lane commits several times before it pushes, so six of the seven open pull requests would have dropped out of the number behind the drift alarm and trust level 1; a reviewer of the merged result found it | plugins/factory/skills/improve/scripts/collect_metrics.py -> pull request #8

@@ -30,12 +30,12 @@ The two tables are generated from [toolbox.json](../toolbox.json). Edit that fil
 | `skill-creator` | built-in | Anthropic's plugin for writing a skill, testing whether its description triggers, and comparing versions. | skill-authoring |
 | `frontend-design` | built-in | Anthropic's plugin for the look of a user interface and its words, maintained against the models' current defaults. For a repository with a user interface. | visual-direction, interface-copy |
 | `factory:intake` | local | Picks a lane for each request and runs it. Sweeps the open issues and pull requests. | route, tracker-sweep |
-| `factory:setup` | local | Makes a new or existing repository ready for agents. | repo-setup |
+| `factory:setup` | local | Makes a new or existing repository ready for agents. Its check runner runs each check once for each state of its inputs. | repo-setup, run-checks-once |
 | `factory:audit` | local | Finds stale, obsolete and redundant parts of the setup. | staleness-audit |
 | `factory:improve` | local | Runs one measured improvement cycle. | improvement-loop |
 | `factory:design` | local | The UI/UX designer: takes a prompt through seven checked stages of diagrams and documents to a design system and a brief for the build, with a critic that sees only screenshots, and checks the built screens in an eighth. | design-flow, design-record-check, design-critique |
 | `factory:launch-check` | local | Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code. | launch-check |
-| `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges. | routing-note, overdue-note, verify-before-stop, destructive-command-guard |
+| `factory hooks` | local | Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch, merges, and pull requests that are not checked, reviewed and proven. | routing-note, overdue-note, verify-before-stop, destructive-command-guard, pull-request-gate |
 <!-- generated:toolbox-tools:end -->
 
 ## Upstream versions

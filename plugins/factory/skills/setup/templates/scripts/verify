@@ -5,18 +5,9 @@ cd "$(dirname "$0")/.."
 
 scripts/pre-push --install
 
-quick() {
-  echo "scripts/verify: no quick checks are configured yet. Run /factory:setup, or fill in quick() in scripts/verify." >&2
-  return 1
-}
-
-full() {
-  quick
-}
-
 case "${1:-}" in
-  --quick) quick ;;
-  "") full ;;
+  --quick) python3 scripts/checks.py run --quick ;;
+  "") python3 scripts/checks.py run ;;
   *)
     echo "usage: scripts/verify [--quick]" >&2
     exit 2

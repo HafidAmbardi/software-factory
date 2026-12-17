@@ -6,20 +6,31 @@ Defaults when `.factory/config.json` is absent: both verify commands are the rep
 
 Without a remote, leave out each push and pull request, and nothing else. The report says so. With one, the description of a pull request keeps the headings of the repository's template, and `mattpocock-skills:pr` says how to fill them.
 
+## Ready for a pull request
+
+Every lane ends the same way, in this order, because a fix after the verify run makes that run worthless:
+
+1. Commit and review. Settle the findings, and check each fix with the quick verify command. Write the reviewers' results to a file and run `scripts/checks.py record review <file>`.
+2. See it work, when the change can be seen. Start the real application (a `verify-*` skill under `.claude/skills/` or `.agents/skills/`, else `/run`), and walk through the change the way a person would use it, with invented data. Take a picture of each step. Write a `README.md` beside the pictures with one table row for each step: what was done, what was expected, what was seen, PASS or FAIL, and the file that shows it. A change with no screen is shown by the output of a real call. Fix every FAIL and walk through it again. Then run `scripts/checks.py record proof <folder>`, and show the user the pictures.
+3. Commit what is left and run the full verify command, once. It runs the checks whose inputs changed and names the ones that had already passed on the same content.
+4. Push, and open the pull request in a command of its own. The guard runs `scripts/checks.py gate` first and refuses while a check, the review or the proof is missing.
+
+Where the repository has no `scripts/checks.py`, keep the order and leave out the `record` commands.
+
 ## Fast
 
 1. Make the change. Where behaviour changes, write the test first with `mattpocock-skills:tdd`. Done when the diff holds the change and, for a behaviour change, a test that failed before it.
 2. Run the quick verify command. Fix and rerun until it passes.
-3. Review the diff with the built-in `code-review` skill at effort `low`.
-4. Commit. If `pull_requests.fast_lane` is true, push the branch and open a pull request labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
+3. Make it [ready for a pull request](#ready-for-a-pull-request). The review is the built-in `code-review` skill at effort `low`.
+4. If `pull_requests.fast_lane` is true, the pull request is labelled `agent`, with the body written by `mattpocock-skills:pr`. Otherwise stop at the commit and say so.
 
 ## Bug
 
 1. Use `mattpocock-skills:diagnosing-bugs`. Done when one command goes red on this bug.
 2. Commit the failing test on its own, before the fix, so the history shows red then green.
-3. Fix the cause, not the symptom. Rerun the same command, then the full verify command. Done when both pass.
-4. Review the diff with the built-in `code-review` skill at effort `medium`.
-5. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
+3. Fix the cause, not the symptom. Done when the same command passes.
+4. Make it [ready for a pull request](#ready-for-a-pull-request). The review is the built-in `code-review` skill at effort `medium`.
+5. The pull request is labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
 6. If an existing check should have caught this bug, append one line to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what slipped through> | <pull request or file>`.
 
 ## Full
@@ -33,12 +44,12 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - It needs more than one session: stop here. The next three upstream skills publish to the issue tracker, and their author allows only the user to start them. Tell the user to type them in order: `/mattpocock-skills:to-spec`, `/mattpocock-skills:to-tickets`, `/mattpocock-skills:implement-spec`. Each ticket's build still ends with steps 5 to 8 below.
    - It is too unclear to size: tell the user to type `/mattpocock-skills:wayfinder`.
 4. Build with `mattpocock-skills:tdd`, one behaviour at a time, at the seams agreed in step 1.
-5. Run the full verify command. If a `verify-*` skill exists under `.claude/skills/`, use it to drive the real application and keep its evidence. Done when verify passes and the evidence is saved.
-6. Commit, then review, in every round: the reviewers see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
+5. Commit, then review, in every round: the reviewers see commits only. Run each reviewer in a fresh context and give it only the diff, the agreed design and read access to the repository:
    - bugs: the built-in `code-review` skill at effort `high`, with the target `<merge base with the default branch>..HEAD`;
    - spec and standards: `mattpocock-skills:code-review`, with the same merge base as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
    - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
-7. Commit what is left, push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 6 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. The user merges.
+6. Show that it works and run the full verify command, as steps 2 and 3 of [ready for a pull request](#ready-for-a-pull-request) say. Done when the gate prints OK.
+7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 5 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. The user merges.
 8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
 
 ## Queue

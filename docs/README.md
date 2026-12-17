@@ -17,6 +17,7 @@ Start here. Each page has one job, and each question below has one page that ans
 | What did setup do in this repository, and what is left for the owner? | [factory/setup-report.md](factory/setup-report.md) |
 | Did a change make things better? | [factory/experiments/](factory/experiments/README.md) |
 | What went wrong lately? | [factory/findings.md](factory/findings.md) |
+| How long do checks take, and why not less? | [factory/efficiency/](factory/efficiency/2026-12-17.md) |
 | How is delivery trending? | [factory/metrics/](factory/metrics/) |
 | What changed between versions? | [CHANGELOG.md](../CHANGELOG.md) |
 | What do the factory's words mean? | [GLOSSARY.md](../GLOSSARY.md) |

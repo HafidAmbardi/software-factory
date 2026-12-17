@@ -21,7 +21,9 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
 | `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |
 | `docs/factory/launch/YYYY-MM-DD.md` | launch-check | What a launch check found (section 6) |
-| `scripts/verify` | setup | The one command that says whether the repo is healthy |
+| `scripts/verify` | setup | The one command that says whether the repo is healthy. It calls `scripts/checks.py` |
+| `scripts/checks.py` | setup | Runs each check once for each state of its inputs, records reviews and proof, and answers the gate (section 5) |
+| `.factory/checks.json` | setup, then pull requests | The checks, the files each one reads, and which files need proof |
 | `scripts/pre-push` | setup | Stops a push whose new commits hold a secret. Each run of `scripts/verify` installs it as the git hook of that clone, because git does not clone hooks |
 | `.github/workflows/verify.yml` | setup | Runs `scripts/verify` on every pull request |
 | `.github/pull_request_template.md` | setup | Evidence a pull request must carry, including the line `Review: <N> rounds, <F> findings fixed, <L> left open` |
@@ -45,10 +47,10 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 {
   "version": 1,
   "verify": { "quick": "scripts/verify --quick", "full": "scripts/verify" },
-  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*", ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
+  "risk_paths": [".github/**", ".claude/**", ".factory/**", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "REVIEW.md", "scripts/verify", "scripts/checks.py", "scripts/pre-push", "scripts/checks/**", "eslint-rules/**", ".betterleaks*", ".gitleaks*", "zizmor.*", "**/osv-scanner.toml", "**/migrations/**", "**/auth/**", "**/billing/**", "infra/**"],
   "protected_paths": [],
   "review": { "max_rounds": 2 },
-  "pull_requests": { "fast_lane": true },
+  "pull_requests": { "fast_lane": true, "gate": "" },
   "queue": { "wip_limit": 2, "max_attempts": 2 },
   "sweep": { "writes": "none", "max_items": 10, "stale_days": 14 },
   "trust_level": 0,
@@ -70,6 +72,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `protected_paths` | Globs an agent must never edit to make a check pass (for example an acceptance suite). |
 | `review.max_rounds` | Review and fix rounds per change before it is handed to you. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
+| `pull_requests.gate` | A shell command that the guard runs, at the root of the checkout, before `gh pr create` and `gh pr ready`. Empty: no gate. The template sets `python3 scripts/checks.py gate`. |
 | `queue.wip_limit`, `queue.max_attempts` | Open agent pull requests allowed at once, which is also how many tickets the queue builds at once; keep it at or under the number of full verify runs the machine carries at once. Attempts per ticket before it is labelled `ready-for-human`. |
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
@@ -184,6 +187,7 @@ A seatbelt against destructive shell commands, and against a session that pushes
 - Input fields used: `tool_name`, `tool_input.command`, `cwd`.
 - Exits 0 with no output when `hooks.guard_bash` is false, when the tool is not `Bash`, or when the command matches any regular expression in `guard.allow`. An invalid expression in `guard.allow` is skipped.
 - Deny list (the command never runs): `terraform destroy`, `terraform apply` with `-destroy`, `tofu destroy`, `pulumi destroy`; recursive forced `rm` of `/`, `/*`, `~`, `~/*`, `$HOME` or `.git`; SQL `DROP DATABASE`; `gh repo delete`; a force push (`--force`, `-f`, `--force-with-lease`) that names `main` or `master`; `aws rds delete-db-instance` and `delete-db-cluster`; `gcloud sql instances delete`; `supabase db reset --linked`; `railway` volume, environment or service delete; `fly` or `flyctl` apps or volumes destroy; `kubectl delete namespace` (or `ns`).
+- Not ready: `gh pr create` and `gh pr ready`, drafts included, are denied when `pull_requests.gate` exits 1. The first line of the reason is one sentence; the lines after it are what the gate printed. Any other failure, or no answer within 20 seconds, asks a person. `--help`, `--dry-run` and `--undo` pass. The command is split as for a push, so a mention passes, and the misses listed below hold here too.
 - Ask list (a person must confirm): SQL `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE`; `git reset --hard`; `git clean` with `-f`; any other force push; `git branch -D`; `prisma migrate reset`; `alembic downgrade base`; `rails db:drop` and `db:reset`; `dropdb`.
 - Also on the ask list, since experiment 0002: a merge on GitHub and a `git push` that reaches the default branch.
   - A merge is `gh pr merge`, `gh api` with the method `PUT` and a path that ends in `pulls/<number>/merge`, or `gh api graphql` in a command that names the mutation `mergePullRequest` or `enablePullRequestAutoMerge`. With `--help` or `--disable-auto`, `gh pr merge` passes.
@@ -416,6 +420,15 @@ Prints one metrics snapshot (section 6) and writes it to `<out-dir>/<YYYY-MM-DD>
 - Notes never contain a path, a token or `gh` output.
 
 The module exposes pure functions that the tests call with canned data: `summarize_pull_requests(prs, first_check_conclusions, now, days)` returns the `pull_requests` block, `summarize_transcripts(records)` the `sessions` block, `compute_fingerprint(repo_dir)` the `fingerprint` block, and `evaluate_alarms(snapshot, previous, alarms_config)` a tuple `(alarms, notes)` of two lists of strings. All network access goes through one function, `run_gh(args)`, which tests replace.
+
+### `scripts/checks.py` (a template, runs in the product repo)
+
+The docstring is the contract: the form of `.factory/checks.json`, the commands `run`, `plan`, `record` and `gate`, and the exit status. Decision 0024 has the reasons.
+
+- The content of a file is its git blob and mode, taken from the work tree for `run` and `plan` and from `HEAD` for `gate`. Files that git ignores are not inputs.
+- Passes, reviews and proof are kept in `factory-checks/` in the common git directory, so every worktree of a clone shares them and none is committed. Entries older than 30 days are deleted.
+- Proof belongs to the branch's own change to the files under `proof`: merging the default branch keeps it, and another edit to one of those files ends it.
+- Known limits: a review counts for the branch from the reviewed commit on, so the gate does not see that a later commit was not reviewed. The evidence is checked for being there, being newer than the change and having no failed step. Whether a picture shows the right thing is for the reader.
 
 ### `scripts/verify` (factory repo)
 

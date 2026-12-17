@@ -176,11 +176,11 @@
   ],
   "local": [
     { "name": "factory:intake", "what": "Picks a lane for each request and runs it. Sweeps the open issues and pull requests.", "jobs": ["route", "tracker-sweep"] },
-    { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents.", "jobs": ["repo-setup"] },
+    { "name": "factory:setup", "what": "Makes a new or existing repository ready for agents. Its check runner runs each check once for each state of its inputs.", "jobs": ["repo-setup", "run-checks-once"] },
     { "name": "factory:audit", "what": "Finds stale, obsolete and redundant parts of the setup.", "jobs": ["staleness-audit"] },
     { "name": "factory:improve", "what": "Runs one measured improvement cycle.", "jobs": ["improvement-loop"] },
     { "name": "factory:design", "what": "The UI/UX designer: takes a prompt through seven checked stages of diagrams and documents to a design system and a brief for the build, with a critic that sees only screenshots, and checks the built screens in an eighth.", "jobs": ["design-flow", "design-record-check", "design-critique"] },
     { "name": "factory:launch-check", "what": "Checks a product before a launch: legal pages, store rules, 24 attack items and the basics of a marketing page. Reports, and changes no product code.", "jobs": ["launch-check"] },
-    { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch and merges.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard"] }
+    { "name": "factory hooks", "what": "Routing note, overdue note, verify before stopping, guard against destructive commands, pushes to the default branch, merges, and pull requests that are not checked, reviewed and proven.", "jobs": ["routing-note", "overdue-note", "verify-before-stop", "destructive-command-guard", "pull-request-gate"] }
   ]
 }

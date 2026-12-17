@@ -1,0 +1,323 @@
+"""Tests for the check runner that setup copies into a product repo."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any, Dict, List
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "plugins" / "factory" / "skills" / "setup" / "templates" / "scripts" / "checks.py"
+PICTURE = b"\x89PNG\r\n\x1a\n picture"
+SETTINGS: Dict[str, Any] = {
+    "shared": ["tools.lock"],
+    "inert": ["notes/**"],
+    "checks": [
+        {"name": "api", "run": "echo api >> \"$RAN\"; ! grep -rq broken api", "inputs": ["api/**", "!api/**/*.md"]},
+        {"name": "web", "run": "echo web >> \"$RAN\"", "inputs": ["web/**"]},
+        {"name": "links", "run": "echo links >> \"$RAN\"", "inputs": ["**"], "quick": False},
+    ],
+    "proof": {"screens": ["web/**"], "behaviour": ["api/**"]},
+}
+
+
+class ChecksCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.base = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.repo = self.base / "repo"
+        self.ran = self.base / "ran"
+        self.ran.write_text("")
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        self.env.update({
+            "RAN": str(self.ran), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
+        })
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("scripts/checks.py", SCRIPT.read_text(encoding="utf-8"))
+        self.settings(SETTINGS)
+        for path in ("api/main.txt", "api/guide.md", "web/page.txt", "notes/idea.txt", "tools.lock"):
+            self.write(path, "first\n")
+        self.commit("first")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "-b", "work")
+
+    def git(self, *arguments: str) -> str:
+        result = subprocess.run(
+            ["git", *arguments], cwd=str(self.repo), env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def write(self, path: str, text: str) -> None:
+        target = self.repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def settings(self, value: Any) -> None:
+        self.write(".factory/checks.json", json.dumps(value))
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def checks(self, *arguments: str, root: Any = None) -> "subprocess.CompletedProcess[str]":
+        folder = root or self.repo
+        return subprocess.run(
+            [sys.executable, str(folder / "scripts" / "checks.py"), *arguments], cwd=str(folder), env=self.env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=120,
+        )
+
+    def ran_by(self, *arguments: str, status: int = 0, root: Any = None) -> List[str]:
+        self.ran.write_text("")
+        result = self.checks(*arguments, root=root)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return sorted(self.ran.read_text().split())
+
+
+class RunTest(ChecksCase):
+    def test_every_check_runs_once_for_one_state(self) -> None:
+        self.assertEqual(self.ran_by("run"), ["api", "links", "web"])
+        self.assertEqual(self.ran_by("run"), [])
+
+    def test_a_change_runs_only_the_checks_that_read_it(self) -> None:
+        self.ran_by("run")
+        self.write("web/page.txt", "second\n")
+        self.assertEqual(self.ran_by("run"), ["links", "web"])
+
+    def test_a_new_file_and_a_deleted_file_are_changes(self) -> None:
+        self.ran_by("run")
+        self.write("api/new.txt", "new\n")
+        self.assertEqual(self.ran_by("run"), ["api", "links"])
+        (self.repo / "api/main.txt").unlink()
+        self.assertEqual(self.ran_by("run"), ["api", "links"])
+
+    def test_the_mode_of_a_file_is_part_of_its_content(self) -> None:
+        self.ran_by("run")
+        (self.repo / "api/main.txt").chmod(0o755)
+        self.assertEqual(self.ran_by("run"), ["api", "links"])
+
+    def test_a_file_that_nothing_names_runs_everything(self) -> None:
+        self.ran_by("run")
+        self.write("surprise.cfg", "new\n")
+        self.assertEqual(self.ran_by("run"), ["api", "links", "web"])
+
+    def test_a_shared_file_runs_everything(self) -> None:
+        self.ran_by("run")
+        self.write("tools.lock", "second\n")
+        self.assertEqual(self.ran_by("run"), ["api", "links", "web"])
+
+    def test_an_inert_file_runs_only_the_check_of_everything(self) -> None:
+        self.ran_by("run")
+        self.write("notes/idea.txt", "second\n")
+        self.assertEqual(self.ran_by("run"), ["links"])
+
+    def test_a_file_taken_out_of_its_check_runs_everything(self) -> None:
+        self.ran_by("run")
+        self.write("api/guide.md", "second\n")
+        self.assertEqual(self.ran_by("run"), ["api", "links", "web"])
+
+    def test_a_changed_command_runs_again(self) -> None:
+        self.ran_by("run")
+        changed = json.loads(json.dumps(SETTINGS))
+        changed["checks"][1]["run"] += "; true"
+        changed["inert"].append(".factory/checks.json")
+        self.settings(changed)
+        self.assertIn("web", self.ran_by("run"))
+
+    def test_a_failure_is_shown_and_never_remembered(self) -> None:
+        self.write("api/main.txt", "broken\n")
+        self.assertIn("api", self.ran_by("run", status=1))
+        self.assertEqual(self.ran_by("run", status=1), ["api"])
+
+    def test_the_fixed_state_before_a_failure_is_still_known(self) -> None:
+        self.ran_by("run")
+        self.write("api/main.txt", "broken\n")
+        self.ran_by("run", status=1)
+        self.write("api/main.txt", "first\n")
+        self.assertEqual(self.ran_by("run"), [])
+
+    def test_a_pass_is_not_remembered_when_the_inputs_moved(self) -> None:
+        moving = {"checks": [{"name": "moving", "run": "echo moving >> \"$RAN\"; date >> api/main.txt; sleep 1", "inputs": ["**"]}]}
+        self.settings(moving)
+        self.assertEqual(self.ran_by("run"), ["moving"])
+        self.assertEqual(self.ran_by("run"), ["moving"])
+
+    def test_a_pass_counts_in_every_worktree_of_the_clone(self) -> None:
+        self.ran_by("run")
+        other = self.base / "other"
+        self.git("worktree", "add", "-q", "-b", "other", str(other))
+        self.assertEqual(self.ran_by("run", root=other), [])
+        (other / "web/page.txt").write_text("second\n")
+        self.assertEqual(self.ran_by("run", root=other), ["links", "web"])
+        self.assertEqual(self.ran_by("run"), [])
+
+    def test_running_leaves_the_index_alone(self) -> None:
+        self.write("web/new.txt", "new\n")
+        before = self.git("status", "--porcelain")
+        self.ran_by("run")
+        self.assertEqual(self.git("status", "--porcelain"), before)
+
+    def test_a_check_that_reads_the_outside_world_expires(self) -> None:
+        self.settings({"checks": [{"name": "advisories", "run": "echo advisories >> \"$RAN\"", "inputs": ["**"], "max_age_hours": 1}]})
+        self.ran_by("run")
+        self.assertEqual(self.ran_by("run"), [])
+        for path in (self.repo / ".git/factory-checks").glob("pass-*.json"):
+            path.write_text(json.dumps({"at": time.time() - 3700}))
+        self.assertEqual(self.ran_by("run"), ["advisories"])
+
+    def test_what_a_check_varies_with_is_an_input(self) -> None:
+        self.settings({"checks": [{"name": "compare", "run": "echo compare >> \"$RAN\"", "inputs": ["api/**"], "varies_with": "cat ../base"}]})
+        self.ran_by("run", status=2)
+        (self.base / "base").write_text("one")
+        self.assertEqual(self.ran_by("run"), ["compare"])
+        self.assertEqual(self.ran_by("run"), [])
+        (self.base / "base").write_text("two")
+        self.assertEqual(self.ran_by("run"), ["compare"])
+
+    def test_quick_fresh_and_only(self) -> None:
+        self.assertEqual(self.ran_by("run", "--quick"), ["api", "web"])
+        self.assertEqual(self.ran_by("run"), ["links"])
+        self.assertEqual(self.ran_by("run", "--fresh"), ["api", "links", "web"])
+        self.assertEqual(self.ran_by("run", "--fresh", "--only", "web"), ["web"])
+        self.ran_by("run", "--only", "nothing", status=2)
+
+    def test_checks_run_side_by_side_when_asked(self) -> None:
+        slow = [{"name": name, "run": "sleep 1; echo %s >> \"$RAN\"" % name, "inputs": ["**"]} for name in "abcd"]
+        self.settings({"jobs": 4, "checks": slow})
+        started = time.monotonic()
+        self.assertEqual(self.ran_by("run"), ["a", "b", "c", "d"])
+        self.assertLess(time.monotonic() - started, 3.5)
+
+    def test_setup_runs_only_when_a_check_runs(self) -> None:
+        self.settings(dict(SETTINGS, setup=["echo setup >> \"$RAN\""]))
+        self.assertIn("setup", self.ran_by("run"))
+        self.assertEqual(self.ran_by("run"), [])
+
+    def test_broken_settings_are_refused(self) -> None:
+        for value in (
+            {"checks": [{"name": "a", "run": "true"}]},
+            {"checks": [{"name": "a", "run": "true", "inputs": ["!b"]}]},
+            {"checks": [{"name": "a", "run": "true", "inputs": ["b"], "input": ["c"]}]},
+            {"checks": [{"name": "a", "run": "true", "inputs": ["b"]}] * 2},
+            [],
+        ):
+            self.settings(value)
+            self.assertEqual(self.checks("run").returncode, 2, value)
+        self.settings({"checks": []})
+        self.assertEqual(self.checks("run").returncode, 1)
+
+
+class GateTest(ChecksCase):
+    def missing(self) -> str:
+        result = self.checks("gate")
+        self.assertEqual(result.returncode, 1 if "MISSING" in result.stdout else 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def review(self) -> None:
+        report = self.base / "review.md"
+        report.write_text("Nothing found.\n")
+        self.assertEqual(self.checks("record", "review", str(report)).returncode, 0)
+
+    def proof(self, text: str, **files: bytes) -> "subprocess.CompletedProcess[str]":
+        folder = self.base / "proof"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        (folder / "README.md").write_text(text)
+        for name, content in files.items():
+            (folder / name.replace("_", ".")).write_bytes(content)
+        return self.checks("record", "proof", str(folder))
+
+    def test_a_change_of_a_screen_needs_checks_review_and_a_picture(self) -> None:
+        self.write("web/page.txt", "second\n")
+        self.commit("change the page")
+        report = self.missing()
+        for part in ("not passed", "reviewed", "no proof"):
+            self.assertIn(part, report)
+        self.ran_by("run")
+        self.review()
+        self.assertIn("screenshots", self.missing())
+        self.assertEqual(self.proof("| open | page | page | PASS | ![page](page.png)", page_png=PICTURE).returncode, 0)
+        self.assertNotIn("MISSING", self.missing())
+
+    def test_work_that_is_not_committed_does_not_count(self) -> None:
+        self.write("notes/idea.txt", "second\n")
+        self.commit("change a note")
+        self.review()
+        self.ran_by("run")
+        self.assertNotIn("MISSING", self.missing())
+        self.write("api/main.txt", "broken\n")
+        self.commit("break it")
+        self.write("api/main.txt", "first\n")
+        self.ran_by("run")
+        self.assertIn("not passed on the content of HEAD: api", self.missing())
+
+    def test_weak_proof_is_refused(self) -> None:
+        self.write("web/page.txt", "second\n")
+        self.commit("change the page")
+        for text, files in (
+            ("It works.", {}),
+            ("![page](page.png)", {}),
+            ("![page](page.png)", {"page_png": b""}),
+            ("[log](log.txt)", {"log_txt": b"200 OK"}),
+            ("| open | a page | an error | **FAIL** | ![page](page.png)", {"page_png": PICTURE}),
+        ):
+            self.assertEqual(self.proof(text, **files).returncode, 1, text)
+        self.assertIn("no proof", self.missing())
+
+    def test_old_pictures_do_not_prove_a_new_change(self) -> None:
+        self.write("web/page.txt", "second\n")
+        self.commit("change the page")
+        folder = self.base / "old"
+        folder.mkdir()
+        (folder / "README.md").write_text("![page](page.png)")
+        (folder / "page.png").write_bytes(PICTURE)
+        os.utime(str(folder / "page.png"), (1, 1))
+        result = self.checks("record", "proof", str(folder))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("older than the change", result.stderr)
+
+    def test_proof_ends_with_the_next_change_and_survives_other_work(self) -> None:
+        self.write("web/page.txt", "second\n")
+        self.commit("change the page")
+        self.assertEqual(self.proof("![page](page.png)", page_png=PICTURE).returncode, 0)
+        self.write("notes/idea.txt", "second\n")
+        self.commit("change a note")
+        self.assertNotIn("no proof", self.missing())
+        self.git("checkout", "-q", "main")
+        self.write("web/other.txt", "from main\n")
+        self.commit("someone else's page")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertNotIn("no proof", self.missing())
+        self.write("web/page.txt", "third\n")
+        self.commit("change the page again")
+        self.assertIn("no proof", self.missing())
+
+    def test_a_change_behind_the_screen_takes_any_evidence_file(self) -> None:
+        self.write("api/main.txt", "second\n")
+        self.commit("change the api")
+        self.assertIn("output of the running app", self.missing())
+        self.assertEqual(self.proof("The call is in `call.txt`.", call_txt=b"200 OK").returncode, 0)
+        self.assertNotIn("no proof", self.missing())
+
+    def test_an_empty_review_is_refused(self) -> None:
+        empty = self.base / "empty.md"
+        empty.write_text("\n")
+        self.assertEqual(self.checks("record", "review", str(empty)).returncode, 1)
+        self.assertEqual(self.checks("record", "review", str(self.base / "none.md")).returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

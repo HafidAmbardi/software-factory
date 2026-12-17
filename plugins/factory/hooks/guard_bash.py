@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook for Bash: deny or ask before destructive shell commands,
-and ask before a push that reaches the default branch or a merge on GitHub.
+ask before a push that reaches the default branch or a merge on GitHub, and
+deny a pull request that is not ready.
 
 Reads one JSON object on stdin and uses `tool_name`, `tool_input.command` and
 `cwd`. The project root is `CLAUDE_PROJECT_DIR`, else the input's `cwd`.
@@ -11,10 +12,13 @@ It prints nothing when `hooks.guard_bash` is false, when the tool is not
 Otherwise the first of these that matches decides:
 
 1. DENY_RULES, searched in the whole command string.
-2. A push that reaches the default branch, or a merge. The command is split
+2. `gh pr create` or `gh pr ready`, drafts included, when the shell command in
+   `pull_requests.gate`, run at the root of the checkout, exits 1. Its output is
+   the reason. With any other failure, or after 20 seconds, the answer is `ask`.
+3. A push that reaches the default branch, or a merge. The command is split
    into the simple commands a shell would run, so quoted text, a comment and
    the body of a here-document are not commands, and a mention passes.
-3. ASK_RULES, searched in the whole command string.
+4. ASK_RULES, searched in the whole command string.
 
 A match prints a PreToolUse `hookSpecificOutput` object with
 `permissionDecision` set to `deny` or `ask` and a reason of one sentence. With
@@ -126,6 +130,8 @@ MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge$")
 MERGE_MUTATION = re.compile(r"mergePullRequest|enablePullRequestAutoMerge")
 PUT = re.compile(r"(?:-X|--method=)?PUT")
 SECONDS_TO_FOLLOW = 3
+SECONDS_FOR_THE_GATE = 20
+GATE_CLOSED = 1
 
 
 def matches_allow_list(command: str, allow_patterns: Any) -> bool:
@@ -357,9 +363,7 @@ def git_call(arguments: List[str], directory: str) -> Tuple[str, List[str], str]
     return "", [], directory
 
 
-def push_or_merge(command: str, directory: str) -> str:
-    checkouts = Checkouts()
-    names_merge_mutation = MERGE_MUTATION.search(command) is not None
+def program_calls(command: str, directory: str, checkouts: Checkouts) -> Iterator[Tuple[str, List[str], str]]:
     previous = directory
     enclosing: List[str] = []
     for words in simple_commands(command):
@@ -375,7 +379,50 @@ def push_or_merge(command: str, directory: str) -> str:
             targets = [word for word in arguments if word == "-" or not word.startswith("-")]
             target = targets[0] if targets else "-"
             directory, previous = previous if target == "-" else joined(directory, target), directory
-        elif program == "gh":
+        else:
+            yield program, arguments, directory
+
+
+def opens_pull_request(command: str, directory: str) -> Optional[str]:
+    for program, arguments, where in program_calls(command, directory, Checkouts()):
+        if program == "gh":
+            options, names = options_and_names(arguments)
+            if names[:2] in (["pr", "create"], ["pr", "ready"]) and not options & {"-h", "--help", "--undo", "--dry-run"}:
+                return checkout_root(where)
+    return None
+
+
+def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(gate, str) or not gate.strip() or not re.search(r"\bpr\s+(?:create|ready)\b", command):
+        return None
+    try:
+        root = opens_pull_request(command, directory)
+        if root is None:
+            return None
+        result = subprocess.run(
+            gate, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=SECONDS_FOR_THE_GATE,
+        )
+        status = result.returncode
+    except (CannotTell, OSError, subprocess.TimeoutExpired):
+        status = None
+    if status == 0:
+        return None
+    if status == GATE_CLOSED:
+        missing = result.stdout.decode("utf-8", "replace").strip()
+        return decision(
+            "deny",
+            "The factory guard stopped this pull request because it is not ready; "
+            "settle what is missing, then run the command on its own.\n" + missing,
+        )
+    return decision("ask", "The factory guard cannot tell whether this pull request is ready, because its gate did not answer.")
+
+
+def push_or_merge(command: str, directory: str) -> str:
+    checkouts = Checkouts()
+    names_merge_mutation = MERGE_MUTATION.search(command) is not None
+    for program, arguments, directory in program_calls(command, directory, checkouts):
+        if program == "gh":
             if merges_on_github(arguments, names_merge_mutation):
                 return "merges a pull request; leave the pull request open so that the owner can merge it"
             if options_and_names(arguments)[1][:2] == ["pr", "checkout"]:
@@ -400,7 +447,7 @@ def decision(kind: str, reason: str) -> Dict[str, Any]:
     }
 
 
-def guard_decision(command: str, directory: str) -> Optional[Dict[str, Any]]:
+def guard_decision(command: str, directory: str, gate: Any = None) -> Optional[Dict[str, Any]]:
     joined_lines = command.replace("\\\n", " ")
     denied = first_matching_label(joined_lines, DENY_RULES)
     if denied is not None:
@@ -409,6 +456,9 @@ def guard_decision(command: str, directory: str) -> Optional[Dict[str, Any]]:
             "The factory guard blocked this command because it matches '{0}'; "
             "if it is intended, a person can run it themselves.".format(denied),
         )
+    not_ready = gate_decision(command, directory, gate)
+    if not_ready is not None:
+        return not_ready
     reason = ""
     if re.search("push|merge", command, re.IGNORECASE):
         try:
@@ -442,7 +492,8 @@ def main() -> int:
     if matches_allow_list(command, hook_context.setting(config, "guard", "allow", [])):
         return 0
     cwd = payload.get("cwd")
-    result = guard_decision(command, cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root)
+    gate = hook_context.setting(config, "pull_requests", "gate", "")
+    result = guard_decision(command, cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root, gate)
     if result is not None:
         sys.stdout.write(json.dumps(result) + "\n")
     return 0

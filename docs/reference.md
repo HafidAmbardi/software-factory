@@ -17,6 +17,7 @@ This page is the contract between the parts of the factory. Skills, hooks, scrip
 | `docs/adr/NNNN-slug.md` | upstream `domain-modeling` skill, intake | Decision records |
 | `docs/architecture.md` | setup, then pull requests | Diagrams and the module map |
 | `docs/factory/findings.md` | intake, you | Inbox of observed problems (section 6) |
+| `docs/factory/lessons.md` | improve, you | What measurements showed to work and not to work; the improvement cycle reads it before it picks a change |
 | `docs/factory/audits/YYYY-MM-DD.md` | audit | Audit reports (section 6) |
 | `docs/factory/experiments/NNNN-slug.md` | improve | One record per improvement cycle (section 6) |
 | `docs/factory/metrics/YYYY-MM-DD.json` | improve | Metrics snapshots (section 6) |

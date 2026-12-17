@@ -17,6 +17,7 @@ Start here. Each page has one job, and each question below has one page that ans
 | What did setup do in this repository, and what is left for the owner? | [factory/setup-report.md](factory/setup-report.md) |
 | Did a change make things better? | [factory/experiments/](factory/experiments/README.md) |
 | What went wrong lately? | [factory/findings.md](factory/findings.md) |
+| What was tried to improve the factory, and what worked? | [factory/lessons.md](factory/lessons.md) |
 | How long do checks take, and why not less? | [factory/efficiency/](factory/efficiency/2026-12-17.md) |
 | How is delivery trending? | [factory/metrics/](factory/metrics/) |
 | What changed between versions? | [CHANGELOG.md](../CHANGELOG.md) |
@@ -36,6 +37,7 @@ Each kind of event leaves one kind of record. Nothing is recorded twice.
 | The eval cases are run | a file in `docs/factory/evals/` | `scripts/run_evals.py`, when the owner or an improvement cycle asks for a run |
 | The factory considers a change to its own setup | a record in `docs/factory/experiments/`, whatever the verdict | `/factory:improve` |
 | The owner asks for a change to the setup | the owner's words, quoted in the pull request and in the changelog entry | the lane that builds it |
+| A measurement settles what works or what does not | a line in `docs/factory/lessons.md`, with the number | `/factory:improve`, or whoever measured |
 | A part of the setup is found broken or wrong | a finding, then a pull request that shows the failing test or the reproduced failure | the lane that fixes it |
 | Delivery numbers are collected | a snapshot in `docs/factory/metrics/` | `/factory:improve` |
 | A version is released | an entry in `CHANGELOG.md` | the pull request that bumps the version |

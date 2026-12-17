@@ -210,6 +210,16 @@ class RunTest(ChecksCase):
         self.assertEqual(self.checks("run").returncode, 0)
         self.assertEqual(self.ran.read_text().split(), ["writes", "reads"])
 
+    def test_a_file_that_a_lone_check_writes_is_read_again(self) -> None:
+        self.settings({"shared": [".factory/**", "scripts/**"], "inert": ["notes/**"], "checks": [
+            {"name": "gen", "run": "cat notes/source > web/gen.txt", "inputs": ["api/**"], "alone": True, "varies_with": "cat notes/source"},
+            {"name": "web", "run": "! grep -q broken web/gen.txt", "inputs": ["web/**"]},
+        ]})
+        self.write("notes/source", "good")
+        self.ran_by("run")
+        self.write("notes/source", "broken")
+        self.assertIn("FAIL web", self.checks("run").stdout)
+
     def test_settings_that_would_silently_match_nothing_are_refused(self) -> None:
         check = {"name": "a", "run": "true", "inputs": ["**"]}
         for settings in (
@@ -217,6 +227,7 @@ class RunTest(ChecksCase):
             {"checks": [check], "proof": {"behavior": ["api/**"]}},
             {"checks": [check], "proof": {"screens": ["web/*.{ts,js}"]}},
             {"checks": [check], "ignored": ["notes/**"]},
+            {"checks": [dict(check, alone="true")]},
         ):
             self.settings(settings)
             self.assertEqual(self.checks("run").returncode, 2, settings)
@@ -303,7 +314,8 @@ class GateTest(ChecksCase):
         self.ran_by("run")
         self.review()
         self.assertIn("screenshots", self.missing())
-        self.assertEqual(self.proof("| open | page | page | PASS | ![page](page.png)", page_png=PICTURE).returncode, 0)
+        steps = "| Failed sign-in with a wrong password | a message | a message | PASS | ![page](page.png) |"
+        self.assertEqual(self.proof(steps, page_png=PICTURE).returncode, 0)
         self.assertNotIn("MISSING", self.missing())
 
     def test_work_that_is_not_committed_does_not_count(self) -> None:
@@ -334,10 +346,11 @@ class GateTest(ChecksCase):
         self.assertIn("no proof", self.missing())
 
     def test_the_gate_stays_closed_while_no_check_is_configured(self) -> None:
-        self.settings({"checks": []})
-        self.commit("no checks")
-        self.review()
-        self.assertIn("no checks are configured", self.missing())
+        for checks in ([], [{"name": "a", "run": "false", "inputs": ["**"], "quick": "only"}]):
+            self.settings({"checks": checks})
+            self.commit("no full checks")
+            self.review()
+            self.assertIn("no checks are configured", self.missing())
 
     def test_a_review_of_a_merge_commit_counts(self) -> None:
         self.write("notes/idea.txt", "second\n")

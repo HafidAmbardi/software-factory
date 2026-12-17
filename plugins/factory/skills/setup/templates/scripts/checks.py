@@ -72,7 +72,7 @@ SHOWN_OF_A_FAILURE = 12000
 KEPT_DAYS = 30
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 LINK = re.compile(r"\]\(<?([^)>\s]+)>?[^)]*\)|`([^`\s]+\.[A-Za-z0-9]{2,5})`")
-FAILED_STEP = re.compile(r"\|[^\w|\n]*fail(?:ed|s)?\b", re.IGNORECASE)
+FAILED_STEP = re.compile(r"\|[^\w|\n]*fail(?:ed|s)?[^\w|\n]*(?:\||$)", re.I | re.M)
 
 Files = dict[str, str]
 
@@ -145,10 +145,8 @@ def known_keys(value: dict[str, Any], known: set[str], where: str) -> None:
 
 def globs(value: Any, where: str) -> list[str]:
     value = texts(value, where)
-    if any(set(glob) & set("{}[]") for glob in value):
-        raise BadSettings(
-            f"{where} in {SETTINGS}: write one glob for each {{a,b}} or [ab]"
-        )
+    if any(set(glob) & set("{}") for glob in value):
+        raise BadSettings(f"{where} in {SETTINGS}: write one glob for each {{a,b}}")
     return value
 
 
@@ -159,6 +157,9 @@ def read_check(entry: Any) -> Check:
     quick = entry.get("quick", True)
     if quick not in (True, False, "only"):
         raise BadSettings(f"quick of check {entry['name']} must be true, false or only")
+    alone = entry.get("alone", False)
+    if type(alone) is not bool:
+        raise BadSettings(f"alone of check {entry['name']} must be true or false")
     optional = {"quick", "max_age_hours", "varies_with", "alone"}
     known_keys(entry, {"name", "run", "inputs"} | optional, "check " + entry["name"])
     age = entry.get("max_age_hours")
@@ -183,7 +184,7 @@ def read_check(entry: Any) -> Check:
         quick,
         age,
         varies_with,
-        entry.get("alone", False) is True,
+        alone,
     )
 
 
@@ -266,9 +267,10 @@ def files_in_work_tree(root: Path) -> Files:
         git(root, *quiet, "add", "-A", ".", env=env)
         files = listed(git(root, "ls-files", "-s", "-z", env=env), 1)
         for path, facts in files.items():
-            if facts.startswith(SUBMODULE) and git_line(
-                root / path, "status", "--porcelain"
-            ):
+            inside = root / path
+            if not facts.startswith(SUBMODULE) or not (inside / ".git").exists():
+                continue
+            if git_line(inside, "status", "--porcelain"):
                 files[path] = f"{SUBMODULE} with edits, seen at {time.time_ns()}"
         return files
     finally:
@@ -354,8 +356,7 @@ class Memory:
         Path(temporary).replace(self.path(kind, key))
 
     def forget(self, kind: str, key: str) -> None:
-        if self.path(kind, key).exists():
-            self.path(kind, key).unlink()
+        self.path(kind, key).unlink(missing_ok=True)
 
     def earlier_pass(self, check: Check, key: str) -> dict[str, Any] | None:
         found = self.read("pass", key)
@@ -415,7 +416,7 @@ def run(
     unknown = set(only) - {check.name for check in settings.checks}
     if unknown:
         raise BadSettings("no check is called " + ", ".join(sorted(unknown)))
-    wanted = [c for c in mode(settings, quick) if not only or c.name in only]
+    wanted = [c for c in settings.checks if c.name in only] or mode(settings, quick)
     if not wanted:
         kind = "quick " if quick else ""
         complain(f"no {kind}checks are configured yet. Fill in {SETTINGS}.")
@@ -423,22 +424,22 @@ def run(
     memory = Memory(root)
     memory.prune()
     keys = keys_of(root, settings, files_in_work_tree(root))
-    due = []
-    for check in wanted:
-        earlier = None if fresh else memory.earlier_pass(check, keys[check.name])
-        if earlier:
+    logs = memory.folder
+    ready = False
+
+    def due(alone: bool) -> list[Check]:
+        found = []
+        for check in wanted:
+            if check.alone != alone:
+                continue
+            earlier = None if fresh else memory.earlier_pass(check, keys[check.name])
+            if not earlier:
+                found.append(check)
+                continue
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(earlier["at"]))
             took = f"{earlier.get('seconds', 0):.0f} s"
             say(f"SAME {check.name}: passed on the same inputs at {when} in {took}")
-        else:
-            due.append(check)
-    logs = memory.folder
-    for command in settings.setup if due else []:
-        log = logs / f"setup-{os.getpid()}.log"
-        status = run_command(root, command, log)
-        if status:
-            show_failure(command, status, log)
-            return 1
+        return found
 
     def run_one(check: Check) -> bool:
         say("RUN  " + check.name)
@@ -460,14 +461,26 @@ def run(
         say(f"PASS {check.name} ({seconds:.1f} s){note}")
         return True
 
-    failures = [run_one(check) for check in due if check.alone].count(False)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=settings.jobs) as pool:
-        together = [check for check in due if not check.alone]
-        failures += list(pool.map(run_one, together)).count(False)
+    ran = failures = 0
+    for alone in (True, False):
+        checks = due(alone)
+        for command in settings.setup if checks and not ready else []:
+            log = logs / f"setup-{os.getpid()}.log"
+            status = run_command(root, command, log)
+            if status:
+                show_failure(command, status, log)
+                return 1
+        ready = ready or bool(checks)
+        jobs = 1 if alone else settings.jobs
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            failures += list(pool.map(run_one, checks)).count(False)
+        ran += len(checks)
+        if alone and checks:
+            keys = keys_of(root, settings, files_in_work_tree(root))
     result = "FAILED" if failures else "OK"
     say(
-        f"{result}: {len(due)} ran, {failures} failed,"
-        f" {len(wanted) - len(due)} had passed on the same inputs,"
+        f"{result}: {ran} ran, {failures} failed,"
+        f" {len(wanted) - ran} had passed on the same inputs,"
         f" {time.monotonic() - started:.1f} s"
     )
     return 1 if failures else 0
@@ -597,7 +610,7 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
 def gate(root: Path, settings: Settings) -> int:
     memory = Memory(root)
     missing = []
-    if not settings.checks:
+    if not mode(settings, False):
         missing.append(f"no checks are configured in {SETTINGS}")
     keys = keys_of(root, settings, files_at_head(root))
     unproven = [

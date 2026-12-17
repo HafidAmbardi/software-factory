@@ -19,7 +19,7 @@ A typical pair, with the repository's package manager in place of `pnpm`:
 "checks": [
   { "name": "types", "run": "pnpm exec tsc --noEmit", "inputs": ["src/**", "tests/**"] },
   { "name": "lint", "run": "pnpm exec eslint .", "inputs": ["src/**", "tests/**", "eslint.config.*"] },
-  { "name": "related", "run": "pnpm exec vitest run --changed origin/main", "inputs": ["src/**", "tests/**", "vitest.config.*"], "quick": "only" },
+  { "name": "related", "run": "pnpm exec vitest run --changed origin/main", "inputs": ["src/**", "tests/**", "vitest.config.*"], "varies_with": "git rev-parse origin/main", "quick": "only" },
   { "name": "unit", "run": "pnpm exec vitest run", "inputs": ["src/**", "tests/**", "vitest.config.*"], "quick": false },
   { "name": "boundaries", "run": "pnpm exec depcruise src", "inputs": ["src/**"], "quick": false },
   { "name": "secrets", "run": "betterleaks git . --redact --ignore-gitleaks-allow --report-format json --report-path -", "inputs": ["**"], "varies_with": "git rev-list HEAD", "quick": false },

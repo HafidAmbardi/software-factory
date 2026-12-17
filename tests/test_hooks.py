@@ -910,6 +910,7 @@ class GuardBashTest(HookTestCase):
             "GH_TOKEN=x gh -R o/r pr create",
             "url=$(gh pr create --fill)",
             "gh pr new --fill",
+            "# open it \\\ngh pr create --fill",
             "gh pr -R o/r create",
             "gh pr \\\n  create --fill",
             "gh pr create -Hfeature/health",
@@ -920,7 +921,8 @@ class GuardBashTest(HookTestCase):
 
     def test_a_pull_request_in_the_same_command_as_its_commit_is_denied(self) -> None:
         self.gate_answers("exit 0")
-        self.assertIn("commits first", self.refusal("git commit -qm x && gh pr create --fill")[1])
+        for first in ("git commit -qm x", "git switch other", "git merge x"):
+            self.assertIn("changes the commit", self.refusal(first + " && gh pr create --fill")[1])
         self.assertIsNone(self.decision_for("gh pr create --fill && git commit -qm x"))
 
     def test_a_ready_pull_request_and_everything_else_pass_the_gate(self) -> None:

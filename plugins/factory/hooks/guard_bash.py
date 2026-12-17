@@ -132,6 +132,7 @@ PUT = re.compile(r"(?:-X|--method=)?PUT")
 SECONDS_TO_FOLLOW = 3
 SECONDS_FOR_THE_GATE = 20
 GATE_CLOSED = 1
+MOVES_HEAD = {"commit", "merge", "switch", "checkout", "rebase", "pull", "reset", "cherry-pick", "revert", "am"}
 PULL_REQUEST_WORDS = (re.compile(r"\bgh\b"), re.compile(r"\bpr\b"), re.compile(r"\b(?:create|new|ready)\b"))
 
 
@@ -386,11 +387,11 @@ def program_calls(command: str, directory: str, checkouts: Checkouts) -> Iterato
 
 def pull_requests_opened(command: str, directory: str) -> Tuple[Set[str], bool]:
     checkouts: Set[str] = set()
-    commits_first = False
-    has_commit = False
+    moves_first = False
+    moves = False
     for program, arguments, where in program_calls(command, directory, Checkouts()):
         if program == "git":
-            has_commit = has_commit or git_call(arguments, where)[0] == "commit"
+            moves = moves or git_call(arguments, where)[0] in MOVES_HEAD
         elif program == "gh":
             options, names = options_and_names(arguments)
             if names[:1] != ["pr"] or names[1:2] not in (["create"], ["new"], ["ready"]):
@@ -398,8 +399,8 @@ def pull_requests_opened(command: str, directory: str) -> Tuple[Set[str], bool]:
             if "-h" in arguments or options & {"--help", "--undo", "--dry-run"}:
                 continue
             checkouts.add(checkout_root(where))
-            commits_first = commits_first or has_commit
-    return checkouts, commits_first
+            moves_first = moves_first or moves
+    return checkouts, moves_first
 
 
 def not_ready(missing: str) -> Dict[str, Any]:
@@ -418,9 +419,9 @@ def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str,
     )
     give_up_at = time.monotonic() + SECONDS_FOR_THE_GATE
     try:
-        checkouts, commits_first = pull_requests_opened(command, directory)
-        if commits_first:
-            return not_ready("The command commits first, and the gate judges the commit that is there now.")
+        checkouts, moves_first = pull_requests_opened(command, directory)
+        if moves_first:
+            return not_ready("The command first changes the commit that is checked out, and the gate judges the one there now.")
         for checkout in sorted(checkouts):
             result = subprocess.run(
                 gate, shell=True, cwd=checkout, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -473,7 +474,7 @@ def guard_decision(command: str, directory: str, gate: Any = None) -> Optional[D
             "The factory guard blocked this command because it matches '{0}'; "
             "if it is intended, a person can run it themselves.".format(denied),
         )
-    gated = gate_decision(joined_lines, directory, gate)
+    gated = gate_decision(command, directory, gate)
     if gated is not None:
         return gated
     reason = ""

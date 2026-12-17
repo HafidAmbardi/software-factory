@@ -1105,13 +1105,47 @@ class VerifyOnStopTest(HookTestCase):
         self.assertEqual(self.stop().returncode, 0)
         self.assertEqual(self.verify_runs(), 0)
 
-    def test_timeout_is_a_failure(self) -> None:
-        self.setup_repo("echo started; sleep 10", verify_timeout_seconds=0.5)
+    def assert_environment_release(self, result: subprocess.CompletedProcess, cause: str) -> str:
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, "")
+        message = json.loads(result.stdout)["systemMessage"]
+        self.assertIn(cause, message)
+        self.assertIn("No change to the code fixes this", message)
+        self.assertNotIn("Fix what this turn", message)
+        state = self.read_state()
+        self.assertIsNone(state["turn_start_fingerprint"])
+        self.assertEqual(state["consecutive_blocks"], 0)
+        return message
+
+    def test_timeout_releases_as_an_environment_failure(self) -> None:
+        self.setup_repo(self.counting_command("echo started; sleep 10"), verify_timeout_seconds=0.5)
         self.prompt()
         self.change("new\n")
-        result = self.stop()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("timed out", result.stderr)
+        message = self.assert_environment_release(self.stop(), "timed out after 0.5 seconds")
+        self.assertIn("hooks.verify_timeout_seconds", message)
+        self.assertIn("started", message)
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.verify_runs(), 1)
+
+    def test_command_not_found_releases_as_an_environment_failure(self) -> None:
+        self.setup_repo(self.counting_command("no-such-tool-for-the-factory-test --version"))
+        self.prompt()
+        self.change("new\n")
+        message = self.assert_environment_release(self.stop(), "exit status 127")
+        self.assertIn("mise or asdf", message)
+        self.assertIn("no-such-tool-for-the-factory-test", message)
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.verify_runs(), 1)
+
+    def test_a_new_change_after_an_environment_failure_runs_verify_again(self) -> None:
+        self.setup_repo(self.counting_command("exit 127"))
+        self.prompt()
+        self.change("one\n")
+        self.assert_environment_release(self.stop(), "exit status 127")
+        self.prompt()
+        self.change("two\n")
+        self.assert_environment_release(self.stop(), "exit status 127")
+        self.assertEqual(self.verify_runs(), 2)
 
     def test_disabled_hook_does_nothing(self) -> None:
         self.setup_repo(self.counting_command("exit 1"), verify_on_stop=False)

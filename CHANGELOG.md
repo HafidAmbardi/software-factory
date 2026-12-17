@@ -2,6 +2,12 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## Unreleased
+
+### Changed
+
+- **The Stop hook tells the environment from the code.** The owner asked to "make a software factory PR to improve the stuff you've found as well, taking into account what causes reverts, slowing down, low code quality, etc". On the first big run, every Stop hook run in one repository failed with exit status 127, because the hook's `/bin/sh` could not find the tools that mise puts on PATH, and runs of a repository-wide quick verify timed out at 120 and then 240 seconds under load. Both times the hook told the agent to fix what its turn broke, which no change to the code could do. Exit status 127 and a timeout now release at once with a `systemMessage` that names the cause and the last 500 characters of the output. They no longer block.
+
 ## 0.5.1 (2026-12-17)
 
 The design check refuses stray screenshots. The unit tests pass, and the check found the three strays in the owner's own record at the commit that still held them.

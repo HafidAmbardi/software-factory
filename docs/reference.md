@@ -169,10 +169,11 @@ Keeps the agent from stopping while the quick verify command fails. It acts only
   6. Otherwise runs `verify.quick` through the shell from the project root. The limit is `hooks.verify_timeout_seconds`, capped at 240 because the hook itself is registered with a 300 second limit; a value that is not a positive number means 120. On timeout the whole process group is killed.
      After a run, "the fingerprint" means that of the work tree as the run left it, because a verify command may write files.
      - Pass: stores the fingerprint as `passed_fingerprint`, closes the turn, exits 0.
-     - Fail or timeout, with `consecutive_blocks` below `hooks.max_stop_blocks`: increments the counter, stores the fingerprint as `blocked_fingerprint`, writes the block message to stderr and exits 2. Exit 2 keeps the agent working. The turn stays open.
-     - Fail or timeout at the limit: releases.
+     - Exit status 127 or a timeout: an environment failure, which no change to the code fixes. Exit status 127 means the shell could not find a program, most often a tool that a manager such as mise or asdf puts on the PATH of an interactive shell only. A timeout most often comes from the size of the check or the load on the machine. Stores the fingerprint as `released_fingerprint`, closes the turn, prints a `systemMessage` that names the cause, says the agent was allowed to stop and a person should look, and ends with the last 500 characters of the output. Exits 0. It never blocks.
+     - Any other failure, with `consecutive_blocks` below `hooks.max_stop_blocks`: increments the counter, stores the fingerprint as `blocked_fingerprint`, writes the block message to stderr and exits 2. Exit 2 keeps the agent working. The turn stays open.
+     - Any other failure at the limit: releases.
 - Release: stores the fingerprint as `released_fingerprint`, closes the turn, prints a `systemMessage` saying verify still fails, that the agent was allowed to stop and that a person should look, and exits 0.
-- Block message: one line naming the command and its exit status (or the timeout); one line saying to fix what this turn's changes broke and, if the failure comes from work that is not the agent's or the fix needs the person's answer, to say so and stop without more edits (case 4 then lets it stop); then the last 4,000 characters of the command's combined output.
+- Block message: one line naming the command and its exit status; one line saying to fix what this turn's changes broke and, if the failure comes from work that is not the agent's or the fix needs the person's answer, to say so and stop without more edits (case 4 then lets it stop); then the last 4,000 characters of the command's combined output.
 - `hooks.max_stop_blocks` of 0 means the hook never blocks: a failure only produces the release message.
 - If the shell cannot be launched, prints a `systemMessage` saying so, closes the turn and exits 0.
 

@@ -247,6 +247,7 @@ def summarize_pull_requests(
         "merged": merged,
         "agent_merged": None if None in by_agent else by_agent.count(True),
         "first_pass_ci_rate": rate(passed, checked),
+        "first_pass_rated": checked,
         "median_hours_to_merge": round(statistics.median(hours), 2) if hours else None,
         "reverts": reverts,
         "revert_rate": rate(reverts, merged),
@@ -469,7 +470,7 @@ def evaluate_alarms(
             % (merged, min_prs)
         )
         return alarms, notes
-    current_rate = prs.get("first_pass_ci_rate")
+    current_rate = prs.get("first_pass_ci_rate") if int_value(prs.get("first_pass_rated")) >= min_prs else None
     revert_rate = prs.get("revert_rate")
     rate_min = number_setting(settings, "first_pass_ci_rate_min")
     revert_max = number_setting(settings, "revert_rate_max")

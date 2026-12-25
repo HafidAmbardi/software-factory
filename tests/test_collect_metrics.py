@@ -233,7 +233,7 @@ class EvaluateAlarmsTest(unittest.TestCase):
     config = {"min_prs": 10, "first_pass_ci_rate_min": 0.7, "revert_rate_max": 0.05, "relative_drop": 0.2}
 
     def snapshot(self, merged: int, rate: Any, revert_rate: Any) -> Dict[str, Any]:
-        return {"pull_requests": {"merged": merged, "first_pass_ci_rate": rate, "revert_rate": revert_rate}}
+        return {"pull_requests": {"merged": merged, "first_pass_rated": merged, "first_pass_ci_rate": rate, "revert_rate": revert_rate}}
 
     def test_below_min_prs(self) -> None:
         alarms, notes = collect_metrics.evaluate_alarms(self.snapshot(3, 0.1, 0.5), None, self.config)
@@ -442,6 +442,14 @@ class CommandLineTest(unittest.TestCase):
     def test_the_checks_themselves_are_read_only_where_a_commit_did_not_pass(self) -> None:
         self.network_snapshot([pr(1, 1), pr(2, 1)], states={1: ["SUCCESS"], 2: ["FAILURE"]})
         self.assertEqual([call[-1] for call in self.calls if call[-1].startswith("oid=")], ["oid=commit-of-2"])
+
+    def test_a_rate_of_a_few_pull_requests_raises_no_alarm(self) -> None:
+        for rated, alarms in ((9, 0), (10, 1)):
+            with self.subTest(rated=rated):
+                states = {i: ["FAILURE"] if i <= rated else [None] for i in range(1, 21)}
+                snapshot = self.network_snapshot([pr(i, 1) for i in range(1, 21)], states=states)
+                self.assertEqual(snapshot["pull_requests"]["first_pass_rated"], rated)
+                self.assertEqual(len(snapshot["alarms"]), alarms, snapshot["alarms"])
 
     def test_the_review_line_of_the_pull_requests_is_summed_up(self) -> None:
         snapshot = self.network_snapshot([

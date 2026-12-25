@@ -19,7 +19,7 @@ The self-evaluation sees what got through, and reviews end. The owner asked to c
 
 ### Fixed
 
-- **Checks that never ran are not failures.** The product's first-pass rate was 0.0 and raised an alarm, because GitHub never started the jobs. Such pull requests, and those whose checks were cancelled, are left out of the rate, and a note counts them.
+- **Checks that never ran are not failures.** The product's first-pass rate was 0.0 and raised an alarm, because GitHub never started the jobs. Such pull requests, and those whose checks were cancelled, are left out of the rate, and a note counts them. A rate of fewer than `alarms.min_prs` pull requests raises no alarm.
 - **A failed GitHub call says why.** A failed call is made once more, and a note names a used-up hourly limit.
 - **The audit raises fewer false alarms.** It no longer lists links in files that git ignores, takes `/terms` for a missing file or calls the setting `pull_requests.gate` unknown.
 

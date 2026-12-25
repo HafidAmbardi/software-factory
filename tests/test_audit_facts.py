@@ -249,6 +249,14 @@ class AuditFactsTest(unittest.TestCase):
         files = {d["file"] for d in self.report()["dead_references"]}
         self.assertEqual(files, {"docs/guide.md", ".claude/rules/ui.md"})
 
+    def test_dead_references_ignore_files_that_git_ignores(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, timeout=30)
+        write(self.root / ".gitignore", "drafts/\n")
+        write(self.root / "drafts" / "idea.md", "[x](missing.md)\n")
+        write(self.root / "docs" / "new.md", "[x](missing.md)\n")
+        files = {d["file"] for d in self.report()["dead_references"]}
+        self.assertEqual(files, {"docs/guide.md", "docs/new.md"})
+
     def test_no_audit_is_overdue(self) -> None:
         report = self.report()
         self.assertIsNone(report["last_audit"])

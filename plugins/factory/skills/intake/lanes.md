@@ -10,12 +10,16 @@ Without a remote, leave out each push and pull request, and nothing else. The re
 
 Every lane ends the same way, in this order, because a fix after the verify run makes that run worthless:
 
-1. Commit and review. Settle the findings, and check each fix with the quick verify command. Write the reviewers' results to `.factory/proof/<branch>/review.md`, in a folder that git ignores, and run `scripts/checks.py record review <file>`.
+1. Commit and review. Settle the findings, and check each fix with the quick verify command. Record the review at the commit the reviewers read, before you fix anything: the gate counts what changed after it. Write the reviewers' results to `.factory/proof/<branch>/review.md`, in a folder that git ignores, and run `scripts/checks.py record review <file>`.
 2. See it work, when the change can be seen. Start the real application (a `verify-*` skill under `.claude/skills/` or `.agents/skills/`, else `/run`), and walk through the change the way a person would use it, with invented data. Take a picture of each step. Write a `README.md` beside the pictures, in `.factory/proof/<branch>/`, with one table row for each step: what was done, what was expected, what was seen, PASS or FAIL, and the file that shows it. A change with no screen is shown by the output of a real call. Fix every FAIL and walk through it again. Then run `scripts/checks.py record proof <folder>`, and show the user the pictures.
 3. Commit what is left and run the full verify command, once. It runs the checks whose inputs changed and names the ones that had already passed on the same content.
 4. Push, and open the pull request in a command of its own. The guard runs `scripts/checks.py gate` first and refuses while a check, the review or the proof is missing.
 
 Where the repository has no `scripts/checks.py`, keep the order and leave out the `record` commands.
+
+## What got through
+
+Append a line to `docs/factory/findings.md` under `## Open` for a fault that an earlier step should have stopped: `- <date> | <area> | <the cause, and which step missed it> | <pull request or file> | <caught by>`. Caught by is `check`, `review`, `walkthrough`, `owner` or `after merge`. Write one line for a cause, not one for each finding. A fault that the first review found, and that no check could have found, gets no line: finding it is what the review is for. A fault that reached the default branch always gets one.
 
 ## Fast
 
@@ -31,7 +35,7 @@ Where the repository has no `scripts/checks.py`, keep the order and leave out th
 3. Fix the cause, not the symptom. Done when the same command passes.
 4. Make it [ready for a pull request](#ready-for-a-pull-request). The review is the built-in `code-review` skill at effort `medium`.
 5. The pull request is labelled `agent`. The body, written by `mattpocock-skills:pr`, shows the command's output before and after.
-6. If an existing check should have caught this bug, append one line to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what slipped through> | <pull request or file>`.
+6. Write down [what got through](#what-got-through).
 
 ## Full
 
@@ -50,7 +54,7 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
 6. Show that it works and run the full verify command, as steps 2 and 3 of [ready for a pull request](#ready-for-a-pull-request) say. Done when the gate prints OK.
 7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 5 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. The user merges.
-8. If the build took more than one review round, or the user had to correct course, append one line per problem to `docs/factory/findings.md` under `## Open`: `- <date> | <area> | <what went wrong> | <pull request or file>`.
+8. Write down [what got through](#what-got-through).
 
 ## Queue
 

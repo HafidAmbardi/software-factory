@@ -4,6 +4,7 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -52,6 +53,51 @@ def pr(number: int, hours: float, title: str = "Change", body: str = "", labels:
 
 def forbidden_gh(args: List[str]) -> Any:
     raise AssertionError("gh must not be called")
+
+
+class SummarizeFindingsTest(unittest.TestCase):
+    def test_lines_are_counted_by_what_caught_them(self) -> None:
+        text = "\n".join([
+            "# Findings",
+            "Format: `- YYYY-MM-DD | area | what | where | caught by`",
+            "## Open",
+            "- 2026-12-10 | web | a leak | pull request #1 | after merge",
+            "- 2026-12-10 | web | a typo in `a | b` | pull request #1 | Review",
+            "- 2026-12-10 | web | an old line | pull request #1",
+            "- 2026-10-10 | web | before the window | pull request #1 | owner",
+            "- not a finding",
+            "## Handled",
+            "- 2026-12-11 | web | settled | pull request #2 | after merge -> pull request #3",
+            "- 2026-12-11 | web | settled | pull request #2 | walkthrough -> dropped: a one-off",
+        ])
+        self.assertEqual(collect_metrics.summarize_findings(text, NOW, 30), {
+            "open": 4,
+            "handled": 2,
+            "caught_by": {
+                "check": 0, "review": 1, "walkthrough": 1, "owner": 0, "after merge": 2, "not said": 1,
+            },
+        })
+
+
+class RunGhTest(unittest.TestCase):
+    def test_a_call_that_fails_once_is_made_again(self) -> None:
+        bad = subprocess.CompletedProcess([], 1, "", "HTTP 502")
+        good = subprocess.CompletedProcess([], 0, "[1]", "")
+        with mock.patch.object(collect_metrics.time, "sleep"), \
+                mock.patch.object(collect_metrics.subprocess, "run", side_effect=[bad, good]):
+            self.assertEqual(collect_metrics.run_gh(["pr", "list"]), [1])
+        with mock.patch.object(collect_metrics.time, "sleep"), \
+                mock.patch.object(collect_metrics.subprocess, "run", return_value=bad) as run:
+            with self.assertRaises(collect_metrics._GhError):
+                collect_metrics.run_gh(["pr", "list"])
+        self.assertEqual(run.call_count, 2)
+
+    def test_a_used_up_limit_is_named_and_not_tried_again(self) -> None:
+        limited = subprocess.CompletedProcess([], 1, "", "gh: API rate limit exceeded for user ID 1.")
+        with mock.patch.object(collect_metrics.subprocess, "run", return_value=limited) as run:
+            with self.assertRaisesRegex(collect_metrics._GhError, "hourly limit"):
+                collect_metrics.run_gh(["pr", "list"])
+        self.assertEqual(run.call_count, 1)
 
 
 class SummarizePullRequestsTest(unittest.TestCase):
@@ -311,7 +357,8 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(previous["pull_requests"]["first_pass_ci_rate"], 1.0)
 
     def network_snapshot(
-        self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = (), states: Any = None
+        self, prs: List[Dict[str, Any]], messages: Any = None, broken: Any = (), states: Any = None,
+        contexts: Any = None,
     ) -> Dict[str, Any]:
         self.calls: List[List[str]] = []
 
@@ -321,6 +368,7 @@ class CommandLineTest(unittest.TestCase):
             return [
                 {
                     "message": (messages or {}).get(number, "Do it") if index == 0 else "Go on",
+                    "oid": "commit-of-%d" % number,
                     "statusCheckRollup": {"state": state} if state else None,
                 }
                 for index, state in enumerate((states or {}).get(number, ["SUCCESS", None]))
@@ -333,6 +381,9 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(args[:2], ["api", "graphql"])
             self.assertIn("owner=o", args)
             self.assertIn("name=r", args)
+            if args[-1].startswith("oid="):
+                nodes = (contexts or {}).get(int(args[-1].replace("oid=commit-of-", "")), [])
+                return {"data": {"repository": {"object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}}}}
             number = int(args[-1].replace("number=", ""))
             nodes = [{"commit": commit} for commit in commits_of(number)]
             return {"data": {"repository": {"pullRequest": {"commits": {"nodes": nodes}}}}}
@@ -355,6 +406,46 @@ class CommandLineTest(unittest.TestCase):
             3: [None, None],
         })
         self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 0.5)
+
+    def test_a_check_that_never_started_says_nothing_about_the_code(self) -> None:
+        def run(conclusion: str, steps: int, app: str = "github-actions") -> Dict[str, Any]:
+            return {
+                "__typename": "CheckRun", "conclusion": conclusion,
+                "steps": {"totalCount": steps}, "checkSuite": {"app": {"slug": app}},
+            }
+
+        failed = ["FAILURE"]
+        for name, nodes, expected in (
+            ("no step ran", [run("FAILURE", 0)], None),
+            ("it was cancelled", [run("CANCELLED", 7)], None),
+            ("a step ran", [run("FAILURE", 4)], 0.0),
+            ("one of two started and failed", [run("FAILURE", 0), run("FAILURE", 4)], 0.0),
+            ("one of two started and passed", [run("FAILURE", 0), run("SUCCESS", 4)], None),
+            ("another app has no steps", [run("FAILURE", 0, "codecov")], 0.0),
+            ("a status has no steps", [{"__typename": "StatusContext", "state": "FAILURE"}], 0.0),
+        ):
+            with self.subTest(name):
+                snapshot = self.network_snapshot([pr(1, 1)], states={1: failed}, contexts={1: nodes})
+                self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], expected)
+                told = [note for note in snapshot["notes"] if "never started" in note]
+                self.assertEqual(len(told), 1 if expected is None else 0, snapshot["notes"])
+
+    def test_the_checks_themselves_are_read_only_where_a_commit_did_not_pass(self) -> None:
+        self.network_snapshot([pr(1, 1), pr(2, 1)], states={1: ["SUCCESS"], 2: ["FAILURE"]})
+        self.assertEqual([call[-1] for call in self.calls if call[-1].startswith("oid=")], ["oid=commit-of-2"])
+
+    def test_the_review_line_of_the_pull_requests_is_summed_up(self) -> None:
+        snapshot = self.network_snapshot([
+            pr(1, 1, body="Text\n\nReview: 1 round, 0 findings fixed, 0 left open"),
+            pr(2, 1, body="Review: 10 rounds, 30 findings fixed, 14 left open"),
+            pr(3, 1, body="**Review: 2 rounds**, 4 findings fixed"),
+            pr(4, 1, body="No line"),
+            pr(5, 1, body="Review: 9 rounds", merged_days_ago=40),
+        ])
+        self.assertEqual(
+            snapshot["pull_requests"]["reviews"],
+            {"recorded": 3, "median_rounds": 2, "most_rounds": 10},
+        )
 
     def test_the_list_call_leaves_out_commits_which_github_refuses_for_more_than_49_pull_requests(self) -> None:
         self.network_snapshot([pr(1, 1)])

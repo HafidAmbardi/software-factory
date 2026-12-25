@@ -42,8 +42,9 @@ In [lanes.md](lanes.md), read what stands above the first lane and the section o
 
 - Work is done when the verify command passes, not when the code is written. Run it and read the output.
 - If the same verify error survives three fix attempts, stop and report what was tried.
-- Review at most `review.max_rounds` rounds. Fix a finding only when it names a concrete failure: a failing input, a broken rule with its source, or a file and line. List the rest in the report without fixing them.
-- If the count of blocking findings did not go down from one round to the next, or a finding came back, stop and give the user both reports. Do not start another round.
+- The first review round reads the whole diff. Each later one reads only the commits since the last round and the code they touch. A round follows another only when the last one found a blocker, or when the gate says that too much changed since.
+- A blocker is a failure that ordinary use reaches and that loses or leaks data, charges or sends what it should not, passes a consent or access rule, or stops a main task. Reproduce it, or show the line that causes it, before you fix it: reviewers rate too high. Fix any other finding that names a concrete failure in the same go, without a round of its own. List the rest without fixing them.
+- After `review.max_rounds` rounds that still found a blocker, or when a finding came back, stop and give the user the reports. The change is too large or its design is wrong: say which, and propose how to split it.
 - Never edit a path listed under `protected_paths`, and never weaken or skip a check, to make verify pass.
 - Record a decision in `docs/adr/` when it is hard to reverse, would surprise a later reader, and was a real trade-off. The `mattpocock-skills:domain-modeling` skill holds the format.
 - Never commit on the default branch. If you are on it, create a branch named `factory/<short-slug>` first.

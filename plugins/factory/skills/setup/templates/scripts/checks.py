@@ -13,7 +13,8 @@ The checks are in `.factory/checks.json`:
    "checks": [{"name": NAME, "run": COMMAND, "inputs": [GLOB],
                "quick": true, "alone": false,
                "max_age_hours": HOURS, "varies_with": COMMAND}],
-   "proof": {"screens": [GLOB], "behaviour": [GLOB]}}
+   "proof": {"screens": [GLOB], "behaviour": [GLOB]},
+   "unreviewed_lines": 40}
 
 A glob that starts with `!` takes files out again. A check is skipped only when
 the same command has passed on the same content of all its inputs, on this
@@ -36,8 +37,11 @@ newer than the change. A change under `proof.screens` needs a picture or a
 video; one under `proof.behaviour` needs any evidence file.
 
 `gate` exits 0 when every check has passed on the content of HEAD, a commit of
-this branch was reviewed, and the change has the proof it needs. Otherwise it
-says what is missing and exits 1. It runs no check.
+this branch was reviewed, the commits after it add and delete at most
+`unreviewed_lines` lines (40 when not set) in the files that `proof` names, and
+the change has the proof it needs. Otherwise it says what is missing and exits
+1. It runs no check. Where `proof` names no files, every file counts. Commits
+that came from the default branch do not count.
 
 Exit status: 0 good, 1 a check failed or the gate is closed, 2 bad arguments or settings.
 """
@@ -70,6 +74,8 @@ CHECK_SECONDS = 3 * 3600
 SUBMODULE = "160000"
 SHOWN_OF_A_FAILURE = 12000
 KEPT_DAYS = 30
+UNREVIEWED_LINES = 40
+SHOWN_FILES = 5
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 LINK = re.compile(r"\]\(<?([^)>\s]+)>?[^)]*\)|`([^`\s]+\.[A-Za-z0-9]{2,5})`")
 FAILED_STEP = re.compile(r"\|[^\w|\n]*fail(?:ed|s)?[^\w|\n]*(?:\||$)", re.I | re.M)
@@ -99,6 +105,7 @@ class Settings(NamedTuple):
     checks: list[Check]
     screens: list[str]
     behaviour: list[str]
+    unreviewed_lines: int
 
 
 def git(
@@ -197,7 +204,7 @@ def read_settings(root: Path) -> Settings:
         ) from None
     if not isinstance(raw, dict) or not isinstance(raw.get("checks", []), list):
         raise BadSettings(f"{SETTINGS} must hold an object with a list of checks")
-    top = {"shared", "inert", "setup", "jobs", "checks", "proof"}
+    top = {"shared", "inert", "setup", "jobs", "checks", "proof", "unreviewed_lines"}
     known_keys(raw, top, SETTINGS)
     checks = [read_check(entry) for entry in raw.get("checks", [])]
     if len({check.name for check in checks}) != len(checks):
@@ -206,6 +213,9 @@ def read_settings(root: Path) -> Settings:
     proof = raw.get("proof", {})
     if type(jobs) is not int or jobs < 1 or not isinstance(proof, dict):
         raise BadSettings(f"jobs in {SETTINGS} must be 1 or more, and proof an object")
+    unreviewed = raw.get("unreviewed_lines", UNREVIEWED_LINES)
+    if type(unreviewed) is not int or unreviewed < 0:
+        raise BadSettings(f"unreviewed_lines in {SETTINGS} must be 0 or more")
     known_keys(proof, {"screens", "behaviour"}, "proof in " + SETTINGS)
     return Settings(
         globs(raw.get("shared", []), "shared"),
@@ -215,6 +225,7 @@ def read_settings(root: Path) -> Settings:
         checks,
         globs(proof.get("screens", []), "proof.screens"),
         globs(proof.get("behaviour", []), "proof.behaviour"),
+        unreviewed,
     )
 
 
@@ -607,6 +618,46 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
     return 0
 
 
+def lines_since(root: Path, settings: Settings, reviewed: str, base: str) -> dict[str, int]:
+    outside = ["^" + base] if base else []
+    changed: dict[str, int] = {}
+    arguments = ("log", "--no-merges", "--no-renames", "--numstat", "--format=", "-z")
+    output = git(root, *arguments, "HEAD", "^" + reviewed, *outside)
+    for entry in output.decode("utf-8", "surrogateescape").split("\0"):
+        added, _, rest = entry.strip("\n").partition("\t")
+        deleted, _, path = rest.partition("\t")
+        if path:
+            lines = 1 if added == "-" else int(added) + int(deleted)
+            changed[path] = changed.get(path, 0) + lines
+    named = settings.screens + settings.behaviour
+    if not named:
+        return changed
+    wanted = matching(list(changed), settings.screens)
+    wanted |= matching(list(changed), settings.behaviour)
+    return {path: lines for path, lines in changed.items() if path in wanted}
+
+
+def review_problem(root: Path, settings: Settings, memory: Memory) -> str:
+    base = base_commit(root)
+    outside = ["^" + base] if base else []
+    commits = git_line(root, "rev-list", "--topo-order", "HEAD", *outside).split()
+    reviewed = next((name for name in commits if memory.read("review", name)), "")
+    if not reviewed:
+        return "no commit of this branch was reviewed. Then: checks.py record review REPORT"
+    changed = lines_since(root, settings, reviewed, base)
+    total = sum(changed.values())
+    if total <= settings.unreviewed_lines:
+        return ""
+    largest = sorted(changed, key=lambda path: (-changed[path], path))[:SHOWN_FILES]
+    more = len(changed) - len(largest)
+    names = ", ".join(largest) + (f" and {more} more" if more else "")
+    return (
+        f"{total} lines changed since the last review ({reviewed[:9]}): {names}."
+        f" Review only `git log -p --no-merges {reviewed[:9]}..HEAD`,"
+        " then: checks.py record review REPORT"
+    )
+
+
 def gate(root: Path, settings: Settings) -> int:
     memory = Memory(root)
     missing = []
@@ -623,14 +674,9 @@ def gate(root: Path, settings: Settings) -> int:
         missing.append(
             f"not passed on the content of HEAD: {names}. Commit, then run scripts/verify."
         )
-    base = base_commit(root)
-    commits = git_line(
-        root, "rev-list", "HEAD", *(["^" + base] if base else [])
-    ).split()
-    if not any(memory.read("review", commit) for commit in commits):
-        missing.append(
-            "no commit of this branch was reviewed. Then: checks.py record review REPORT"
-        )
+    unread = review_problem(root, settings, memory)
+    if unread:
+        missing.append(unread)
     change = change_to_prove(root, settings)
     if change and not memory.read("proof", change.key):
         what = "screenshots" if change.needs_picture else "output"

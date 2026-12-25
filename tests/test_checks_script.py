@@ -364,6 +364,37 @@ class GateTest(ChecksCase):
         self.review()
         self.assertNotIn("reviewed", self.missing())
 
+    def test_a_long_change_after_the_review_needs_another_look(self) -> None:
+        def lines(count: int, word: str) -> str:
+            return "".join(f"{word} {number}\n" for number in range(count))
+
+        self.write("api/main.txt", "second\n")
+        self.commit("change the api")
+        self.review()
+        self.write("api/fix.txt", lines(40, "fix"))
+        self.write("notes/idea.txt", lines(500, "note"))
+        self.commit("a short fix and a long note")
+        self.assertNotIn("review", self.missing())
+        self.write("api/fix.txt", lines(41, "fix"))
+        self.commit("one line more")
+        report = self.missing()
+        self.assertIn("41 lines changed since the last review", report)
+        self.assertIn("api/fix.txt", report)
+        self.review()
+        self.assertNotIn("review", self.missing())
+
+    def test_work_merged_from_main_after_the_review_needs_no_other_look(self) -> None:
+        self.write("api/main.txt", "second\n")
+        self.commit("change the api")
+        self.review()
+        self.git("checkout", "-q", "main")
+        self.write("api/other.txt", "other\n" * 200)
+        self.commit("other work")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertNotIn("review", self.missing())
+
     def test_old_pictures_do_not_prove_a_new_change(self) -> None:
         self.write("web/page.txt", "second\n")
         self.commit("change the page")

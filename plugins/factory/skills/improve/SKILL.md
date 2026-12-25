@@ -18,13 +18,14 @@ Read the records in `docs/factory/experiments/`.
 
 ## 2. Take a snapshot
 
-Run `python3 "${CLAUDE_SKILL_DIR}/scripts/collect_metrics.py" --repo-dir .` and read the output. `alarms` lists drift. `notes` says when there is too little data to judge. Too little data is not an alarm.
+Run `python3 "${CLAUDE_SKILL_DIR}/scripts/collect_metrics.py" --repo-dir .` and read the output. `alarms` lists drift. `findings.caught_by` says which step caught the faults of the window; `after merge` and `owner` mean that no step did. `notes` says when there is too little data to judge. Too little data is not an alarm.
 
 ## 3. Collect evidence
 
 A candidate needs at least one of:
 - `improve.min_evidence` lines under `## Open` in `docs/factory/findings.md` with the same cause;
 - an alarm from step 2;
+- `pull_requests.reviews.median_rounds` above `review.max_rounds`;
 - a finding in the newest audit with the verdict `remove`, `replace` or `bump`.
 
 Where `docs/factory/lessons.md` exists, read it here. A candidate that repeats a line under its "What does not work" needs new evidence that the line is wrong.
@@ -35,7 +36,7 @@ No candidate: write a record with status `no-change`, one sentence on what was l
 
 ## 4. Pick the change
 
-Take at most `improve.max_changes_per_cycle` candidates, largest expected effect first. Skip a candidate whose files were changed by a cycle within the last `improve.cooldown_days`, unless the change is a revert.
+Take at most `improve.max_changes_per_cycle` candidates, in this order: a cause that reached the default branch or that the user had to point out; one that a late step caught; a step that costs time and has no line that says it caught anything. Skip a candidate whose files were changed by a cycle within the last `improve.cooldown_days`, unless the change is a revert.
 
 For each, choose the cheapest fix that would work, in this order:
 1. delete something;

@@ -964,6 +964,12 @@ def markdown_files(repo: Path) -> List[Path]:
     return found
 
 
+def ignored_by_git(repo: Path, files: List[Path]) -> set:
+    names = "\0".join(path.relative_to(repo).as_posix() for path in files)
+    output = git_output(repo, "check-ignore", "-z", "--stdin", stdin=names) if files else None
+    return {repo / name for name in (output or "").split("\0") if name}
+
+
 def factory_skill_names(repo: Path) -> set:
     names = set()
     skills_dir = repo / "plugins" / "factory" / "skills"
@@ -994,8 +1000,10 @@ def link_is_dead(repo: Path, source: Path, raw_target: str) -> bool:
 def dead_references(repo: Path) -> List[Dict[str, Any]]:
     skills = factory_skill_names(repo)
     results: List[Dict[str, Any]] = []
-    for path in markdown_files(repo):
-        text = read_text(path)
+    files = markdown_files(repo)
+    ignored = ignored_by_git(repo, files)
+    for path in files:
+        text = read_text(path) if path not in ignored else None
         if text is None:
             continue
         relative = path.relative_to(repo).as_posix()

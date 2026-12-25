@@ -262,6 +262,10 @@ class AuditFactsTest(unittest.TestCase):
         dead = [d["target"] for d in self.report()["dead_references"] if d["file"] == "docs/site.md"]
         self.assertEqual(dead, ["/docs/missing.md"])
 
+    def test_a_product_repository_may_name_the_skills_it_does_not_hold(self) -> None:
+        shutil.rmtree(self.root / "plugins")
+        self.assertNotIn("/factory:nosuchskill", [d["target"] for d in self.report()["dead_references"]])
+
     def test_the_configuration_that_setup_writes_is_known(self) -> None:
         template = SCRIPT.parents[2] / "setup" / "templates" / ".factory" / "config.json"
         write(self.root / ".factory" / "config.json", template.read_text(encoding="utf-8"))

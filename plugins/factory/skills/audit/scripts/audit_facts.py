@@ -1011,7 +1011,7 @@ def dead_references(repo: Path) -> List[Dict[str, Any]]:
         relative = path.relative_to(repo).as_posix()
         for number, (line, visible) in enumerate(lines_without_code(text), start=1):
             for match in FACTORY_MENTION.finditer(line):
-                if match.group(1) not in skills:
+                if skills and match.group(1) not in skills:
                     results.append({"file": relative, "line": number, "target": "/factory:" + match.group(1)})
             targets = [m.group(1) for m in INLINE_LINK.finditer(visible)]
             reference = REFERENCE_LINK.match(visible)

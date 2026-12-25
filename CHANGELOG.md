@@ -8,13 +8,14 @@ The self-evaluation sees what got through, and reviews end. The owner asked to c
 
 ### Added
 
-- **What caught each fault.** Of 94 lines in that product's inbox none said whether a check, a review, a walk through the application, the owner or nobody had stopped the fault, so a cycle could not tell a useful step from a useless one. A line now ends with that word, the snapshot counts them, and `/factory:improve` starts with the faults that nothing stopped. A finding of the first review that no check could have found no longer gets a line.
+- **What caught each fault.** Of 94 lines in that product's inbox none said whether a check, a review, a walk through the application, the owner or nobody had stopped the fault, so a cycle could not tell a useful step from a useless one. A line now ends with that word, the snapshot counts them, and `/factory:improve` starts with the faults that nothing stopped. Every blocker gets a line, whoever found it; other findings of the first review no longer do.
 - **How many review rounds were needed.** The snapshot reads the `Review:` line of the pull requests. The product had a median of two rounds and one pull request with ten.
 - **The gate sees a large change after the review.** At least seven pull requests of that product were merged with fixes that nobody had reviewed, and a later review found faults in them. `checks.py gate` now refuses when the commits after the last reviewed one add and delete more than 40 lines in the files that `proof` names. `unreviewed_lines` in `.factory/checks.json` changes the number.
+- **The gate stands before a merge too, and before every tool that opens or merges.** It ran only before a pull request was opened, so a fix pushed afterwards went in unseen. It also knew connector tools by one name, `create_pull_request`, so a tool named `pull_request_create` went past it.
 
 ### Changed
 
-- **A review round needs a reason.** The first round reads the whole diff, a later one only what changed since, and only after a blocker or when the gate asks. The rules now say what a blocker is and that a finding is reproduced before it is fixed.
+- **A review round needs a reason.** The first round reads the whole diff, a later one only what changed since. The fix of a blocker always gets one; otherwise the gate decides. The rules now say what a blocker is and that a finding is reproduced before it is fixed.
 
 ### Fixed
 

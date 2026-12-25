@@ -36,7 +36,7 @@ No candidate: write a record with status `no-change`, one sentence on what was l
 
 ## 4. Pick the change
 
-Take at most `improve.max_changes_per_cycle` candidates, in this order: a cause that reached the default branch or that the user had to point out; one that a late step caught; a step that costs time and has no line that says it caught anything. Skip a candidate whose files were changed by a cycle within the last `improve.cooldown_days`, unless the change is a revert.
+Take at most `improve.max_changes_per_cycle` candidates, in this order: a cause that reached the default branch or that the user had to point out; one that a late step caught. To delete a step that costs time, show that no line and no pull request of the window names a blocker it caught. Skip a candidate whose files were changed by a cycle within the last `improve.cooldown_days`, unless the change is a revert.
 
 For each, choose the cheapest fix that would work, in this order:
 1. delete something;

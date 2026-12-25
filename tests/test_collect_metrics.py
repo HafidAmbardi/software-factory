@@ -430,6 +430,15 @@ class CommandLineTest(unittest.TestCase):
                 told = [note for note in snapshot["notes"] if "never started" in note]
                 self.assertEqual(len(told), 1 if expected is None else 0, snapshot["notes"])
 
+    def test_a_list_of_checks_that_was_cut_short_is_no_proof_of_a_cancelled_run(self) -> None:
+        cancelled = {"conclusion": "CANCELLED", "steps": {"totalCount": 7}, "checkSuite": {"app": {"slug": "github-actions"}}}
+        snapshot = self.network_snapshot([pr(1, 1)], states={1: ["FAILURE"]}, contexts={1: [cancelled] * 50})
+        self.assertEqual(snapshot["pull_requests"]["first_pass_ci_rate"], 0.0)
+
+    def test_nothing_is_looked_up_for_a_pull_request_before_the_window(self) -> None:
+        self.network_snapshot([pr(1, 1), pr(2, 1, merged_days_ago=30.5)])
+        self.assertEqual([call[-1] for call in self.calls if call[0] == "api"], ["number=1"])
+
     def test_the_checks_themselves_are_read_only_where_a_commit_did_not_pass(self) -> None:
         self.network_snapshot([pr(1, 1), pr(2, 1)], states={1: ["SUCCESS"], 2: ["FAILURE"]})
         self.assertEqual([call[-1] for call in self.calls if call[-1].startswith("oid=")], ["oid=commit-of-2"])

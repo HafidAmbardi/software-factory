@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for Bash: deny or ask before destructive shell commands,
+"""PreToolUse hook for Bash and for the tools that open or merge a pull request: deny or ask before destructive shell commands,
 ask before a push that reaches the default branch or a merge on GitHub, and
 deny a pull request that is not ready.
 
@@ -12,7 +12,8 @@ It prints nothing when `hooks.guard_bash` is false, when the tool is not
 Otherwise the first of these that matches decides:
 
 1. DENY_RULES, searched in the whole command string.
-2. `gh pr create`, `new` or `ready`, drafts included, when the shell command in
+2. `gh pr create`, `new` or `ready`, drafts included, a merge, or a connector's
+   tool that opens or merges a pull request, when the shell command in
    `pull_requests.gate`, run at the root of the checkout, exits 1. Its output is
    the reason. With any other failure, or after 20 seconds, the answer is `ask`.
 3. A push that reaches the default branch, or a merge. The command is split
@@ -133,12 +134,14 @@ SECONDS_TO_FOLLOW = 3
 SECONDS_FOR_THE_GATE = 20
 GATE_CLOSED = 1
 MOVES_HEAD = {"commit", "merge", "switch", "checkout", "rebase", "pull", "reset", "cherry-pick", "revert", "am"}
-PULL_REQUEST_WORDS = re.compile(r"\bpr\b[\s\S]*\b(?:create|new|ready)\b|\bapi\b[\s\S]*(?:pulls|PullRequest)")
+PULL_REQUEST_WORDS = re.compile(r"\bpr\b[\s\S]*\b(?:create|new|ready|merge)\b|\bapi\b[\s\S]*(?:pulls|PullRequest)")
 PULLS_ENDPOINT = re.compile(r"(?:^|/)repos/[^/]+/[^/]+/pulls/?$")
 READY_MUTATION = re.compile(r"\b(?:createPullRequest|markPullRequestReadyForReview)\b")
 METHOD = re.compile(r"(?:-X|--method=)?(GET|HEAD|POST)", re.IGNORECASE)
 SENDS_FIELDS = {"-f", "-F", "--field", "--raw-field", "--input"}
-PULL_REQUEST_TOOL = re.compile(r"mcp__.*__create_pull_request")
+PULL_REQUEST_TOOL = re.compile(
+    r"mcp__.*__(?:create_pull_request|pull_request_create|merge_pull_request|pull_request_merge)"
+)
 
 
 def matches_allow_list(command: str, allow_patterns: Any) -> bool:
@@ -403,15 +406,18 @@ def program_calls(command: str, directory: str, checkouts: Checkouts) -> Iterato
             yield program, arguments, directory
 
 
-def pull_requests_opened(command: str, directory: str) -> Tuple[Set[str], bool]:
+def pull_requests_to_gate(command: str, directory: str) -> Tuple[Set[str], bool]:
     checkouts: Set[str] = set()
     moves_first = False
     moves = False
     names_ready_mutation = READY_MUTATION.search(command) is not None
+    names_merge_mutation = MERGE_MUTATION.search(command) is not None
     for program, arguments, where in program_calls(command, directory, Checkouts()):
         if program == "git":
             moves = moves or git_call(arguments, where)[0] in MOVES_HEAD
-        elif program == "gh" and opens_pull_request(arguments, names_ready_mutation):
+        elif program == "gh" and (
+            opens_pull_request(arguments, names_ready_mutation) or merges_on_github(arguments, names_merge_mutation)
+        ):
             checkouts.add(checkout_root(where))
             moves_first = moves_first or moves
     return checkouts, moves_first
@@ -433,7 +439,7 @@ def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str,
     )
     give_up_at = time.monotonic() + SECONDS_FOR_THE_GATE
     try:
-        checkouts, moves_first = pull_requests_opened(command, directory)
+        checkouts, moves_first = pull_requests_to_gate(command, directory)
         if moves_first:
             return not_ready("The command first changes the commit that is checked out, and the gate judges the one there now.")
         for checkout in sorted(checkouts):

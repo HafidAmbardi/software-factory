@@ -42,9 +42,9 @@ In [lanes.md](lanes.md), read what stands above the first lane and the section o
 
 - Work is done when the verify command passes, not when the code is written. Run it and read the output.
 - If the same verify error survives three fix attempts, stop and report what was tried.
-- The first review round reads the whole diff. Each later one reads only the commits since the last round and the code they touch. A round follows another only when the last one found a blocker, or when the gate says that too much changed since.
-- A blocker is a failure that ordinary use reaches and that loses or leaks data, charges or sends what it should not, passes a consent or access rule, or stops a main task. Reproduce it, or show the line that causes it, before you fix it: reviewers rate too high. Fix any other finding that names a concrete failure in the same go, without a round of its own. List the rest without fixing them.
-- After `review.max_rounds` rounds that still found a blocker, or when a finding came back, stop and give the user the reports. The change is too large or its design is wrong: say which, and propose how to split it.
+- The first review round reads the whole diff. Each later one reads only the commits since the last round and the code they touch. The fix of a blocker always gets another round, however small it is. Otherwise a round follows another only when the gate says that too much changed since.
+- A blocker is a failure that ordinary use reaches and that loses or leaks data, charges or sends what it should not, passes a consent or access rule, or stops a main task. Reproduce it, or show the line that causes it, before you fix it: reviewers rate too high. Fix any other finding that names a concrete failure in the same go when the fix is small. List the rest without fixing them.
+- When one more round is due after `review.max_rounds` rounds, or a finding came back, stop. Give the user the reports, and propose what to leave out or to split off.
 - Never edit a path listed under `protected_paths`, and never weaken or skip a check, to make verify pass.
 - Record a decision in `docs/adr/` when it is hard to reverse, would surprise a later reader, and was a real trade-off. The `mattpocock-skills:domain-modeling` skill holds the format.
 - Never commit on the default branch. If you are on it, create a branch named `factory/<short-slug>` first.

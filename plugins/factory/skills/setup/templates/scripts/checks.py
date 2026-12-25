@@ -40,8 +40,9 @@ video; one under `proof.behaviour` needs any evidence file.
 this branch was reviewed, the commits after it add and delete at most
 `unreviewed_lines` lines (40 when not set) in the files that `proof` names, and
 the change has the proof it needs. Otherwise it says what is missing and exits
-1. It runs no check. Where `proof` names no files, every file counts. Commits
-that came from the default branch do not count.
+1. It runs no check. Where `proof` names no files, every file counts. What
+came from the default branch does not count; a merge conflict settled by hand
+does.
 
 Exit status: 0 good, 1 a check failed or the gate is closed, 2 bad arguments or settings.
 """
@@ -76,6 +77,7 @@ SHOWN_OF_A_FAILURE = 12000
 KEPT_DAYS = 30
 UNREVIEWED_LINES = 40
 SHOWN_FILES = 5
+NUMSTAT = re.compile(r"\n*(\d+|-)\t(\d+|-)\t")
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 LINK = re.compile(r"\]\(<?([^)>\s]+)>?[^)]*\)|`([^`\s]+\.[A-Za-z0-9]{2,5})`")
 FAILED_STEP = re.compile(r"\|[^\w|\n]*fail(?:ed|s)?[^\w|\n]*(?:\||$)", re.I | re.M)
@@ -618,17 +620,22 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
     return 0
 
 
-def lines_since(root: Path, settings: Settings, reviewed: str, base: str) -> dict[str, int]:
-    outside = ["^" + base] if base else []
+def lines_in(root: Path, settings: Settings, commits: list[str]) -> dict[str, int]:
     changed: dict[str, int] = {}
-    arguments = ("log", "--no-merges", "--no-renames", "--numstat", "--format=", "-z")
-    output = git(root, *arguments, "HEAD", "^" + reviewed, *outside)
-    for entry in output.decode("utf-8", "surrogateescape").split("\0"):
-        added, _, rest = entry.strip("\n").partition("\t")
-        deleted, _, path = rest.partition("\t")
-        if path:
-            lines = 1 if added == "-" else int(added) + int(deleted)
-            changed[path] = changed.get(path, 0) + lines
+    arguments = ("log", "--remerge-diff", "--find-renames", "--numstat", "--format=")
+    output = git(root, *arguments, "-z", *commits).decode("utf-8", "surrogateescape")
+    entries = iter(output.split("\0"))
+    for entry in entries:
+        counts = NUMSTAT.match(entry)
+        if not counts:
+            continue
+        path = entry[counts.end() :]
+        if not path:
+            next(entries)
+            path = next(entries)
+        added, deleted = counts.groups()
+        lines = 1 if added == "-" else int(added) + int(deleted)
+        changed[path] = changed.get(path, 0) + lines
     named = settings.screens + settings.behaviour
     if not named:
         return changed
@@ -640,20 +647,22 @@ def lines_since(root: Path, settings: Settings, reviewed: str, base: str) -> dic
 def review_problem(root: Path, settings: Settings, memory: Memory) -> str:
     base = base_commit(root)
     outside = ["^" + base] if base else []
-    commits = git_line(root, "rev-list", "--topo-order", "HEAD", *outside).split()
-    reviewed = next((name for name in commits if memory.read("review", name)), "")
+    own = git_line(root, "rev-list", "HEAD", *outside).split()
+    reviewed = [name for name in own if memory.read("review", name)]
     if not reviewed:
         return "no commit of this branch was reviewed. Then: checks.py record review REPORT"
-    changed = lines_since(root, settings, reviewed, base)
+    unread = ["HEAD", *("^" + name for name in reviewed), *outside]
+    changed = lines_in(root, settings, unread)
     total = sum(changed.values())
     if total <= settings.unreviewed_lines:
         return ""
     largest = sorted(changed, key=lambda path: (-changed[path], path))[:SHOWN_FILES]
     more = len(changed) - len(largest)
     names = ", ".join(largest) + (f" and {more} more" if more else "")
+    shown = " ".join(name[:10] for name in unread)
     return (
-        f"{total} lines changed since the last review ({reviewed[:9]}): {names}."
-        f" Review only `git log -p --no-merges {reviewed[:9]}..HEAD`,"
+        f"{total} lines changed since the last review: {names}."
+        f" Review only `git log -p --remerge-diff {shown}`,"
         " then: checks.py record review REPORT"
     )
 

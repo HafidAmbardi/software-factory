@@ -45,6 +45,7 @@ GH_TIMEOUT_SECONDS = 20
 GH_RETRY_SECONDS = 3
 PR_LIST_LIMIT = 200
 CHECK_LOOKUP_LIMIT = 100
+CHECKS_OF_A_COMMIT = 50
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 COMMITS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -55,13 +56,13 @@ COMMITS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 }"""
 CHECKS_QUERY = """query($owner: String!, $name: String!, $oid: GitObjectID!) {
   repository(owner: $owner, name: $name) {
-    object(oid: $oid) { ... on Commit { statusCheckRollup { contexts(first: 50) { nodes {
+    object(oid: $oid) { ... on Commit { statusCheckRollup { contexts(first: %d) { nodes {
       __typename
       ... on CheckRun { conclusion steps(first: 1) { totalCount } checkSuite { app { slug } } }
       ... on StatusContext { state }
     } } } } }
   }
-}"""
+}""" % CHECKS_OF_A_COMMIT
 CO_AUTHOR_CLAUDE = re.compile(r"^\s*co-authored-by:.*claude", re.IGNORECASE | re.MULTILINE)
 REVIEW_LINE = re.compile(r"^\W*Review:\W*(\d+) rounds?\b", re.MULTILINE)
 FINDINGS_FILE = "docs/factory/findings.md"
@@ -547,8 +548,10 @@ def nested(answer: Any, *keys: str) -> Any:
 
 def only_checks_without_verdict_failed(answer: Any) -> bool:
     nodes = nested(answer, "data", "repository", "object", "statusCheckRollup", "contexts", "nodes")
+    if not isinstance(nodes, list) or len(nodes) >= CHECKS_OF_A_COMMIT:
+        return False
     failed = [
-        check for check in nodes or []
+        check for check in nodes
         if isinstance(check, dict)
         and str(check.get("conclusion") or check.get("state")).lower() not in PASSING_CONCLUSIONS
     ]
@@ -594,10 +597,13 @@ def fetch_pull_requests(
     no_verdict = 0
     looked_up = 0
     for pr in prs:
+        merged_at = parse_time(pr.get("mergedAt")) if isinstance(pr, dict) else None
+        if merged_at is None or merged_at < as_utc(now) - dt.timedelta(days=days):
+            continue
         if looked_up >= CHECK_LOOKUP_LIMIT:
             notes.append("Commits and check runs were read for the first %d pull requests only." % CHECK_LOOKUP_LIMIT)
             break
-        if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+        if not isinstance(pr.get("number"), int):
             continue
         looked_up += 1
         try:

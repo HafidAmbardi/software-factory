@@ -395,6 +395,44 @@ class GateTest(ChecksCase):
         self.git("merge", "-q", "--no-edit", "main")
         self.assertNotIn("review", self.missing())
 
+    def test_a_conflict_settled_by_hand_after_the_review_counts(self) -> None:
+        self.write("api/main.txt", "ours\n")
+        self.commit("change the api")
+        self.review()
+        self.git("checkout", "-q", "main")
+        self.write("api/main.txt", "theirs\n")
+        self.commit("other work")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        subprocess.run(["git", "merge", "-q", "main"], cwd=str(self.repo), env=self.env, capture_output=True, timeout=60)
+        self.write("api/main.txt", "both\n" * 60)
+        self.commit("merge main")
+        self.assertIn("lines changed since the last review", self.missing())
+
+    def test_what_two_reviewed_branches_hold_was_all_read(self) -> None:
+        self.git("checkout", "-q", "-b", "side")
+        self.write("api/side.txt", "side\n")
+        self.commit("a small side branch")
+        self.review()
+        self.git("checkout", "-q", "work")
+        self.write("api/large.txt", "large\n" * 200)
+        self.commit("a large change")
+        self.review()
+        self.git("merge", "-q", "--no-edit", "side")
+        self.assertNotIn("review", self.missing())
+
+    def test_a_file_that_only_moved_after_the_review_needs_no_other_look(self) -> None:
+        self.write("api/old.txt", "".join(f"line {number}\n" for number in range(100)))
+        self.commit("change the api")
+        self.review()
+        self.git("mv", "api/old.txt", "api/new name.txt")
+        self.commit("move it")
+        self.assertNotIn("review", self.missing())
+        self.write("api/new name.txt", "".join(f"line {number}\n" for number in range(150)))
+        self.git("mv", "api/new name.txt", "api/third.txt")
+        self.commit("move it and add to it")
+        self.assertIn("50 lines changed since the last review", self.missing())
+
     def test_old_pictures_do_not_prove_a_new_change(self) -> None:
         self.write("web/page.txt", "second\n")
         self.commit("change the page")

@@ -261,7 +261,7 @@ def options_and_names(arguments: List[str]) -> Tuple[Set[str], List[str]]:
 def merges_on_github(arguments: List[str], names_merge_mutation: bool) -> bool:
     options, names = options_and_names(arguments)
     if names[:2] == ["pr", "merge"]:
-        return not options & {"-h", "--help", "--disable-auto"}
+        return "-h" not in arguments and not options & {"--help", "--disable-auto"}
     if names[:1] != ["api"]:
         return False
     if "graphql" in names:
@@ -525,7 +525,7 @@ def main() -> int:
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if PULL_REQUEST_TOOL.fullmatch(tool_name):
-        command = "gh pr create"
+        command = "gh pr merge" if "merge" in tool_name.rsplit("__", 1)[1] else "gh pr create"
     elif tool_name != "Bash":
         return 0
     if not isinstance(command, str) or not command.strip():
@@ -534,7 +534,8 @@ def main() -> int:
         return 0
     cwd = payload.get("cwd")
     gate = hook_context.setting(config, "pull_requests", "gate", "")
-    result = guard_decision(command, cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root, gate)
+    judge = guard_decision if tool_name == "Bash" else gate_decision
+    result = judge(command, cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root, gate)
     if result is not None:
         sys.stdout.write(json.dumps(result) + "\n")
     return 0

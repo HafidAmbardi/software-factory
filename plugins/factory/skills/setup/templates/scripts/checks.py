@@ -621,6 +621,7 @@ def record(root: Path, settings: Settings, kind: str, target: Path) -> int:
 
 
 def lines_in(root: Path, settings: Settings, commits: list[str]) -> dict[str, int]:
+    named = settings.screens + settings.behaviour
     changed: dict[str, int] = {}
     arguments = ("log", "--remerge-diff", "--find-renames", "--numstat", "--format=")
     output = git(root, *arguments, "-z", *commits).decode("utf-8", "surrogateescape")
@@ -630,18 +631,17 @@ def lines_in(root: Path, settings: Settings, commits: list[str]) -> dict[str, in
         if not counts:
             continue
         path = entry[counts.end() :]
+        earlier = path
         if not path:
-            next(entries)
-            path = next(entries)
+            earlier, path = next(entries), next(entries)
+        if named and not matching([path, earlier], settings.screens) | matching(
+            [path, earlier], settings.behaviour
+        ):
+            continue
         added, deleted = counts.groups()
         lines = 1 if added == "-" else int(added) + int(deleted)
         changed[path] = changed.get(path, 0) + lines
-    named = settings.screens + settings.behaviour
-    if not named:
-        return changed
-    wanted = matching(list(changed), settings.screens)
-    wanted |= matching(list(changed), settings.behaviour)
-    return {path: lines for path, lines in changed.items() if path in wanted}
+    return changed
 
 
 def review_problem(root: Path, settings: Settings, memory: Memory) -> str:

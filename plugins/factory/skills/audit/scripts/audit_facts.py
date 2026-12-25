@@ -67,7 +67,7 @@ CONFIG_SCHEMA: Dict[str, Any] = {
     "risk_paths": list,
     "protected_paths": list,
     "review": {"max_rounds": int},
-    "pull_requests": {"fast_lane": bool},
+    "pull_requests": {"fast_lane": bool, "gate": str},
     "queue": {"wip_limit": int, "max_attempts": int},
     "trust_level": int,
     "routing": {"reminder": str},
@@ -992,6 +992,8 @@ def link_is_dead(repo: Path, source: Path, raw_target: str) -> bool:
         return False
     target = unquote(target.split("#", 1)[0].split("?", 1)[0])
     if not target:
+        return False
+    if target.startswith("/") and "." not in Path(target).name:
         return False
     base = repo if target.startswith("/") else source.parent
     return not (base / target.lstrip("/")).exists()

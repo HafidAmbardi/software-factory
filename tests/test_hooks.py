@@ -952,8 +952,13 @@ class GuardBashTest(HookTestCase):
         self.gate_answers("exit 1")
         self.assertIsNone(self.decision_for("", tool_name="mcp__some-server__pull_request_read"))
 
+    def test_allowing_the_command_that_opens_does_not_allow_the_tool_that_merges(self) -> None:
+        self.write_config({"pull_requests": {"gate": "exit 1"}, "guard": {"allow": ["^gh pr create$"]}})
+        self.assertIsNone(self.decision_for("", tool_name="mcp__server__pull_request_create"))
+        self.assertEqual(self.decision_for("", tool_name="mcp__server__pull_request_merge"), "deny")
+
     def test_a_merge_passes_the_gate_before_a_person_is_asked(self) -> None:
-        for command in ("gh pr merge --merge 7", "gh api -X PUT repos/o/r/pulls/7/merge"):
+        for command in ("gh pr merge --merge 7", 'gh pr merge 7 -t"Ship this change"', "gh api -X PUT repos/o/r/pulls/7/merge"):
             with self.subTest(command=command):
                 self.gate_answers("echo 'MISSING a review'; exit 1")
                 self.assertEqual(self.refusal(command)[1:], ["MISSING a review"])

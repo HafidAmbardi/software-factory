@@ -433,6 +433,15 @@ class GateTest(ChecksCase):
         self.commit("move it and add to it")
         self.assertIn("50 lines changed since the last review", self.missing())
 
+    def test_a_file_that_leaves_the_proven_folders_still_counts(self) -> None:
+        self.write("api/old.txt", "".join(f"line {number}\n" for number in range(200)))
+        self.commit("change the api")
+        self.review()
+        self.git("mv", "api/old.txt", "notes/old.txt")
+        self.write("notes/old.txt", "".join(f"line {number}\n" for number in range(60, 200)))
+        self.commit("move it out and cut it")
+        self.assertIn("60 lines changed since the last review", self.missing())
+
     def test_old_pictures_do_not_prove_a_new_change(self) -> None:
         self.write("web/page.txt", "second\n")
         self.commit("change the page")

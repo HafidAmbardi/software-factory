@@ -21,6 +21,7 @@ alarm settings are used.
 Pure functions for tests:
   summarize_pull_requests(prs, first_check_conclusions, now, days) -> dict
   summarize_transcripts(records) -> dict
+  summarize_findings(text, now, days) -> dict
   compute_fingerprint(repo_dir) -> dict
   evaluate_alarms(snapshot, previous, alarms_config) -> (alarms, notes),
       a tuple of two lists of strings.
@@ -36,21 +37,39 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 GH_TIMEOUT_SECONDS = 20
+GH_RETRY_SECONDS = 3
 PR_LIST_LIMIT = 200
 CHECK_LOOKUP_LIMIT = 100
+CHECKS_OF_A_COMMIT = 50
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 COMMITS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      commits(first: 100) { nodes { commit { message statusCheckRollup { state } } } }
+      commits(first: 100) { nodes { commit { oid message statusCheckRollup { state } } } }
     }
   }
 }"""
+CHECKS_QUERY = """query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) { ... on Commit { statusCheckRollup { contexts(first: %d) { nodes {
+      __typename
+      ... on CheckRun { conclusion steps(first: 1) { totalCount } checkSuite { app { slug } } }
+      ... on StatusContext { state }
+    } } } } }
+  }
+}""" % CHECKS_OF_A_COMMIT
 CO_AUTHOR_CLAUDE = re.compile(r"^\s*co-authored-by:.*claude", re.IGNORECASE | re.MULTILINE)
+REVIEW_LINE = re.compile(r"^\W*Review:\W*(\d+) rounds?\b", re.MULTILINE)
+FINDINGS_FILE = "docs/factory/findings.md"
+FINDING_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) \| (.+)$")
+FINDING_SETTLED = re.compile(r" -> (?:experiment|pull request|dropped)\b.*$")
+CAUGHT_BY = ("check", "review", "walkthrough", "owner", "after merge")
+NOT_SAID = "not said"
 SNAPSHOT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
 GITHUB_REMOTE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 DEFAULT_ALARMS: Dict[str, float] = {
@@ -84,7 +103,21 @@ class _GhError(Exception):
     pass
 
 
+class _RateLimited(_GhError):
+    pass
+
+
 def run_gh(args: List[str]) -> Any:
+    try:
+        return run_gh_once(args)
+    except _RateLimited:
+        raise
+    except _GhError:
+        time.sleep(GH_RETRY_SECONDS)
+        return run_gh_once(args)
+
+
+def run_gh_once(args: List[str]) -> Any:
     try:
         completed = subprocess.run(
             ["gh", *args],
@@ -98,6 +131,8 @@ def run_gh(args: List[str]) -> Any:
         raise _GhError("gh timed out") from exc
     except OSError as exc:
         raise _GhError("gh could not be started") from exc
+    if completed.returncode != 0 and "rate limit" in completed.stderr.lower():
+        raise _RateLimited("the hourly limit of GitHub calls is used up")
     if completed.returncode != 0:
         raise _GhError("gh exited with status %d" % completed.returncode)
     try:
@@ -184,6 +219,7 @@ def summarize_pull_requests(
     checked = 0
     passed = 0
     hours: List[float] = []
+    rounds: List[int] = []
     for pr in prs:
         if not isinstance(pr, dict):
             continue
@@ -194,6 +230,9 @@ def summarize_pull_requests(
         by_agent.append(is_agent_pr(pr))
         if is_revert_pr(pr):
             reverts += 1
+        review = REVIEW_LINE.search(pr["body"]) if isinstance(pr.get("body"), str) else None
+        if review:
+            rounds.append(int(review.group(1)))
         added += int_value(pr.get("additions"))
         deleted += int_value(pr.get("deletions"))
         created_at = parse_time(pr.get("createdAt"))
@@ -208,12 +247,36 @@ def summarize_pull_requests(
         "merged": merged,
         "agent_merged": None if None in by_agent else by_agent.count(True),
         "first_pass_ci_rate": rate(passed, checked),
+        "first_pass_rated": checked,
         "median_hours_to_merge": round(statistics.median(hours), 2) if hours else None,
         "reverts": reverts,
         "revert_rate": rate(reverts, merged),
         "lines_added": added,
         "lines_deleted": deleted,
+        "reviews": {
+            "recorded": len(rounds),
+            "median_rounds": statistics.median(rounds) if rounds else None,
+            "most_rounds": max(rounds) if rounds else None,
+        },
     }
+
+
+def summarize_findings(text: str, now: dt.datetime, days: int) -> Dict[str, Any]:
+    start = (as_utc(now) - dt.timedelta(days=days)).date().isoformat()
+    counts = {"open": 0, "handled": 0}
+    caught_by = {name: 0 for name in (*CAUGHT_BY, NOT_SAID)}
+    section = ""
+    for line in text.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+        match = FINDING_LINE.match(line)
+        if not match or section not in counts:
+            continue
+        counts[section] += 1
+        if match.group(1) >= start:
+            last = FINDING_SETTLED.sub("", match.group(2)).split(" | ")[-1].strip().lower()
+            caught_by[last if last in CAUGHT_BY else NOT_SAID] += 1
+    return {**counts, "caught_by": caught_by}
 
 
 def empty_counters() -> Dict[str, Any]:
@@ -407,7 +470,7 @@ def evaluate_alarms(
             % (merged, min_prs)
         )
         return alarms, notes
-    current_rate = prs.get("first_pass_ci_rate")
+    current_rate = prs.get("first_pass_ci_rate") if int_value(prs.get("first_pass_rated")) >= min_prs else None
     revert_rate = prs.get("revert_rate")
     rate_min = number_setting(settings, "first_pass_ci_rate_min")
     revert_max = number_setting(settings, "revert_rate_max")
@@ -463,18 +526,50 @@ def git_origin_slug(repo: Path) -> Optional[str]:
     return "%s/%s" % (match.group(1), match.group(2))
 
 
-def commits_of(answer: Any) -> List[Dict[str, Any]]:
-    for key in ("data", "repository", "pullRequest", "commits", "nodes"):
+def gave_no_verdict(check: Dict[str, Any]) -> bool:
+    conclusion = str(check.get("conclusion")).lower()
+    if conclusion == "cancelled":
+        return True
+    suite = check.get("checkSuite")
+    app = suite.get("app") if isinstance(suite, dict) else None
+    steps = check.get("steps")
+    return (
+        isinstance(app, dict)
+        and app.get("slug") == "github-actions"
+        and isinstance(steps, dict)
+        and steps.get("totalCount") == 0
+    )
+
+
+def nested(answer: Any, *keys: str) -> Any:
+    for key in keys:
         answer = answer.get(key) if isinstance(answer, dict) else None
+    return answer
+
+
+def only_checks_without_verdict_failed(answer: Any) -> bool:
+    nodes = nested(answer, "data", "repository", "object", "statusCheckRollup", "contexts", "nodes")
+    if not isinstance(nodes, list) or len(nodes) >= CHECKS_OF_A_COMMIT:
+        return False
+    failed = [
+        check for check in nodes
+        if isinstance(check, dict)
+        and str(check.get("conclusion") or check.get("state")).lower() not in PASSING_CONCLUSIONS
+    ]
+    return bool(failed) and all(gave_no_verdict(check) for check in failed)
+
+
+def commits_of(answer: Any) -> List[Dict[str, Any]]:
+    nodes = nested(answer, "data", "repository", "pullRequest", "commits", "nodes")
     commits: List[Dict[str, Any]] = []
-    for node in answer if isinstance(answer, list) else []:
+    for node in nodes if isinstance(nodes, list) else []:
         detail = node.get("commit") if isinstance(node, dict) else None
         if isinstance(detail, dict):
             message = detail.get("message")
-            checks = detail.get("statusCheckRollup")
             commits.append({
                 "message": message if isinstance(message, str) else "",
-                "state": checks.get("state") if isinstance(checks, dict) else None,
+                "oid": detail.get("oid"),
+                "state": nested(detail, "statusCheckRollup", "state"),
             })
     return commits
 
@@ -499,12 +594,17 @@ def fetch_pull_requests(
     owner, name = slug.split("/", 1)
     conclusions: Dict[int, List[Any]] = {}
     failures = 0
+    reason = ""
+    no_verdict = 0
     looked_up = 0
     for pr in prs:
+        merged_at = parse_time(pr.get("mergedAt")) if isinstance(pr, dict) else None
+        if merged_at is None or merged_at < as_utc(now) - dt.timedelta(days=days):
+            continue
         if looked_up >= CHECK_LOOKUP_LIMIT:
             notes.append("Commits and check runs were read for the first %d pull requests only." % CHECK_LOOKUP_LIMIT)
             break
-        if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+        if not isinstance(pr.get("number"), int):
             continue
         looked_up += 1
         try:
@@ -512,13 +612,28 @@ def fetch_pull_requests(
                 "api", "graphql", "-f", "query=" + COMMITS_QUERY,
                 "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=%d" % pr["number"],
             ]))
-        except _GhError:
+            first = next((commit for commit in pr["commits"] if commit["state"]), None)
+            if first is None:
+                continue
+            if first["state"].lower() not in PASSING_CONCLUSIONS and only_checks_without_verdict_failed(gh([
+                "api", "graphql", "-f", "query=" + CHECKS_QUERY,
+                "-f", "owner=" + owner, "-f", "name=" + name, "-f", "oid=%s" % first["oid"],
+            ])):
+                no_verdict += 1
+                continue
+            conclusions[pr["number"]] = [first["state"]]
+        except _GhError as exc:
             failures += 1
-            continue
-        conclusions[pr["number"]] = [commit["state"] for commit in pr["commits"] if commit["state"]][:1]
+            reason = str(exc)
     if failures:
         notes.append(
-            "Commits or check runs could not be read for %d pull requests; they are left out of the rate." % failures
+            "Commits or check runs could not be read for %d pull requests (%s); they are left out of the rate."
+            % (failures, reason)
+        )
+    if no_verdict:
+        notes.append(
+            "The first checks of %d pull requests never started on GitHub or were cancelled; "
+            "they are left out of the rate." % no_verdict
         )
     block = summarize_pull_requests(prs, conclusions, now, days)
     if block["agent_merged"] is None:
@@ -618,6 +733,14 @@ def load_alarm_config(repo: Path) -> Tuple[Dict[str, Any], List[str]]:
     return (alarms if isinstance(alarms, dict) else {}), []
 
 
+def read_findings(repo: Path, now: dt.datetime, days: int) -> Optional[Dict[str, Any]]:
+    try:
+        text = (repo / FINDINGS_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return summarize_findings(text, now, days)
+
+
 def build_snapshot(
     repo: Path,
     slug: Optional[str],
@@ -655,6 +778,7 @@ def build_snapshot(
         "window_days": days,
         "fingerprint": compute_fingerprint(repo),
         "pull_requests": prs,
+        "findings": read_findings(repo, now, days),
         "sessions": sessions,
         "per_merged_pr": per_merged_pr(sessions, prs),
         "alarms": [],

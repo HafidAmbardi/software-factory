@@ -2,6 +2,27 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## 0.7.0 (2026-12-25)
+
+The self-evaluation sees what got through, and reviews end. The owner asked to check whether the self-evaluation "is capturing the right things and able to self-improve effectively", and wrote: "I want to keep code quality high, but also not bloat context with unnecessary checks & procedures that wouldn't have caused any fixes or still misses big errors that have caused a roll back. I also don't want to get stuck in self review loops where the model just gets nitpicky and doesn't actually improve anything." The unit tests pass. The numbers below come from the 63 pull requests that one product merged in 30 days. No eval case has run.
+
+### Added
+
+- **What caught each fault.** Of 94 lines in that product's inbox none said whether a check, a review, a walk through the application, the owner or nobody had stopped the fault, so a cycle could not tell a useful step from a useless one. A line now ends with that word, the snapshot counts them, and `/factory:improve` starts with the faults that nothing stopped. Every blocker gets a line, whoever found it; other findings of the first review no longer do.
+- **How many review rounds were needed.** The snapshot reads the `Review:` line of the pull requests. The product had a median of two rounds and one pull request with ten.
+- **The gate sees a large change after the review.** At least seven pull requests of that product were merged with fixes that nobody had reviewed, and a later review found faults in them. `checks.py gate` now refuses when the commits after the last reviewed one add and delete more than 40 lines in the files that `proof` names. `unreviewed_lines` in `.factory/checks.json` changes the number.
+- **The gate stands before a merge too, and before every tool that opens or merges.** It ran only before a pull request was opened, so a fix pushed afterwards went in unseen. It also knew connector tools by one name, `create_pull_request`, so a tool named `pull_request_create` went past it.
+
+### Changed
+
+- **A review round needs a reason.** The first round reads the whole diff, a later one only what changed since. The fix of a blocker always gets one; otherwise the gate decides. The rules now say what a blocker is and that a finding is reproduced before it is fixed.
+
+### Fixed
+
+- **Checks that never ran are not failures.** The product's first-pass rate was 0.0 and raised an alarm, because GitHub never started the jobs. Such pull requests, and those whose checks were cancelled, are left out of the rate, and a note counts them. A rate of fewer than `alarms.min_prs` pull requests raises no alarm.
+- **A failed GitHub call says why.** A failed call is made once more, and a note names a used-up hourly limit.
+- **The audit raises fewer false alarms.** It no longer lists links in files that git ignores, takes `/terms` for a missing file or calls the setting `pull_requests.gate` unknown.
+
 ## 0.6.0 (2026-12-17)
 
 What the first large run taught. The unit tests pass, and the new check runner was measured on the product of that run: [the numbers](docs/factory/efficiency/2026-12-17.md). The new eval cases have not run.

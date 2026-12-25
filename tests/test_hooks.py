@@ -938,6 +938,35 @@ class GuardBashTest(HookTestCase):
         self.gate_answers("exit 0")
         self.assertIsNone(self.decision_for("", tool_name=tool))
 
+    def test_every_name_of_the_tools_that_open_or_merge_passes_the_gate(self) -> None:
+        with open(os.path.join(REPO_ROOT, "plugins", "factory", "hooks", "hooks.json"), encoding="utf-8") as handle:
+            matcher = json.load(handle)["hooks"]["PreToolUse"][0]["matcher"]
+        for name in ("create_pull_request", "pull_request_create", "merge_pull_request", "pull_request_merge"):
+            tool = "mcp__some-server__" + name
+            with self.subTest(tool=tool):
+                self.assertRegex(tool, "^(?:%s)$" % matcher)
+                self.gate_answers("exit 1")
+                self.assertEqual(self.decision_for("", tool_name=tool), "deny")
+                self.gate_answers("exit 0")
+                self.assertIsNone(self.decision_for("", tool_name=tool))
+        self.gate_answers("exit 1")
+        self.assertIsNone(self.decision_for("", tool_name="mcp__some-server__pull_request_read"))
+
+    def test_allowing_the_command_that_opens_does_not_allow_the_tool_that_merges(self) -> None:
+        self.write_config({"pull_requests": {"gate": "exit 1"}, "guard": {"allow": ["^gh pr create$"]}})
+        self.assertIsNone(self.decision_for("", tool_name="mcp__server__pull_request_create"))
+        self.assertEqual(self.decision_for("", tool_name="mcp__server__pull_request_merge"), "deny")
+
+    def test_a_merge_passes_the_gate_before_a_person_is_asked(self) -> None:
+        for command in ("gh pr merge --merge 7", 'gh pr merge 7 -t"Ship this change"', "gh api -X PUT repos/o/r/pulls/7/merge"):
+            with self.subTest(command=command):
+                self.gate_answers("echo 'MISSING a review'; exit 1")
+                self.assertEqual(self.refusal(command)[1:], ["MISSING a review"])
+                self.gate_answers("exit 0")
+                self.assertEqual(self.decision_for(command), "ask")
+        self.gate_answers("exit 1")
+        self.assertIsNone(self.decision_for("gh pr merge --disable-auto 7"))
+
     def test_a_pull_request_in_the_same_command_as_its_commit_is_denied(self) -> None:
         self.gate_answers("exit 0")
         for first in ("git commit -qm x", "git switch other", "git merge x"):

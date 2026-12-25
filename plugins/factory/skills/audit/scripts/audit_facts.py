@@ -67,7 +67,7 @@ CONFIG_SCHEMA: Dict[str, Any] = {
     "risk_paths": list,
     "protected_paths": list,
     "review": {"max_rounds": int},
-    "pull_requests": {"fast_lane": bool},
+    "pull_requests": {"fast_lane": bool, "gate": str},
     "queue": {"wip_limit": int, "max_attempts": int},
     "trust_level": int,
     "routing": {"reminder": str},
@@ -964,6 +964,12 @@ def markdown_files(repo: Path) -> List[Path]:
     return found
 
 
+def ignored_by_git(repo: Path, files: List[Path]) -> set:
+    names = "\0".join(path.relative_to(repo).as_posix() for path in files)
+    output = git_output(repo, "check-ignore", "-z", "--stdin", stdin=names) if files else None
+    return {repo / name for name in (output or "").split("\0") if name}
+
+
 def factory_skill_names(repo: Path) -> set:
     names = set()
     skills_dir = repo / "plugins" / "factory" / "skills"
@@ -987,6 +993,8 @@ def link_is_dead(repo: Path, source: Path, raw_target: str) -> bool:
     target = unquote(target.split("#", 1)[0].split("?", 1)[0])
     if not target:
         return False
+    if target.startswith("/") and "." not in Path(target).name:
+        return False
     base = repo if target.startswith("/") else source.parent
     return not (base / target.lstrip("/")).exists()
 
@@ -994,14 +1002,16 @@ def link_is_dead(repo: Path, source: Path, raw_target: str) -> bool:
 def dead_references(repo: Path) -> List[Dict[str, Any]]:
     skills = factory_skill_names(repo)
     results: List[Dict[str, Any]] = []
-    for path in markdown_files(repo):
-        text = read_text(path)
+    files = markdown_files(repo)
+    ignored = ignored_by_git(repo, files)
+    for path in files:
+        text = read_text(path) if path not in ignored else None
         if text is None:
             continue
         relative = path.relative_to(repo).as_posix()
         for number, (line, visible) in enumerate(lines_without_code(text), start=1):
             for match in FACTORY_MENTION.finditer(line):
-                if match.group(1) not in skills:
+                if skills and match.group(1) not in skills:
                     results.append({"file": relative, "line": number, "target": "/factory:" + match.group(1)})
             targets = [m.group(1) for m in INLINE_LINK.finditer(visible)]
             reference = REFERENCE_LINK.match(visible)

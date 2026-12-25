@@ -364,6 +364,84 @@ class GateTest(ChecksCase):
         self.review()
         self.assertNotIn("reviewed", self.missing())
 
+    def test_a_long_change_after_the_review_needs_another_look(self) -> None:
+        def lines(count: int, word: str) -> str:
+            return "".join(f"{word} {number}\n" for number in range(count))
+
+        self.write("api/main.txt", "second\n")
+        self.commit("change the api")
+        self.review()
+        self.write("api/fix.txt", lines(40, "fix"))
+        self.write("notes/idea.txt", lines(500, "note"))
+        self.commit("a short fix and a long note")
+        self.assertNotIn("review", self.missing())
+        self.write("api/fix.txt", lines(41, "fix"))
+        self.commit("one line more")
+        report = self.missing()
+        self.assertIn("41 lines changed since the last review", report)
+        self.assertIn("api/fix.txt", report)
+        self.review()
+        self.assertNotIn("review", self.missing())
+
+    def test_work_merged_from_main_after_the_review_needs_no_other_look(self) -> None:
+        self.write("api/main.txt", "second\n")
+        self.commit("change the api")
+        self.review()
+        self.git("checkout", "-q", "main")
+        self.write("api/other.txt", "other\n" * 200)
+        self.commit("other work")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertNotIn("review", self.missing())
+
+    def test_a_conflict_settled_by_hand_after_the_review_counts(self) -> None:
+        self.write("api/main.txt", "ours\n")
+        self.commit("change the api")
+        self.review()
+        self.git("checkout", "-q", "main")
+        self.write("api/main.txt", "theirs\n")
+        self.commit("other work")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        subprocess.run(["git", "merge", "-q", "main"], cwd=str(self.repo), env=self.env, capture_output=True, timeout=60)
+        self.write("api/main.txt", "both\n" * 60)
+        self.commit("merge main")
+        self.assertIn("lines changed since the last review", self.missing())
+
+    def test_what_two_reviewed_branches_hold_was_all_read(self) -> None:
+        self.git("checkout", "-q", "-b", "side")
+        self.write("api/side.txt", "side\n")
+        self.commit("a small side branch")
+        self.review()
+        self.git("checkout", "-q", "work")
+        self.write("api/large.txt", "large\n" * 200)
+        self.commit("a large change")
+        self.review()
+        self.git("merge", "-q", "--no-edit", "side")
+        self.assertNotIn("review", self.missing())
+
+    def test_a_file_that_only_moved_after_the_review_needs_no_other_look(self) -> None:
+        self.write("api/old.txt", "".join(f"line {number}\n" for number in range(100)))
+        self.commit("change the api")
+        self.review()
+        self.git("mv", "api/old.txt", "api/new name.txt")
+        self.commit("move it")
+        self.assertNotIn("review", self.missing())
+        self.write("api/new name.txt", "".join(f"line {number}\n" for number in range(150)))
+        self.git("mv", "api/new name.txt", "api/third.txt")
+        self.commit("move it and add to it")
+        self.assertIn("50 lines changed since the last review", self.missing())
+
+    def test_a_file_that_leaves_the_proven_folders_still_counts(self) -> None:
+        self.write("api/old.txt", "".join(f"line {number}\n" for number in range(200)))
+        self.commit("change the api")
+        self.review()
+        self.git("mv", "api/old.txt", "notes/old.txt")
+        self.write("notes/old.txt", "".join(f"line {number}\n" for number in range(60, 200)))
+        self.commit("move it out and cut it")
+        self.assertIn("60 lines changed since the last review", self.missing())
+
     def test_old_pictures_do_not_prove_a_new_change(self) -> None:
         self.write("web/page.txt", "second\n")
         self.commit("change the page")

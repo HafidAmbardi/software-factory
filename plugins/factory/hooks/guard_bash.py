@@ -368,6 +368,7 @@ def effect_on_default_branch(arguments: List[str], directory: str, checkouts: Ch
         refspecs = ["*"]
     elif not refspecs and "--tags" not in options:
         refspecs = ["HEAD"]
+    effect = ""
     for refspec in refspecs:
         source, colon, name = refspec.lstrip("+").rpartition(":")
         if checkouts.is_default(name, directory):
@@ -375,8 +376,8 @@ def effect_on_default_branch(arguments: List[str], directory: str, checkouts: Ch
                 return "deletes"
             if refspec.startswith("+") or options & {"-f", "--force", "--force-with-lease", "--mirror"}:
                 return "overwrites"
-            return "pushes to"
-    return ""
+            effect = "pushes to"
+    return effect
 
 
 def git_call(arguments: List[str], directory: str) -> Tuple[str, List[str], str]:

@@ -22,5 +22,6 @@ So `owner_approval` in `.factory/config.json` switches the waiting off as a whol
 - Nobody looks at a change to sign-in, billing or a migration before it is merged. The reviews and the checks are what is left.
 - A plain push to the default branch, `git reset --hard` and `DROP TABLE` run without a question. That changes reach the default branch through a pull request is then only a written rule.
 - Three questions become denials, because passing them would lose the default branch or skip the gate: a push that overwrites or deletes the default branch, a gate that does not answer, and a command the guard cannot follow.
+- The gate judges the checkout a merge runs in, not the pull request it names. The question was the backstop for that. The lanes now say to merge from the checkout of the branch, and nothing enforces it.
 - An agent can edit the file that holds the switch, as it can with `hooks.guard_bash`. The lanes say that only the owner's request changes it.
 - The questions of Claude Code's own permission mode are not the factory's, and stay.

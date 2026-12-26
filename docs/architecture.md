@@ -54,7 +54,7 @@ flowchart TB
 | `improve` skill | `plugins/factory/skills/improve/` | Test at most one change per cycle and record the verdict |
 | `design` skill | `plugins/factory/skills/design/` | The UI/UX designer: take a prompt through seven checked stages to a design record, and check the built screens in an eighth, when the owner wants it; the full lane reads it, and no session loads it otherwise |
 | `launch-check` skill | `plugins/factory/skills/launch-check/` | Check a product before a launch and report whether to launch, what blocks it, what the owner decides and what needs a lawyer; only the owner starts it |
-| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge, note overdue maintenance |
+| Hooks | `plugins/factory/hooks/` | Remind, verify before stopping, block destructive commands, ask before a push to the default branch or a merge unless `owner_approval` is off, note overdue maintenance |
 | Toolbox | `toolbox.json` | Name the one tool that owns each job |
 | Check runner | `scripts/checks.py` in each product repo | Run each check once for each state of its inputs, remember reviews and proof, answer the gate |
 | Verify command | `scripts/verify` in each product repo | Say whether the repository is healthy; CI runs the same command |
@@ -79,14 +79,14 @@ flowchart TD
   gate -- yes --> pr
   lane -- queue --> q1[Tickets the sweep finds ready, or you name] --> q2[One worktree per ticket] -- each gets a lane --> lane
 
-  pr[Pull request with evidence] --> trust{Does the trust level let it merge?}
+  pr[Pull request with evidence] --> trust{Does the trust level let it merge, or is owner approval off?}
   trust -- no --> human[You approve and merge]
   trust -- yes --> auto[Merges when checks pass]
 ```
 
 The design flow, when you want it, runs inside the full lane and has [a diagram of its own](#the-design-flow).
 
-Three things hold on every path. The verify command decides whether work is done. Review stops after two rounds. A change to a risk path always waits for you.
+Three things hold on every path. The verify command decides whether work is done. Review stops after two rounds. A change to a risk path waits for you, unless you set `owner_approval` to `false`.
 
 ## The design flow
 

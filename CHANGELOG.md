@@ -4,11 +4,11 @@ What changed in the `factory` plugin and this repository, newest first. The reas
 
 ## 0.8.0 (2026-12-26)
 
-The owner can stop the questions. The unit tests pass. The new eval case has not run.
+The owner can stop the questions. The unit tests pass. The two new eval cases have not run.
 
 ### Added
 
-- **A switch for the owner's approval.** The owner asked "How do I turn off you needing to ask for approval whenever you want to merge or do a command?" and then: "I think it's enabled in the software factory though, can you make it toggleable off and toggle it off for me". `owner_approval: false` in `.factory/config.json` lets an agent merge once the gate passes, and the guard asks nothing. The default is still `true`. Blocked commands stay blocked, and so does a pull request that is not ready. The factory chose that overwriting or deleting the default branch is then blocked and not let through. [Decision 0025](docs/adr/0025-the-owner-can-switch-approval-off.md) has the reasons.
+- **A switch for the owner's approval.** The owner asked "How do I turn off you needing to ask for approval whenever you want to merge or do a command?" and then: "I think it's enabled in the software factory though, can you make it toggleable off and toggle it off for me". `owner_approval: false` in `.factory/config.json` lets an agent merge once the gate passes, and the guard asks nothing. The default is still `true`. Blocked commands stay blocked, and so does a pull request that is not ready. The factory chose that three questions become blocks instead of passing: a push that overwrites or deletes the default branch, a gate that does not answer, and a command the guard cannot follow. [Decision 0025](docs/adr/0025-the-owner-can-switch-approval-off.md) has the reasons.
 
 ## 0.7.0 (2026-12-25)
 

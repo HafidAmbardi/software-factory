@@ -19,7 +19,7 @@ This repository uses its own workflow. A request that will change files starts w
 
 - Custom code is glue. Before adding a skill, hook or script, read `toolbox.json`. If an upstream or built-in tool already does the job, use it. One job has one owner.
 - A change to the setup (a skill, a hook, a template, a default) needs evidence and an experiment record. `docs/factory/experiments/README.md` has the rules. The default verdict is no change. Two kinds of change need no record:
-  - An owner request, which the owner asked for in their own words. The pull request and the changelog entry quote those words for each part, and the owner merges it at every trust level. Never present the factory's own idea as one. A new job arrives with a decision record, and a skill that is added or changed arrives with an eval case.
+  - An owner request, which the owner asked for in their own words. The pull request and the changelog entry quote those words for each part, and the owner merges it at every trust level, unless `owner_approval` is `false`. Never present the factory's own idea as one. A new job arrives with a decision record, and a skill that is added or changed arrives with an eval case.
   - A defect fix, which repairs a part that breaks its own contract, states something false or cannot be followed as written. The pull request shows the failing test or the reproduced failure. What the part is meant to do stays the same.
 - Always-loaded text has a budget (decision 0016). Put new text in a file that is read on demand, not in this one.
 - `docs/reference.md` is the contract for settings, hooks, scripts and record formats. Change it in the same pull request as the code it describes.

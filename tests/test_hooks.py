@@ -1040,6 +1040,8 @@ class GuardBashTest(HookTestCase):
                 "git push origin --delete main",
                 "gh pr merge 3 && git push origin +main",
                 "git push origin main && git push origin :main",
+                "git push origin main :master",
+                "git push origin main my-branch +master",
                 "cat <<EOF\ngit push origin main",
             ],
         )

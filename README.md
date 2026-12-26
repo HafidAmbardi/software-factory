@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.7.0, a private pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.8.0, a private pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -33,7 +33,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 - **A typo skips the ceremony of a migration.** Each change takes one of four lanes, which sets how much process it gets. ([decision 0005](docs/adr/0005-route-requests-by-lane.md))
 - **"Done" means the checks pass.** An agent that changed files keeps working while your quick checks fail, for at most two rounds. Then you are told. ([hook tests](tests/test_hooks.py))
-- **You decide what merges.** At first, everything waits for you. Files under `auth/`, `billing/`, `migrations/` and `.github/` always do, and you add your own paths. ([decision 0011](docs/adr/0011-approval-by-risk.md))
+- **You decide what merges.** At first, everything waits for you. Files under `auth/`, `billing/`, `migrations/` and `.github/` always do, and you add your own paths. To stop being asked, set `owner_approval` to `false`. ([decision 0011](docs/adr/0011-approval-by-risk.md), [0025](docs/adr/0025-the-owner-can-switch-approval-off.md))
 - **The setup changes on evidence.** An improvement cycle tests at most one change, by a rule written beforehand. Its default verdict is no change. ([decision 0010](docs/adr/0010-measured-improvement-with-stop-rules.md))
 
 > [!NOTE]

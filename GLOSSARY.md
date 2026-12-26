@@ -65,7 +65,7 @@ A check that a machine runs and that blocks a change when it fails.
 _Avoid_: guardrail, quality check
 
 **Risk path**:
-A file pattern whose changes always take the full **Lane** and always need the owner's approval.
+A file pattern whose changes always take the full **Lane** and need the owner's approval at every **Trust level**, unless `owner_approval` is off.
 _Avoid_: sensitive file, critical path
 
 **Protected path**:

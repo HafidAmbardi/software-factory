@@ -15,6 +15,8 @@ Every lane ends the same way, in this order, because a fix after the verify run 
 3. Commit what is left and run the full verify command, once. It runs the checks whose inputs changed and names the ones that had already passed on the same content.
 4. Push, and open the pull request in a command of its own. The guard runs `scripts/checks.py gate` first and refuses while a check, the review or the proof is missing. It does so again before a merge, so run that in the checkout of the branch it merges.
 
+Then the user merges. Only when `owner_approval` is `false` in `.factory/config.json` do you merge it yourself, without asking, once every check, the review and the proof have passed and no blocker is open. Never set `owner_approval` yourself unless the user asks for it.
+
 Where the repository has no `scripts/checks.py`, keep the order and leave out the `record` commands.
 
 ## What got through
@@ -53,7 +55,7 @@ Design flow. When the change adds a screen or reshapes one, the design flow may 
    - spec and standards: `mattpocock-skills:code-review`, with the same starting commit as its fixed point. Add to the brief of both its subagents to review directly and to start no skill and no agent, or they may start this review again;
    - security, only when a risk path changed: the built-in `security-review` skill. It does not start without `origin/HEAD`. If that is missing, run `git fetch origin` and `git remote set-head origin --auto`. If it still is, do this review with plain judgement.
 6. Show that it works and run the full verify command, as steps 2 and 3 of [ready for a pull request](#ready-for-a-pull-request) say. Done when the gate prints OK.
-7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 5 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. The user merges.
+7. Push and open a pull request labelled `agent`. The body, written by `mattpocock-skills:pr`, lists the decision records added, the verify output, each reviewer's result and anything left open. Its review section starts with the line `Review: <N> rounds, <F> findings fixed, <L> left open`, counted from the rounds of step 5 that ran. With no round there is no such line, and no pull request is opened, not even a draft: pull requests opened before any review have later been found to carry blockers. Who merges is under [ready for a pull request](#ready-for-a-pull-request).
 8. Write down [what got through](#what-got-through).
 
 ## Queue

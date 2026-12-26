@@ -1007,6 +1007,53 @@ class GuardBashTest(HookTestCase):
         self.write_config({"hooks": {"guard_bash": False}})
         self.assertIsNone(self.decision_for("rm -rf /"))
 
+    def test_without_owner_approval_nothing_is_asked(self) -> None:
+        self.start_on_branch("main")
+        questions = [
+            "gh pr merge 3 --merge",
+            "gh api -X PUT repos/o/r/pulls/3/merge",
+            "git push origin main",
+            "git push",
+            "git reset --hard",
+            "git branch -D old",
+            'psql -c "DROP TABLE users"',
+        ]
+        for config in ({}, {"owner_approval": True}, {"owner_approval": "no"}, {"owner_approval": 0}):
+            with self.subTest(config=config):
+                self.write_config(config)
+                self.assert_decisions("ask", questions)
+        self.write_config({"owner_approval": False})
+        self.assert_decisions(None, questions)
+
+    def test_without_owner_approval_every_block_stays(self) -> None:
+        self.start_on_branch("main")
+        self.write_config({"owner_approval": False})
+        self.assert_decisions(
+            "deny",
+            [
+                "terraform destroy",
+                "rm -rf ~",
+                "git push --force origin main",
+                "git push origin +main",
+                "git push --force",
+                "git push --mirror origin",
+                "git push origin --delete main",
+                "gh pr merge 3 && git push origin +main",
+                "git push origin main && git push origin :main",
+                "cat <<EOF\ngit push origin main",
+            ],
+        )
+        self.assertIn("overwrites the default branch", self.answer_for("git push origin +main")["permissionDecisionReason"])
+
+    def test_without_owner_approval_the_gate_still_decides(self) -> None:
+        for gate, expected in {"exit 0": None, "exit 1": "deny", "exit 2": "deny", "no-such-command-here": "deny"}.items():
+            self.write_config({"owner_approval": False, "pull_requests": {"gate": gate}})
+            for command in ("gh pr create --fill", "gh pr merge 3 --merge"):
+                with self.subTest(gate=gate, command=command):
+                    self.assertEqual(self.decision_for(command), expected)
+            with self.subTest(gate=gate, tool="connector"):
+                self.assertEqual(self.decision_for("", tool_name="mcp__github__merge_pull_request"), expected)
+
     def test_the_reason_says_what_the_command_would_do(self) -> None:
         self.start_on_branch("main")
         for effect, commands in {

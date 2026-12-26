@@ -47,6 +47,8 @@ Create these if they do not exist. The first five are the triage vocabulary the 
 
 The thresholds are this factory's own starting values, not published standards. Auto-merge itself is GitHub's feature: enable it in the repository settings, and have a small workflow label a pull request `risk:high` when its changed files match `risk_paths`, so only unlabelled ones get `gh pr merge --auto` with the repository's merge method, and at level 1 only those whose description says `Lane: fast`. A change to the factory setup that you asked for waits for you at every level.
 
+`owner_approval: false` switches the ladder off: an agent merges every pull request itself once the gate passes, risk paths included, and the guard asks nothing. It is the owner's choice and needs no numbers. Never propose it.
+
 ## Evidence that makes a change defensible later
 
 Each pull request carries: the linked issue, the lane, whether it touches a risk path, the verify output, the reviewers' results, and a rollback note. The pull request template asks for these. Check logs are kept 90 days by default; export them if you need longer. Change-control standards ask that a change is authorised, tested, approved and recorded. They do not say a person must read every line, but keep a person approving high-risk changes.

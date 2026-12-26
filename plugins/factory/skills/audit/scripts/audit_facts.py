@@ -70,6 +70,7 @@ CONFIG_SCHEMA: Dict[str, Any] = {
     "pull_requests": {"fast_lane": bool, "gate": str},
     "queue": {"wip_limit": int, "max_attempts": int},
     "trust_level": int,
+    "owner_approval": bool,
     "routing": {"reminder": str},
     "hooks": {
         "verify_on_stop": bool,

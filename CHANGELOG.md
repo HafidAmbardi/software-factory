@@ -2,6 +2,14 @@
 
 What changed in the `factory` plugin and this repository, newest first. The reasons are in [docs/adr/](docs/adr/README.md). The tests behind each change the factory proposed to itself are in [docs/factory/experiments/](docs/factory/experiments/README.md).
 
+## 0.8.0 (2026-12-26)
+
+The owner can stop the questions. The unit tests pass. The new eval case has not run.
+
+### Added
+
+- **A switch for the owner's approval.** The owner asked "How do I turn off you needing to ask for approval whenever you want to merge or do a command?" and then: "I think it's enabled in the software factory though, can you make it toggleable off and toggle it off for me". `owner_approval: false` in `.factory/config.json` lets an agent merge once the gate passes, and the guard asks nothing. The default is still `true`. Blocked commands stay blocked, and so does a pull request that is not ready. The factory chose that overwriting or deleting the default branch is then blocked and not let through. [Decision 0025](docs/adr/0025-the-owner-can-switch-approval-off.md) has the reasons.
+
 ## 0.7.0 (2026-12-25)
 
 The self-evaluation sees what got through, and reviews end. The owner asked to check whether the self-evaluation "is capturing the right things and able to self-improve effectively", and wrote: "I want to keep code quality high, but also not bloat context with unnecessary checks & procedures that wouldn't have caused any fixes or still misses big errors that have caused a roll back. I also don't want to get stuck in self review loops where the model just gets nitpicky and doesn't actually improve anything." The unit tests pass. The numbers below come from the 63 pull requests that one product merged in 30 days. No eval case has run.

@@ -21,6 +21,10 @@ Otherwise the first of these that matches decides:
    the body of a here-document are not commands, and a mention passes.
 4. ASK_RULES, searched in the whole command string.
 
+When `owner_approval` is false nobody is asked. Each `ask` then passes, except
+three that become `deny`: a push that overwrites or deletes the default branch,
+a gate that does not answer, and a push or merge that takes too long to follow.
+
 A match prints a PreToolUse `hookSpecificOutput` object with
 `permissionDecision` set to `deny` or `ask` and a reason of one sentence. With
 no match it prints nothing. It always exits 0, including on any internal error.
@@ -364,6 +368,7 @@ def effect_on_default_branch(arguments: List[str], directory: str, checkouts: Ch
         refspecs = ["*"]
     elif not refspecs and "--tags" not in options:
         refspecs = ["HEAD"]
+    effect = ""
     for refspec in refspecs:
         source, colon, name = refspec.lstrip("+").rpartition(":")
         if checkouts.is_default(name, directory):
@@ -371,8 +376,8 @@ def effect_on_default_branch(arguments: List[str], directory: str, checkouts: Ch
                 return "deletes"
             if refspec.startswith("+") or options & {"-f", "--force", "--force-with-lease", "--mirror"}:
                 return "overwrites"
-            return "pushes to"
-    return ""
+            effect = "pushes to"
+    return effect
 
 
 def git_call(arguments: List[str], directory: str) -> Tuple[str, List[str], str]:
@@ -431,11 +436,14 @@ def not_ready(missing: str) -> Dict[str, Any]:
     )
 
 
-def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str, Any]]:
+def gate_decision(
+    command: str, directory: str, gate: Any, may_ask: bool = True
+) -> Optional[Dict[str, Any]]:
     if not isinstance(gate, str) or not gate.strip() or not PULL_REQUEST_WORDS.search(command):
         return None
     cannot_tell = decision(
-        "ask", "The factory guard cannot tell whether this pull request is ready, because its gate did not answer."
+        "ask" if may_ask else "deny",
+        "The factory guard cannot tell whether this pull request is ready, because its gate did not answer.",
     )
     give_up_at = time.monotonic() + SECONDS_FOR_THE_GATE
     try:
@@ -456,13 +464,13 @@ def gate_decision(command: str, directory: str, gate: Any) -> Optional[Dict[str,
     return None
 
 
-def push_or_merge(command: str, directory: str) -> str:
+def pushes_and_merges(command: str, directory: str) -> Iterator[str]:
     checkouts = Checkouts()
     names_merge_mutation = MERGE_MUTATION.search(command) is not None
     for program, arguments, directory in program_calls(command, directory, checkouts):
         if program == "gh":
             if merges_on_github(arguments, names_merge_mutation):
-                return "merges a pull request; leave the pull request open so that the owner can merge it"
+                yield "merges a pull request; leave the pull request open so that the owner can merge it"
             if options_and_names(arguments)[1][:2] == ["pr", "checkout"]:
                 checkouts.switched[checkout_root(directory)] = "a pull request"
         elif program == "git":
@@ -471,8 +479,7 @@ def push_or_merge(command: str, directory: str) -> str:
                 checkouts.change_branch(checkout, arguments)
             effect = effect_on_default_branch(arguments, checkout, checkouts) if subcommand == "push" else ""
             if effect:
-                return effect + " the default branch; change that branch through a pull request instead"
-    return ""
+                yield effect + " the default branch; change that branch through a pull request instead"
 
 
 def decision(kind: str, reason: str) -> Dict[str, Any]:
@@ -485,7 +492,9 @@ def decision(kind: str, reason: str) -> Dict[str, Any]:
     }
 
 
-def guard_decision(command: str, directory: str, gate: Any = None) -> Optional[Dict[str, Any]]:
+def guard_decision(
+    command: str, directory: str, gate: Any = None, may_ask: bool = True
+) -> Optional[Dict[str, Any]]:
     joined_lines = command.replace("\\\n", " ")
     denied = first_matching_label(joined_lines, DENY_RULES)
     if denied is not None:
@@ -494,15 +503,18 @@ def guard_decision(command: str, directory: str, gate: Any = None) -> Optional[D
             "The factory guard blocked this command because it matches '{0}'; "
             "if it is intended, a person can run it themselves.".format(denied),
         )
-    gated = gate_decision(command, directory, gate)
+    gated = gate_decision(command, directory, gate, may_ask)
     if gated is not None:
         return gated
     reason = ""
     if re.search("push|merge", command, re.IGNORECASE):
         try:
-            reason = push_or_merge(command, directory)
+            found = pushes_and_merges(command, directory)
+            reason = next((one for one in found if may_ask or one.startswith(("overwrites", "deletes"))), "")
         except CannotTell:
             reason = "may push to the default branch and the guard could not tell; name the branch in a push of its own"
+    if not may_ask:
+        return decision("deny", "The factory guard blocked this command because it {0}.".format(reason)) if reason else None
     asked = first_matching_label(joined_lines, ASK_RULES)
     if not reason and asked is not None:
         reason = "matches '{0}', which can destroy work or data that may not be recoverable".format(asked)
@@ -535,7 +547,8 @@ def main() -> int:
     cwd = payload.get("cwd")
     gate = hook_context.setting(config, "pull_requests", "gate", "")
     judge = guard_decision if tool_name == "Bash" else gate_decision
-    result = judge(command, cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root, gate)
+    directory = cwd if isinstance(cwd, str) and os.path.isdir(cwd) else root
+    result = judge(command, directory, gate, config.get("owner_approval") is not False)
     if result is not None:
         sys.stdout.write(json.dumps(result) + "\n")
     return 0

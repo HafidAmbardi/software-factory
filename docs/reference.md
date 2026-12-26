@@ -55,6 +55,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
   "queue": { "wip_limit": 2, "max_attempts": 2 },
   "sweep": { "writes": "none", "max_items": 10, "stale_days": 14 },
   "trust_level": 0,
+  "owner_approval": true,
   "routing": { "reminder": "session" },
   "hooks": { "verify_on_stop": true, "verify_timeout_seconds": 120, "max_stop_blocks": 2, "guard_bash": true },
   "guard": { "allow": [] },
@@ -69,7 +70,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | Key | Meaning |
 |---|---|
 | `verify.quick`, `verify.full` | Shell commands run from the project root. Quick is what the Stop hook runs; full is what CI runs. |
-| `risk_paths` | Globs. A change that touches one always takes the full lane and needs your approval at every trust level. |
+| `risk_paths` | Globs. A change that touches one always takes the full lane and needs your approval at every trust level, unless `owner_approval` is false. |
 | `protected_paths` | Globs an agent must never edit to make a check pass (for example an acceptance suite). |
 | `review.max_rounds` | Review rounds per change before it is handed to you, when the last one still found a blocker. |
 | `pull_requests.fast_lane` | Whether fast-lane changes open a pull request or stop at a commit on a branch. |
@@ -78,6 +79,7 @@ Every key is optional. A missing key takes the default shown. A hook that finds 
 | `sweep.writes` | What a sweep of the issues and pull requests may change. `none`: it only reports. `labels`: it also sets labels from a fixed list. `judged`: it also says whether a trusted person's issue is ready to build, and may leave one comment on it. A sweep reads this block from the default branch, so a branch cannot change its own rules. |
 | `sweep.max_items`, `sweep.stale_days` | Issues judged in one sweep; days without an update before an unfinished pull request is reported. |
 | `trust_level` | 0: you merge everything. 1: a pull request of the fast lane may auto-merge when checks pass. 2: so may every pull request that touches no risk path. A pull request that carries an owner request waits for you at every level. Raised only by a decision record that cites metrics. |
+| `owner_approval` | Whether agents wait for you. `false`: an agent merges a pull request itself once the gate passes, at every trust level and on risk paths too, and the guard asks nothing (decision 0025). What the guard blocks stays blocked. Only `false` switches it off. Yours to change, not an agent's. |
 | `routing.reminder` | `session`: print the routing note at session start, and again after compaction. `prompt`: print it on every prompt. `off`: never. |
 | `hooks.verify_on_stop` | Whether the Stop hook runs the quick verify command when the turn changed the work tree. Also switches off the per-prompt snapshot it relies on. |
 | `hooks.verify_timeout_seconds` | Time limit for that run. |
@@ -196,11 +198,12 @@ A seatbelt against destructive shell commands, and against a session that pushes
   - The current branch is that of the checkout the push would run in: `cwd`, or the folder that `git -C` or an earlier `cd` in the same command leads to. An earlier `git checkout`, `git switch` or `gh pr checkout` in the same command counts: `-` leads back to the branch before, and `-b` or `-c` with the name of a branch that exists changes nothing. Three substitutions read as `HEAD`: `git branch --show-current`, `git rev-parse --abbrev-ref HEAD` and `git symbolic-ref --short HEAD`.
   - These two rules look only at what a shell would run. They split the command as a shell does and find a push or a merge after any separator, in loops, conditions, functions, `( )`, `$( )` and backticks, and behind `command`, `env`, `exec`, `nohup`, `sudo`, `time`, `timeout` and `xargs`. Everything else is a mention and passes: quoted text, a comment, the body of a here-document.
   - The guard asks git at most once per checkout for each fact. When git is missing or has no answer, the current branch is unknown: a push that names no branch passes, and one that names `main` or `master` still asks. When following the command takes more than 3 seconds, or a here-document in it has no end, the guard asks.
+- With `owner_approval` false nobody is asked. A merge, a plain push to the default branch and everything on the ask list pass. The deny list and the gate stay. Three questions become denials: a push that overwrites or deletes the default branch, a gate that does not answer, and a command that takes too long to follow or has a here-document without an end. The known misses below then pass unseen where the ask list used to catch them, such as `git push -f` to a branch named by a variable. The gate judges the checkout and not the pull request that a merge names, so only the lanes' rule keeps an agent from merging another one.
 - Aliases and option orders of the listed commands match too: `fly ... delete`, `rake db:drop`, `git -C dir reset --hard`, `kubectl --context x delete ns`. A flag counts only inside the same shell segment as its command, so nothing after `;`, `&`, `|` or a newline is attached to it, unless a backslash ends the line.
 - SQL keywords match case-insensitively. `TRUNCATE` matches only when an identifier follows, so the shell command `truncate -s 0 file` passes.
 - Matching runs over the whole command string, so a statement inside `psql -c "..."` is caught. The price is a false positive on a command that only mentions a pattern: `grep "DROP TABLE" docs/` asks, and `echo terraform destroy` is denied. `guard.allow` is the way out.
 - Known misses, all of which pass:
-  - unusual spellings of the `rm` flags, and a force push of another branch that is written as `+branch`;
+  - unusual spellings of the `rm` flags, a shortened git option such as `--del`, and a force push of another branch that is written as `+branch`;
   - a push or a merge that the command does not show: `bash -c "..."`, `eval`, `ssh`, a here-document fed to a shell, a script (also one that the same command writes), a GraphQL query in a file, an alias of git or `gh`, a wrapper program other than those above, a tool other than the shell;
   - three spellings: `function f { ... }`, a `case` pattern that begins with `(`, and `{main,dev}` for two branches;
   - a branch or a folder that the command leaves open: a variable, any other substitution, a name that arrives through a pipe, a folder that the same command creates, a `cd` that fails;
@@ -209,7 +212,7 @@ A seatbelt against destructive shell commands, and against a session that pushes
 - A force push to `main` asks, and is not denied, when the `+` of `+main` takes the place of a flag, when the branch is in quotes, or when no branch is named.
 - `guard.allow` switches off every rule for the whole command, so a pattern must leave no room for a second command. To let a session turn on auto-merge from trust level 1 on, the owner adds `^gh pr merge --auto --merge( [0-9]+)?$`, with the repository's merge method. Without the anchors the same pattern would let `git push --force origin main && gh pr merge --auto --merge` through.
 - Claude Code gives the hook 30 seconds, 20 of them for the gate, and runs the command when they are over. The rules that search the whole string need at most 0.7 seconds for 400 KB, and the guard follows a push or a merge for at most 3 seconds before it asks.
-- The reason is one sentence. A denial names the rule that matched and says that a person can run the command themselves. A question about the default branch says whether the command pushes to it, overwrites it or deletes it, or that the guard could not tell, and what to do instead. One about a merge says to leave the pull request open. Any other question names the rule that matched and says that work or data may be lost. No reason mentions `guard.allow`: the way around the guard is the owner's to use, not the agent's.
+- The reason is one sentence. A denial names the rule that matched and says that a person can run the command themselves. A question about the default branch says whether the command pushes to it, overwrites it or deletes it, or that the guard could not tell, and what to do instead. One about a merge says to leave the pull request open. Any other question names the rule that matched and says that work or data may be lost. A question that became a denial, with `owner_approval` false, keeps the wording of the question after "because it". No reason mentions `guard.allow`: the way around the guard is the owner's to use, not the agent's.
 - On a match prints, and exits 0:
 
 ```json

@@ -28,7 +28,7 @@ A question or a read-only request needs no lane. If the factory plugin is not in
 
 - Work is done when `scripts/verify` passes, not when the code is written.
 - Never weaken, skip or delete a check to make it pass. Never edit a path listed under `protected_paths` in `.factory/config.json`.
-- Changes reach `__DEFAULT_BRANCH__` only through a pull request. A change to a path under `risk_paths` needs the owner's approval.
+- Changes reach `__DEFAULT_BRANCH__` only through a pull request. A change to a path under `risk_paths` needs the owner's approval, unless `owner_approval` is `false` in `.factory/config.json`.
 - Most comments are deleted; the reason goes into a name, a type or a test. `CODING_STANDARDS.md` lists the five kinds that stay.
 - <Add a rule here only after an agent got the same thing wrong twice. Prefer a lint rule or a test to a sentence.>
 

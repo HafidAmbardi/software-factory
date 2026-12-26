@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.7.0, a private pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.8.0, a private pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -33,7 +33,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 - **A typo skips the ceremony of a migration.** Each change takes one of four lanes, which sets how much process it gets. ([decision 0005](docs/adr/0005-route-requests-by-lane.md))
 - **"Done" means the checks pass.** An agent that changed files keeps working while your quick checks fail, for at most two rounds. Then you are told. ([hook tests](tests/test_hooks.py))
-- **You decide what merges.** At first, everything waits for you. Files under `auth/`, `billing/`, `migrations/` and `.github/` always do, and you add your own paths. ([decision 0011](docs/adr/0011-approval-by-risk.md))
+- **You decide what merges.** At first, everything waits for you. Files under `auth/`, `billing/`, `migrations/` and `.github/` always do, and you add your own paths. To stop being asked, set `owner_approval` to `false`. ([decision 0011](docs/adr/0011-approval-by-risk.md), [0025](docs/adr/0025-the-owner-can-switch-approval-off.md))
 - **The setup changes on evidence.** An improvement cycle tests at most one change, by a rule written beforehand. Its default verdict is no change. ([decision 0010](docs/adr/0010-measured-improvement-with-stop-rules.md))
 
 > [!NOTE]
@@ -79,7 +79,7 @@ A question is answered directly. A request that changes files goes to intake, wh
 | **full** | new behaviour, a refactor, unclear requirements or a risk path | questions, a design check, a test-first build | two or three reviewers, full verify |
 | **queue** | tickets that the sweep finds ready, or that you name | a worktree, a lane and a draft pull request per ticket | the checks of that lane |
 
-Every lane ends the same way: a review runs for at most two rounds, the change is shown working in the running application, `scripts/verify` passes once, and a pull request opens with its evidence. The guard refuses the pull request while one of these is missing. You merge it. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
+Every lane ends the same way: a review runs for at most two rounds, the change is shown working in the running application, `scripts/verify` passes once, and a pull request opens with its evidence. The guard refuses the pull request while one of these is missing. You merge it, unless you set `owner_approval` to `false`. Once the factory has earned your trust, you can let GitHub merge low-risk changes by itself. The [GitHub playbook](plugins/factory/skills/setup/playbooks/git-github.md) says when and how.
 
 ```mermaid
 flowchart LR
@@ -122,8 +122,8 @@ The marketplace also lists two optional upstream plugins, `pstack` and `security
 
 - **Files.** Setup adds `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `scripts/verify`, `scripts/pre-push` (a secret scan before each push), a CI workflow, a pull request template, `.factory/config.json`, `.claude/settings.json` and pages under `docs/`. It turns Claude's attribution lines off and never overwrites a file. ([every file](docs/reference.md#1-files-the-factory-reads-and-writes-in-a-product-repo))
 - **Hooks.** Four run, only where `.factory/config.json` exists: a note at session start, a work-tree snapshot at each prompt, the guard before a shell command, and your quick checks when the agent stops.
-- **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
-- **Left to you.** The skills tell Claude to leave merging, closing issues and answering strangers to you, and to ask before it installs a plugin or changes a GitHub setting. The guard enforces only the part about merges and pushes to the default branch.
+- **Guard.** It blocks commands such as `terraform destroy`, and asks you before `git reset --hard`, a push to the default branch or a merge, unless `owner_approval` is `false`. A script or an alias gets past it. ([both lists](docs/reference.md#guard_bashpy-pretooluse-matcher-bash))
+- **Left to you.** Unless `owner_approval` is `false`, the skills tell Claude to leave merging to you. They always leave closing issues and answering strangers to you, and tell Claude to ask before it installs a plugin or changes a GitHub setting. The guard enforces only the part about merges and pushes to the default branch.
 - **Network and privacy.** The hooks make no network call of their own. The scripts reach GitHub, and GitLab when your repository is there. The metrics count prompts and tokens in your local Claude Code transcripts, and write the totals and the branch names to a file in your repository. The dependency audit that setup adds to CI sends the names of your packages to OSV.dev. There is no telemetry.
 - **Settings, updates, removal.** Settings are in `.factory/config.json`. `claude plugin update factory@software-factory` updates the plugin, and `claude plugin uninstall factory@software-factory` removes it. The same works for `mattpocock-skills@software-factory`. The files that setup wrote stay, and so does the git hook `.git/hooks/pre-push`, until you delete them.
 

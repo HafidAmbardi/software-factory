@@ -6,7 +6,7 @@ Nine principles decide how the factory is built. Each one names the decision rec
 
 A type checker, a linter, a test suite and CI decide whether a change is healthy. They are fast, they give the same answer twice, and an agent can run them without you. A person decides what to build and approves what carries real risk. Reading every line of every pull request is not on that list. It does not scale past a few changes a day, and it is not what makes a change safe.
 
-In practice: `scripts/verify` is the definition of done, an agent that changed files is kept working while it fails, and a change to a risk path waits for you at every trust level. At level 0, where you start, every change does. See [decision 0011](adr/0011-approval-by-risk.md).
+In practice: `scripts/verify` is the definition of done, an agent that changed files is kept working while it fails, and a change to a risk path waits for you, unless you switched `owner_approval` off, at every trust level. At level 0, where you start, every change does. See [decision 0011](adr/0011-approval-by-risk.md).
 
 ## 2. Use maintained tools and write only glue
 

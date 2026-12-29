@@ -29,4 +29,4 @@ The [main README](https://github.com/HafidAmbardi/software-factory#what-it-chang
 
 ## Documentation
 
-The [repository](https://github.com/HafidAmbardi/software-factory#readme) has the quick start, the reasons and the records. The [reference](https://github.com/HafidAmbardi/software-factory/blob/main/docs/reference.md) describes every setting, hook and script. Both are private for now and need an account with access.
+The [repository](https://github.com/HafidAmbardi/software-factory#readme) has the quick start, the reasons and the records. The [reference](https://github.com/HafidAmbardi/software-factory/blob/main/docs/reference.md) describes every setting, hook and script.

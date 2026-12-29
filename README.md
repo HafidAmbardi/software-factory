@@ -68,6 +68,26 @@ You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub 
 
    Before any work, the answer names the lane: `Lane: bug. The header row was there before last week.` If you disagree, name another lane.
 
+### Just the designer
+
+To use only the UI/UX designer on software you already have, skip setup. In a terminal, inside your project:
+
+```bash
+claude plugin install factory --marketplace HafidAmbardi/software-factory --scope local
+claude plugin install mattpocock-skills@software-factory --scope local
+claude plugin install frontend-design@claude-plugins-official --scope local
+```
+
+`--scope local` switches the plugins on for this project only. Then start Claude Code there and name what to design:
+
+```text
+/factory:design Redesign the checkout page so people can finish it on a phone
+```
+
+The result is a design record in `docs/design/`, and no product code until you ask for it. Start with one or two screens: a few take some hours, and the designer has not run on a real product yet.
+
+Without setup the hooks do nothing, but Claude may still sort an ordinary code request into a lane. When you are not designing, switch the plugin off with `claude plugin disable factory@software-factory --scope local`, and on again with `enable`.
+
 ## How a request flows
 
 A question is answered directly. A request that changes files goes to intake, which picks the lane.

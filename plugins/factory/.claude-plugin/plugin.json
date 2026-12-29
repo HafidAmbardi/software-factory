@@ -5,6 +5,7 @@
   "author": {
     "name": "software-factory"
   },
+  "license": "MIT",
   "network": {
     "hosts": ["api.github.com", "github.com", "gitlab.com"]
   },

@@ -8,7 +8,7 @@
 A Claude Code plugin that turns a request into a checked, reviewed pull request, with more steps for riskier changes.
 
 [![Status of the verify workflow on main](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/HafidAmbardi/software-factory/actions/workflows/verify.yml)
-Version 0.8.0, a private pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
+Version 0.8.0, a pre-release: unit-tested, and used on one product, whose first large run shaped this version. The [audit reports](docs/factory/audits/) say what was checked and what was not.
 
 It is for people who already use Claude Code in a real repository. It is the wrong tool if you want an agent that merges its own work from the first day.
 
@@ -41,7 +41,7 @@ claude  Built test-first. Full verify passes. Three reviewers ran: bugs, spec
 
 ## Quick start
 
-You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. If you have only the desktop app, your terminal has no `claude` command, so [install the command line tool](https://code.claude.com/docs/en/setup#install-claude-code) first. The app's local sessions use the plugins you install with it. The scripts are tested on macOS and Linux. This repository is private, so the first command needs an account with access.
+You need Claude Code 2.1.333 or newer, Python 3.9 or newer, git, and the GitHub CLI for the pull request steps. If you have only the desktop app, your terminal has no `claude` command, so [install the command line tool](https://code.claude.com/docs/en/setup#install-claude-code) first. The app's local sessions use the plugins you install with it. The scripts are tested on macOS and Linux.
 
 1. **Install.** In a terminal:
 
@@ -149,4 +149,4 @@ On 14 December 2026:
 
 Its owner maintains this repository. If something is unclear or broken, [open an issue](https://github.com/HafidAmbardi/software-factory/issues). Outside contributions are not accepted yet. Work on the factory itself starts with [AGENTS.md](AGENTS.md).
 
-There is no licence yet, so all rights are reserved.
+The licence is [MIT](LICENSE). The upstream plugins in the marketplace keep their own licences.

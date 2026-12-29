@@ -19,7 +19,7 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 ## GitHub settings applied
 
-- The repository is private.
+- The repository was private when setup ran.
 - Merge commits are the only merge method, and a merged branch is deleted. Agents open stacked pull requests here, and squash merging breaks them. The GitHub playbook has the reason.
 - `origin/HEAD` is set in this clone. Claude Code's built-in security review does not start without it, and a repository that was created here and then pushed does not have it.
 - The seven factory labels exist: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `agent`, `risk:high`.
@@ -27,7 +27,7 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 ## What only the owner can do
 
-1. **Protect `main`.** GitHub refused the ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one. Until that changes, nothing on the server stops a direct push to `main`. The choices are to make the repository public, to upgrade the account, or to accept it. Before making it public, read the conditions in the GitHub playbook: the commits so far carry a personal email address, and it would become public with them. After either of the first two choices, this creates the ruleset the playbook describes:
+1. **Protect `main`.** When setup ran, GitHub refused the ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one. Until the ruleset exists, nothing on the server stops a direct push to `main`. On 2026-12-29 the owner chose to make the repository public. Its history was rewritten first, so that the commits carry GitHub's no-reply address and not a personal one. Once the repository is public, this creates the ruleset the playbook describes:
 
    ```sh
    gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'

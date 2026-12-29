@@ -27,45 +27,17 @@ The first audit report and experiment record 0001 already existed, so setup took
 
 ## What only the owner can do
 
-1. **Protect `main`.** When setup ran, GitHub refused the ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one. Until the ruleset exists, nothing on the server stops a direct push to `main`. On 2026-12-29 the owner chose to make the repository public. Its history was rewritten first, so that the commits carry GitHub's no-reply address and not a personal one. Once the repository is public, this creates the ruleset the playbook describes:
-
-   ```sh
-   gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'
-   {
-     "name": "main",
-     "target": "branch",
-     "enforcement": "active",
-     "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-     "bypass_actors": [],
-     "rules": [
-       {"type": "deletion"},
-       {"type": "non_fast_forward"},
-       {"type": "pull_request", "parameters": {
-         "required_approving_review_count": 0,
-         "dismiss_stale_reviews_on_push": false,
-         "require_code_owner_review": false,
-         "require_last_push_approval": false,
-         "required_review_thread_resolution": false
-       }},
-       {"type": "required_status_checks", "parameters": {
-         "strict_required_status_checks_policy": false,
-         "required_status_checks": [{"context": "verify", "integration_id": 15368}]
-       }}
-     ]
-   }
-   JSON
-   ```
-
-2. **Install the plugins.** `factory` and `mattpocock-skills`, both from this repository's marketplace; the [README](../../README.md#quick-start) has the two commands. Until then a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
+1. **Protect `main`.** Done on 2026-12-29. When setup ran, GitHub refused the ruleset with HTTP 403, because a private repository on a personal Free plan cannot have one. The owner then made the repository public. Its history was rewritten first, so that the commits carry GitHub's no-reply address and not a personal one. The ruleset `main` is the one the GitHub playbook describes: a change arrives by pull request, the `verify` check must pass, nobody can force-push to the branch or delete it, and nobody bypasses the rules.
+2. **Install the plugins.** Done on the owner's machine. `factory` and `mattpocock-skills` both come from this repository's marketplace; the [README](../../README.md#quick-start) has the two commands. Without them a session here follows the lanes by hand and does the upstream skills' steps with plain judgement.
 3. **Run the upstream setup command.** After the install, type `/mattpocock-skills:setup-matt-pocock-skills`. Its author lets only the user start it. It sets the issue tracker, the triage labels and the layout of the domain docs.
 4. **Trust the plugin folder for eval runs.** `claude plugin eval` asks once, and only a person may answer. No eval case has been run yet.
-5. **Choose a licence.** The repository has none. The plugin validator reports it, and nobody else may use the code until one is chosen.
+5. **Choose a licence.** Done on 2026-12-29: [MIT](../../LICENSE).
 6. **Merge the pull requests.** `trust_level` is 0, so nothing merges without the owner. Merge stacked pull requests from the bottom up.
 7. **Schedule the audit and the improvement cycle.** Nothing is scheduled. The scheduling playbook lists the choices, and a scheduled task in the desktop app is the simplest. Until then the note at session start says when an audit (every 30 days) or an improvement cycle (every 14 days) is overdue, and that note needs the plugin installed.
 8. **Secrets and the cloud environment.** None is needed today: CI uses no secret, and no agent runs in the cloud. An agent job in CI or a scheduled task in the cloud would need a token that only the owner can create and store.
 
 ## First three tickets
 
-1. Decide how `main` is protected (item 1 above).
+1. Decide how `main` is protected (item 1 above). Done on 2026-12-29.
 2. Run the eval cases once and record the result where the audit can read it.
 3. Compare Claude Code's own `/run` with `pstack` for trying a change in the running app, on one product repository ([second audit](audits/2026-12-14b.md), finding 8).
